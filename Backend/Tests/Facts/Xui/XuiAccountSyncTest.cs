@@ -1,5 +1,6 @@
 using FluentAssertions;
 using Moq;
+using PhotonBypass.Domain.Account.Business;
 using PhotonBypass.Domain.Account.Entity;
 using PhotonBypass.Domain.Plan.Entity;
 using PhotonBypass.Domain.Servers.Entity;
@@ -196,39 +197,112 @@ public class XuiAccountSyncTest : UnitLevelServiceInitializer
     }
 
     [Fact]
-    public async Task RemoveUsers_RemovesOnlyManagedClients()
+    public async Task RemoveUsers_RemovesOnlyRequestedClients()
     {
         using var scope = App.Services.CreateScope();
 
         var api_moq = scope.ServiceProvider.GetRequiredService<XuiApiMoq>();
         api_moq.AddClient("User3", "uuid-1", 0, 0);
-        api_moq.AddClient("unknown.client", "uuid-2", 0, 0);
+        api_moq.AddClient("User9", "uuid-9", 0, 0);
 
         var service = scope.ServiceProvider.GetRequiredKeyedService<IInfraAccountRadiusSyncService>(RadiusType.Xui);
 
+        // the request also names a client the server does not have
         await service.RemoveUsers(Server, ["User3", "unknown.client"]);
 
         api_moq.Calls.Should().Equal("remove:User3");
-        api_moq.Clients.Single().Email.Should().Be("unknown.client");
+        api_moq.Clients.Should().ContainSingle().Which.Email.Should().Be("User9");
     }
 
     [Fact]
-    public async Task DeactivateUserExcept_DisablesEnabledClientsOutsideTheValidSet()
+    public async Task SweepDeactivateUsers_DisablesOnlyListedEnabledClients_AndReturnsThem()
     {
         using var scope = App.Services.CreateScope();
 
         var api_moq = scope.ServiceProvider.GetRequiredService<XuiApiMoq>();
-        api_moq.AddClient("User3", "uuid-1", 0, 0);
-        api_moq.AddClient("User4", "uuid-2", 0, 0);
+        api_moq.AddClient("User3", "uuid-3", 0, 0);
+        api_moq.AddClient("User4", "uuid-4", 0, 0);
+        api_moq.AddClient("User9", "uuid-9", 0, 0);
+        api_moq.AddClient("probe", "uuid-probe", 0, 0);
         api_moq.Clients[1].Enable = false;
 
         var service = scope.ServiceProvider.GetRequiredKeyedService<IInfraAccountRadiusSyncService>(RadiusType.Xui);
 
-        await service.DeactivateUserExcept(Server, ["User4"]);
+        var disabled = await service.SweepDeactivateUsers(Server, ["User3", "User4"]);
 
-        api_moq.Calls.Should().BeEquivalentTo(["update:User3"]);
-        api_moq.Clients[0].Enable.Should().BeFalse();
-        api_moq.Clients[1].Enable.Should().BeFalse();
+        disabled.Should().Equal("User3");
+        api_moq.Calls.Should().Equal("update:User3");
+        api_moq.Clients.Single(client => client.Email == "User3").Enable.Should().BeFalse();
+        api_moq.Clients.Single(client => client.Email == "User4").Enable.Should().BeFalse();
+        api_moq.Clients.Single(client => client.Email == "User9").Enable.Should().BeTrue();
+        api_moq.Clients.Single(client => client.Email == "probe").Enable.Should().BeTrue();
+    }
+
+    [Fact]
+    public async Task SweepDeactivateUsers_EmptyList_DoesNotTouchTheServer()
+    {
+        using var scope = App.Services.CreateScope();
+
+        var api_moq = scope.ServiceProvider.GetRequiredService<XuiApiMoq>();
+        api_moq.AddClient("User3", "uuid-3", 0, 0);
+        api_moq.AddClient("probe", "uuid-probe", 0, 0);
+
+        var service = scope.ServiceProvider.GetRequiredKeyedService<IInfraAccountRadiusSyncService>(RadiusType.Xui);
+
+        var disabled = await service.SweepDeactivateUsers(Server, []);
+
+        disabled.Should().BeEmpty();
+        api_moq.Verify(api => api.ListClients(It.IsAny<ServerEntity>()), Times.Never);
+        api_moq.Calls.Should().BeEmpty();
+    }
+
+    [Theory]
+    [InlineData(TargetedPath.Deactivate, true, false)]
+    [InlineData(TargetedPath.Activate, false, true)]
+    [InlineData(TargetedPath.Remove, true, null)]
+    public async Task TargetedPaths_DoNotDropVpnUsernamesLongerThanThePanelPattern(
+        TargetedPath path, bool enabled_before, bool? enabled_after)
+    {
+        // a VPN username may run to 32 chars (Docs/22 D3) — wider than the panel pattern
+        const string username = "abcdefghijklmnop_home";
+
+        AccountBusiness.UsernamePattern().IsMatch(username).Should().BeFalse();
+
+        using var scope = App.Services.CreateScope();
+
+        var api_moq = scope.ServiceProvider.GetRequiredService<XuiApiMoq>();
+        api_moq.AddClient(username, "uuid-1", 0, 0);
+        api_moq.Clients.Single().Enable = enabled_before;
+
+        var service = scope.ServiceProvider.GetRequiredKeyedService<IInfraAccountRadiusSyncService>(RadiusType.Xui);
+
+        var task = path switch
+        {
+            TargetedPath.Deactivate => service.DeactivateUser(Server, [username]),
+            TargetedPath.Activate => service.ActivateUser(Server, [username]),
+            TargetedPath.Remove => service.RemoveUsers(Server, [username]),
+            _ => throw new ArgumentOutOfRangeException(nameof(path), path, null),
+        };
+
+        await task;
+
+        api_moq.Calls.Should().Equal($"{(path == TargetedPath.Remove ? "remove" : "update")}:{username}");
+
+        if (enabled_after is not { } enabled)
+        {
+            api_moq.Clients.Should().BeEmpty();
+        }
+        else
+        {
+            api_moq.Clients.Single().Enable.Should().Be(enabled);
+        }
+    }
+
+    public enum TargetedPath
+    {
+        Deactivate,
+        Activate,
+        Remove,
     }
 
     [Fact]

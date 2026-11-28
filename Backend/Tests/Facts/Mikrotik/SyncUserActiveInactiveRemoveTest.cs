@@ -236,7 +236,10 @@ public class SyncUserActiveInactiveRemoveTest : OutSourceLevelServiceInitializer
         Assert.Equal(account.Username, user.Name);
         Assert.False(user.Disabled);
         
-        await service.DeactivateUserExcept(Server, [account.Username]);
+        // sweep: only the listed panel account is disabled
+        var swept = await service.SweepDeactivateUsers(Server, [second.Username]);
+
+        swept.Should().Equal(second.Username);
         
         user = connection.GetUser(second.Username);
         Assert.NotNull(user);

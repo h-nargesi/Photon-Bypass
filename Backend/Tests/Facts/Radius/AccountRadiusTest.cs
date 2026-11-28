@@ -138,7 +138,8 @@ public class AccountRadiusTest : UnitLevelServiceInitializer
 
         // realm 4 hosts an active radius server but has no plan-state rows
         // (every account pins a realm now — Docs/22 §2 — so realm 4 has no
-        // valid set at all and its sweep disables every user there)
+        // valid set at all): its sweep disables every panel account there
+        // and never an unknown name (ownership = a PlanState row, Docs/17 D17)
         Assert.DoesNotContain(plan_state_list, plan => plan.RealmId is 4);
 
         var user_data_dictionary = tik4_net_moq.GetData<UserModel>()
@@ -213,6 +214,36 @@ public class AccountRadiusTest : UnitLevelServiceInitializer
         // non-Active they now drop out of their own realm's valid set as well (count 3)
         Assert.Equal(3, disabled_counter.GetValueOrDefault("User99"));
         Assert.Equal(3, disabled_counter.GetValueOrDefault("User3"));
+    }
+
+    [Fact]
+    public async Task DeactivateInvalidRadiusUsers_XuiRealm_ForeignClientIsNeverTouched()
+    {
+        using var scope = App.Services.CreateScope();
+
+        var server_moq = scope.ServiceProvider.GetRequiredService<ServerRepositoryMoq>();
+        server_moq
+            .Setup(x => x.GetAllActiveRadius())
+            .ReturnsAsync([NewXuiServer(51, realm_id: 1)]);
+
+        var api_moq = scope.ServiceProvider.GetRequiredService<XuiApiMoq>();
+        api_moq.AddClient("User99", "uuid-99", 0, 0);
+        api_moq.AddClient("User3", "uuid-3", 0, 0);
+        api_moq.AddClient("probe", "uuid-probe", 0, 0);
+        api_moq.AddClient("ops.probe", "uuid-ops-probe", 0, 0);
+
+        var plan_state_repo = scope.ServiceProvider.GetRequiredService<IPlanStateRepository>();
+
+        var account_radius = scope.ServiceProvider.GetRequiredService<IAccountRadiusSyncService>();
+
+        await account_radius.DeactivateInvalidRadiusUsers(await plan_state_repo.GetAll());
+
+        // User99 is Active on realm 1 and stays; User3 is Active on realm 3 only,
+        // so its copy on the realm-1 server is stale; the operator's own clients
+        // have no PlanState row and are never swept (Docs/17 D17)
+        api_moq.Calls.Should().Equal("update:User3");
+        api_moq.Clients.Single(client => client.Email == "User3").Enable.Should().BeFalse();
+        api_moq.Clients.Where(client => client.Email != "User3").Should().OnlyContain(client => client.Enable);
     }
 
     [Fact]
@@ -302,13 +333,13 @@ public class AccountRadiusTest : UnitLevelServiceInitializer
         radius_touched.Should().BeFalse();
     }
 
-    private static ServerEntity NewXuiServer(int id)
+    private static ServerEntity NewXuiServer(int id, int realm_id = 2)
     {
         return new ServerEntity
         {
             Id = id,
             IsActive = true,
-            RealmId = 2,
+            RealmId = realm_id,
             Name = $"XuiServer{id}",
             IpAddress = $"10.0.0.{id}",
             DomainName = $"xui{id}.photon-bypass.com",

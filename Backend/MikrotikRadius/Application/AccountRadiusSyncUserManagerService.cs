@@ -45,8 +45,10 @@ public class AccountRadiusSyncUserManagerService(ITik4NetHandler handler, Resour
         }
     }
 
-    public async Task DeactivateUserExcept(ServerEntity radius, HashSet<string> usernames)
+    public async Task<List<string>> SweepDeactivateUsers(ServerEntity radius, HashSet<string> usernames)
     {
+        if (usernames.Count == 0) return [];
+
         var field_name = TikParam.GetFieldName<UserModel>(nameof(UserModel.Disabled)) ??
                          throw new Exception("The 'Disabled' TikProperty not found in 'UserModel'.");
 
@@ -54,11 +56,12 @@ public class AccountRadiusSyncUserManagerService(ITik4NetHandler handler, Resour
 
         using var connection = await handler.ConnectTo(radius);
 
+        var disabled = new List<string>();
+
         foreach (var user in connection.LoadAll<UserModel>() ?? [])
         {
-            if (user.Name is not { Length: > 0 } name ||
-                !InjectionRegex.Username().Match(name).Success ||
-                usernames.Contains(name) ||
+            if (string.IsNullOrEmpty(user.Name) ||
+                !usernames.Contains(user.Name) ||
                 user.Disabled)
             {
                 continue;
@@ -67,7 +70,11 @@ public class AccountRadiusSyncUserManagerService(ITik4NetHandler handler, Resour
             user.Disabled = true;
 
             connection.Save(user, [field_name]);
+
+            disabled.Add(user.Name);
         }
+
+        return disabled;
     }
 
     public async Task DeactivateUser(ServerEntity radius, IEnumerable<string> usernames)

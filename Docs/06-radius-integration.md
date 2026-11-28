@@ -89,7 +89,8 @@ flowchart TB
 
 `IAccountRadiusSyncService` (AccountDispatcher):
 - `SyncUserAndActive(account, renewal)` — ثبت/به‌روزرسانی کاربر و فعال‌سازی در سرورهای realm. اگر `renewal.RestrictedRealmId` داشته باشد، اول در realmهای دیگر `DeactivateUsers` می‌کند.
-- `DeactivateUsers(usernames)` / `DeactivateInvalidRadiusUsers(planStates)` — غیرفعال‌سازی.
+- `DeactivateUsers(usernames)` — غیرفعال‌سازی هدفمند؛ همه‌ی نام‌های مجاز VPN (تا ۳۲ کاراکتر — Docs/22 D3) در هر دو adapter پذیرفته می‌شوند (x-ui فقط نام خالی را رد می‌کند).
+- `DeactivateInvalidRadiusUsers(planStates)` — sweep ساعتی: «باید خاموش باشد» روی هر سرور = همه‌ی نام‌های `PlanState` منهای ردیف‌های `Active` و هم‌realm با سرور؛ adapter با `SweepDeactivateUsers(radius, usernames)` فقط کلاینت‌های درون این لیست را خاموش می‌کند و نام‌های خاموش‌شده را برمی‌گرداند (مالکیت = وجود در `PlanState` — Docs/17 D17؛ هر نام بیرون از `PlanState` هرگز لمس نمی‌شود).
 - `RemoveUsers(usernames)` — حذف.
 - `ChangeVpnPassword(realmId, username, password)` — تغییر پسورد اتصال.
 - `GetOVpnCertificate(realmId, username, defaultContext)` — گرفتن/پخش گواهی روی NASها (مستقیماً به `MikrotikDirectService` می‌رود، نه dispatcher).

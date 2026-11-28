@@ -1,4 +1,3 @@
-using PhotonBypass.Domain.Account.Business;
 using PhotonBypass.Domain.Account.Entity;
 using PhotonBypass.Domain.Plan;
 using PhotonBypass.Domain.Plan.Entity;
@@ -18,7 +17,7 @@ public class AccountRadiusSyncXuiService(
 
     public async Task RemoveUsers(ServerEntity radius, IEnumerable<string> usernames)
     {
-        var target_set = usernames.Where(IsManagedClient).ToHashSet();
+        var target_set = ToTargetSet(usernames);
 
         if (target_set.Count == 0) return;
 
@@ -30,44 +29,19 @@ public class AccountRadiusSyncXuiService(
         }
     }
 
-    public async Task DeactivateUserExcept(ServerEntity radius, HashSet<string> usernames)
+    public Task DeactivateUser(ServerEntity radius, IEnumerable<string> usernames)
     {
-        var clients = await Api.Value.ListClients(radius);
-
-        foreach (var client in clients.Where(client => IsManagedClient(client.Email) &&
-                                                       !usernames.Contains(client.Email) &&
-                                                       client.Enable))
-        {
-            client.Enable = false;
-
-            await Api.Value.UpdateClient(radius, client.Uuid, client);
-        }
+        return DisableClients(radius, usernames);
     }
 
-    public async Task DeactivateUser(ServerEntity radius, IEnumerable<string> usernames)
+    public Task<List<string>> SweepDeactivateUsers(ServerEntity radius, HashSet<string> usernames)
     {
-        // one full listing for the whole batch: a per-username GetClient costs
-        // a complete inbound fetch each time, and the hourly sweeps call this
-        // with many users at once
-        var target_set = usernames.Where(IsManagedClient).ToHashSet();
-
-        if (target_set.Count == 0)
-        {
-            return;
-        }
-
-        foreach (var client in (await Api.Value.ListClients(radius))
-                     .Where(client => target_set.Contains(client.Email) && client.Enable))
-        {
-            client.Enable = false;
-
-            await Api.Value.UpdateClient(radius, client.Uuid, client);
-        }
+        return DisableClients(radius, usernames);
     }
 
     public async Task ActivateUser(ServerEntity radius, IEnumerable<string> usernames)
     {
-        var target_set = usernames.Where(IsManagedClient).ToHashSet();
+        var target_set = ToTargetSet(usernames);
 
         if (target_set.Count == 0)
         {
@@ -134,8 +108,35 @@ public class AccountRadiusSyncXuiService(
         return uuid;
     }
 
-    private static bool IsManagedClient(string email)
+    // one full listing for the whole batch: a per-username GetClient costs
+    // a complete inbound fetch each time, and the hourly sweeps call this
+    // with many users at once
+    private async Task<List<string>> DisableClients(ServerEntity radius, IEnumerable<string> usernames)
     {
-        return !string.IsNullOrEmpty(email) && AccountBusiness.UsernamePattern().Match(email).Success;
+        var target_set = ToTargetSet(usernames);
+
+        if (target_set.Count == 0)
+        {
+            return [];
+        }
+
+        var disabled = new List<string>();
+
+        foreach (var client in (await Api.Value.ListClients(radius))
+                     .Where(client => target_set.Contains(client.Email) && client.Enable))
+        {
+            client.Enable = false;
+
+            await Api.Value.UpdateClient(radius, client.Uuid, client);
+
+            disabled.Add(client.Email);
+        }
+
+        return disabled;
+    }
+
+    private static HashSet<string> ToTargetSet(IEnumerable<string> usernames)
+    {
+        return usernames.Where(username => !string.IsNullOrEmpty(username)).ToHashSet();
     }
 }

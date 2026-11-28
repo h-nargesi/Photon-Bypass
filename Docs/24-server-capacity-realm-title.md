@@ -108,14 +108,23 @@ server goes live in the panel.
 4. **x-ui first poll.** The first x-ui poll with `LastSeenCounter` NULL charges
    the whole panel counter (`XuiTrafficAccounting.Compute`). Imported customers
    need a per-account counter baseline before the collector sees them.
-5. **Sweep safety on import.** `DeactivateInvalidRadiusUsers` runs in the hourly
-   `JobInterval` once at least one plan row exists and disables every enabled,
-   pattern-matching client of the managed inbound that is not an Active panel
-   account — on every server registered as an active Radius. A server must not
-   be activated in the panel before its customers exist in the panel's DB.
-   Helper/probe clients whose email matches the panel username pattern are
-   swept the same way: import them as panel users or keep them out of the
-   managed inbound.
+5. **Sweep safety on import.** Until 2026-11-28 `DeactivateInvalidRadiusUsers`
+   ran in the hourly `JobInterval` once at least one plan row existed and
+   disabled every enabled, pattern-matching client of the managed inbound that
+   was not an Active panel account — on every server registered as an active
+   Radius — so helper/probe clients whose email matched the panel username
+   pattern were swept as well, with no log line. **Closed in code
+   (2026-11-28):** ownership is now a `PlanState` row
+   ([Docs/17](17-xui-traffic.md) D17). The sweep disables only usernames that
+   have one (`Suspended`, `Deactivated`, or an `Active` account left on another
+   realm), on x-ui and User Manager alike, so a server can be activated before
+   its customers exist in the panel's DB and its unknown clients are left
+   alone. What remains is a **name collision**: a client created outside the
+   panel is taken over the moment a panel account is registered under its name
+   (`SyncUserAndActive`, existing behaviour — no code guard). For your own or
+   probe clients on the managed inbound use an email containing a dot (for
+   example `ops.probe` — a dot cannot occur in a VPN username, Docs/22 D3) or
+   keep them on a separate inbound (Photon only reads `WebApiConfig.InboundId`).
 6. **Mikrotik OVPN certificate names.** `LMTCA` and `CLIENT-TEMPLATE` are
    hardcoded in `MikrotikDirectService`; another CA or template on a new OVPN
    server needs them configurable.

@@ -138,7 +138,7 @@ flowchart LR
 
 در `JobInterval` (موازی با Task.WaitAll):
 - **`InactiveAbandonedUsers`** (`AccountMonitoringService`): اکانت‌های رهاشده پس از `MaxDaysDeactivatePlanToDisable=7` روز غیرفعال می‌شوند و پس از `MaxDaysDeactivatePlanToDelete=40` روز از radius حذف می‌شوند (آبشار ۴۰روزه اکانت را `Deactivated` می‌کند — `SetDeactivated`).
-- **`DeactivateInvalidRadiusUsers`** (`AccountRadiusSyncService`): کاربرانی که پلن معتبر ندارند **یا `Status != Active` دارند** در radius غیرفعال می‌شوند (`DeactivateUserExcept` realm) — این sweep تضمین می‌کند تعلیق/غیرفعال‌سازی مدیریتی حتی اگر sync فوری شکست خورده باشد حداکثر ظرف یک ساعت روی همه‌ی سرورها اعمال شود.
+- **`DeactivateInvalidRadiusUsers`** (`AccountRadiusSyncService`): فقط اکانت‌های خودِ پنل — نام‌هایی که ردیف `PlanState` دارند (`Suspended`/`Deactivated`، یا `Active` متعلق به realm دیگر = کپی قدیمی) — روی هر سرور با `SweepDeactivateUsers` غیرفعال می‌شوند (مالکیت = وجود در `PlanState`، Docs/17 D17)؛ هر نام بیرون از `PlanState` (کلاینت دستی/`probe`ی اپراتور) هرگز لمس نمی‌شود و فقط وقتی چیزی واقعاً خاموش شد یک خط لاگ نوشته می‌شود. این sweep تضمین می‌کند تعلیق/غیرفعال‌سازی مدیریتی حتی اگر sync فوری شکست خورده باشد حداکثر ظرف یک ساعت روی همه‌ی سرورها اعمال شود.
 - **`NotifSendServices`** (`AccountMonitoringService`): هشدار پایان پلن به‌صورت ایمیل/واتساپ با throttle `DelayBetweenWarnings=20h` — لیست ورودی از قبل `Status != Deactivated` فیلتر می‌شود.
 
 ```mermaid

@@ -1,6 +1,6 @@
 # Docs/17-xui-traffic.md — مدل ترافیک و گزارش x-ui: تصمیمات جلسات ۲۰۲۶-۱۰-۱۵
 
-> **English summary**: Decision record closing **T1 (x-ui traffic data model)** and **T2 (quota/expiry enforcement)** from Docs/16, through two owner dialogues on 2026-10-15. Decided: **D5** delta-row traffic model (per-day rows in `TrafficData`, view computes period totals); **D6 (revised)** the counter anchor lives on `Renewal` as nullable columns (`LastSeenCounter`, `LastPollTime`) — no separate table; **D7** zero rows as liveness proof; **D8** multi-day gap distribution (weights = historical daily average, else uniform; epoch during gap = no fabricated history); **D9** reuse the existing renewal transaction pattern; **D10** manual x-ui edits destroy cumulative truth — epoch alarm is the detector; **D11** period total exact, daily split approximate (amended by D14); **D12** reset-at-renewal is part of the enforcement protocol; **D13 — T2 CLOSED** enforcement is **server-side** (x-ui `total`/`expiry`/`limitIp` pushed per renewal, panel does warnings + reconciliation only, **no watchdog in the collector** — this explicitly overrides Docs/16 §3's "panel-only" default); **D14** `Renewal.TrafficUsed` (accumulating, sole-writer-disciplined) is the decision source of truth for x-ui realms, `TrafficData` stays display/audit. Implemented in the first session: schema (the four `Renewal` columns and `SessionId` widening to `VARCHAR(64)`, now folded into `Renewal.sql`/`TrafficData.sql`), `TotalPlanState` zero-row `LastConnectTime` patch, the `XuiPanel` project skeleton with central Features→key dispatch (D2), the `XuiTrafficCollector` Quartz job, and the per-dataplane `IPlanUsageReader` decision reads. In a follow-up session (2026-10-15) `XuiApiService`/`IXuiApi`/`XuiClientModel` were **rewritten against the alireza0/x-ui v1.12.0 contract as code-verified from the official source** (`xui/API/inbounds/...` paths, uuid-keyed update/del, `msg`/`obj` envelope, two-layer `settings`, explicit `WebApiConfig.InboundId`, `onlines`, 401→re-login retry); a one-time live probe (fetch `xui/API/openapi.json`, matrix below) gated activation (hostnames removed per Docs/23). **2026-10-15 (third pass) fleet update:** the original v1.12.0 host is **not operational**; the live fleet is two production hosts (names removed per Docs/23), both x-ui **v1.14.0**. The contract was re-code-verified against the v1.14.0 source: the `xui/API/inbounds` route table and inbound handlers are byte-identical to v1.12.0 (only additive, unused `server/getMinecraftProfile`), login/envelope/cookie behavior unchanged, client-model fields unchanged, and the last open probe row (restart-on-update) is now source-answered — see §4. The probe target moved to those two hosts (one-time run, 2026-10-16; repeated verification now runs on the local test VM only — Docs/23). **2026-10-18 session:** **D15** (realm user-management autonomy — exactly one centralized user-management authority per realm; mixed data-planes stay unsupported and the fail-loud credential guard remains, §5 item 4 now references it) and **D16** (stacked plan accumulation for x-ui realms: new expiry = `max(now, current expiry) + days`, the pushed `totalGB` = cumulative remaining at purchase + the new share with counter reset, both frozen once on the new `Renewal.ExpirationDate`/`Renewal.CumulativeTrafficLeft` columns whose sole writer is `PlanApplication.Renewal`; `TotalPlanState` reads the stored expiry and x-ui decision reads become `CumulativeTrafficLeft − TrafficUsed`); §5 items 1/2 accepted as operational risk, item 3 closed for x-ui.
+> **English summary**: Decision record closing **T1 (x-ui traffic data model)** and **T2 (quota/expiry enforcement)** from Docs/16, through two owner dialogues on 2026-10-15. Decided: **D5** delta-row traffic model (per-day rows in `TrafficData`, view computes period totals); **D6 (revised)** the counter anchor lives on `Renewal` as nullable columns (`LastSeenCounter`, `LastPollTime`) — no separate table; **D7** zero rows as liveness proof; **D8** multi-day gap distribution (weights = historical daily average, else uniform; epoch during gap = no fabricated history); **D9** reuse the existing renewal transaction pattern; **D10** manual x-ui edits destroy cumulative truth — epoch alarm is the detector; **D11** period total exact, daily split approximate (amended by D14); **D12** reset-at-renewal is part of the enforcement protocol; **D13 — T2 CLOSED** enforcement is **server-side** (x-ui `total`/`expiry`/`limitIp` pushed per renewal, panel does warnings + reconciliation only, **no watchdog in the collector** — this explicitly overrides Docs/16 §3's "panel-only" default); **D14** `Renewal.TrafficUsed` (accumulating, sole-writer-disciplined) is the decision source of truth for x-ui realms, `TrafficData` stays display/audit. Implemented in the first session: schema (the four `Renewal` columns and `SessionId` widening to `VARCHAR(64)`, now folded into `Renewal.sql`/`TrafficData.sql`), `TotalPlanState` zero-row `LastConnectTime` patch, the `XuiPanel` project skeleton with central Features→key dispatch (D2), the `XuiTrafficCollector` Quartz job, and the per-dataplane `IPlanUsageReader` decision reads. In a follow-up session (2026-10-15) `XuiApiService`/`IXuiApi`/`XuiClientModel` were **rewritten against the alireza0/x-ui v1.12.0 contract as code-verified from the official source** (`xui/API/inbounds/...` paths, uuid-keyed update/del, `msg`/`obj` envelope, two-layer `settings`, explicit `WebApiConfig.InboundId`, `onlines`, 401→re-login retry); a one-time live probe (fetch `xui/API/openapi.json`, matrix below) gated activation (hostnames removed per Docs/23). **2026-10-15 (third pass) fleet update:** the original v1.12.0 host is **not operational**; the live fleet is two production hosts (names removed per Docs/23), both x-ui **v1.14.0**. The contract was re-code-verified against the v1.14.0 source: the `xui/API/inbounds` route table and inbound handlers are byte-identical to v1.12.0 (only additive, unused `server/getMinecraftProfile`), login/envelope/cookie behavior unchanged, client-model fields unchanged, and the last open probe row (restart-on-update) is now source-answered — see §4. The probe target moved to those two hosts (one-time run, 2026-10-16; repeated verification now runs on the local test VM only — Docs/23). **2026-10-18 session:** **D15** (realm user-management autonomy — exactly one centralized user-management authority per realm; mixed data-planes stay unsupported and the fail-loud credential guard remains, §5 item 4 now references it) and **D16** (stacked plan accumulation for x-ui realms: new expiry = `max(now, current expiry) + days`, the pushed `totalGB` = cumulative remaining at purchase + the new share with counter reset, both frozen once on the new `Renewal.ExpirationDate`/`Renewal.CumulativeTrafficLeft` columns whose sole writer is `PlanApplication.Renewal`; `TotalPlanState` reads the stored expiry and x-ui decision reads become `CumulativeTrafficLeft − TrafficUsed`); §5 items 1/2 accepted as operational risk, item 3 closed for x-ui. **2026-11-28 — D17** (sweep ownership = panel accounts: the hourly `DeactivateInvalidRadiusUsers` only disables usernames that have a `PlanState` row — an unknown client such as the operator's `probe` is never touched, on x-ui and User Manager alike; the adapter contract is `SweepDeactivateUsers` returning the names it disabled, logged once per server when non-empty; the targeted x-ui paths drop the 18-char name-shape filter that rejected the 19–32-char D3 VPN names).
 
 ادامه‌ی مستقیم [Docs/16](16-multi-server-panel.md) (جلسه‌ی ۱۴۰۵/۰۷/۲۲ + مکمل ۲۰۲۶-۱۰-۱۴). این سند T1 و T2 را می‌بندد و قواعد بهره‌برداری پیرامون آن‌ها را ثبت می‌کند.
 
@@ -41,7 +41,7 @@
 
 ### D9 — تراکنش تمدید ✅
 
-الگوی موجود (`PlanApplication.cs:291-365`) بی‌تغییر برای x-ui: sync داخل tx محلی، rollback + جبران `DeactivateUsers`، job آشتی‌دهی (`DeactivateInvalidRadiusUsers`) به‌عنوان تور ایمنی. پیش‌نیاز pre-production: رفع `// TODO: check token` در `BillingApplication.PaymentCallback`.
+الگوی موجود (`PlanApplication.cs:291-365`) بی‌تغییر برای x-ui: sync داخل tx محلی، rollback + جبران `DeactivateUsers`، job آشتی‌دهی (`DeactivateInvalidRadiusUsers`) به‌عنوان تور ایمنی — **اصلاح D17:** این تور فقط اکانت‌های دارای ردیف `PlanState` را در بر می‌گیرد؛ کلاینتِ بیرون از پنل (مثل `probe`ی اپراتور) هرگز با آن خاموش نمی‌شود. پیش‌نیاز pre-production: رفع `// TODO: check token` در `BillingApplication.PaymentCallback`.
 
 ### D10 — ویرایش دستی x-ui = مسئله‌ی باز ✅ (ثبت مقایسه)
 
@@ -98,12 +98,70 @@ reset در تمدید = بخشی از پروتکل enforcement (D13)، نه به
 
 **داده و محاسبه:** دو ستون جدید روی `Renewal` (داخل CREATE TABLE در `Renewal.sql` — مجموعه‌ی fresh-install): `ExpirationDate DATETIME NULL` (یک‌بار در خرید محاسبه و ذخیره — از SQL بازگشتی در ویو پرهیز شد) و `CumulativeTrafficLeft BIGINT NULL` («باقیمانده‌ی تجمعی + سهم همین renewal» در لحظه‌ی خرید؛ NULL = نامحدود). **تنها نویسنده‌ی هر دو `PlanApplication.Renewal` است** — کلکتور آن‌ها را نمی‌نویسد (نویسندگی ستون‌های D14 همچنان کلکتور است؛ این دو ستون از آن نظم جدا هستند). `TotalPlanState` انقضای باند TopTrafficData را به‌جای `DATEADD(DAY, Created)` از ستون ذخیره‌شده می‌خواند؛ باندهای تجمعی ترافیک ویو بدون تغییرند (از قبل معنای انباشته دارند). پوش: `XuiEncoding.BuildClient` از `CumulativeTrafficLeft ?? TrafficLimit ?? 0` و `ExpirationDate` (به ms) استفاده می‌کند (fallback فقط برای سطرهای پیش از D16)؛ ریست و صفرکردن `LastSeenCounter/LastPollTime` دست‌نخورده. اینواریانت D5 درون‌باند دست‌نخورده: بعد از poll موفق، شمارنده‌ی x-ui == `TrafficUsed` renewal فعال.
 
+### D17 — مالکیت sweep = اکانت‌های پنل ✅ (تصمیم ۲۰۲۶-۱۱-۲۸؛ اجرا شد همان روز)
+
+**مسئله.** جاب ساعتی `JobInterval` ← `AccountRadiusSyncService.DeactivateInvalidRadiusUsers` برای هر سرور فعال یک مجموعه‌ی «معتبر» می‌ساخت و از adapter می‌خواست **هر چیزِ فعالِ دیگر** را خاموش کند (`DeactivateUserExcept`). در x-ui «هر چیز دیگر» را با فیلتر شکلِ نام محدود می‌کرد (`AccountBusiness.UsernamePattern()` — ۵ تا ۱۸ کاراکتر، فقط حروف/رقم/`_`/`-`) تا کلاینت‌های دستیِ دیگران دست نخورند؛ نتیجه وارونه شد: کلاینتِ خودِ اپراتور (مثل `probe`) که در پنل ثبت نیست، به‌محض وجود اولین ردیف پلن خاموش می‌شد و هیچ لاگی نوشته نمی‌شد. باگ هم‌ریشه: همان فیلتر شکل در مسیرهای هدفمند x-ui (`RemoveUsers`/`DeactivateUser`/`ActivateUser`) نام‌های VPN بین ۱۹ تا ۳۲ کاراکتر را می‌انداخت — نام‌هایی که طبق D3 در [Docs/22](22-panel-user-vpn-split.md) مجازند (`VpnUsernameMaxLength = 32`) ولی با الگوی ۱۸کاراکتری نمی‌خوانند؛ چنین اکانتی با تعلیق مدیریتی خاموش و با فعال‌سازی دوباره روشن نمی‌شد.
+
+**تصمیم‌ها:**
+
+1. **مالکیت = وجود در `PlanState`.** جاب ساعتی فقط نام‌هایی را خاموش می‌کند که ردیفِ `PlanState` دارند. چیزی که در `PlanState` نیست هرگز لمس نمی‌شود.
+2. لیست «باید خاموش باشد» روی هر سرور = `همه‌ی نام‌های PlanState − (Active و هم‌realm با سرور)`. سه دسته را می‌گیرد: `Suspended`، `Deactivated`، و `Active` متعلق به realm دیگر (کپی قدیمی).
+3. فیلتر شکل اسم از مسیرهای هدفمند x-ui حذف و با «نام خالی نباشد» جایگزین شد.
+4. قانون مالکیت روی Mikrotik User Manager هم اعمال می‌شود (کاربر ناشناس روتر دیگر غیرفعال نمی‌شود).
+5. متد انبوه `DeactivateUserExcept` حذف و `SweepDeactivateUsers(radius, usernames)` جایش آمد؛ ورودی فقط از DB پنل می‌آید و خروجی = نام‌هایی که در همین فراخوانی خاموش شدند، تا دیسپچر فقط وقتی چیزی عوض شده یک خط لاگ بنویسد.
+6. **قرارداد عملیاتی:** کلاینت‌های خودِ اپراتور روی inbound مدیریت‌شده باید یک نقطه در ایمیل داشته باشند (مثل `ops.probe`). نقطه در نام‌کاربری پنل غیرممکن است (D3 در Docs/22) پس با نام هیچ مشتری‌ای تداخل ندارد. جایگزین ساختاری: inbound جدا از `WebApiConfig.InboundId` (Photon آن را نمی‌بیند).
+
+**قبل — قرارداد «همه‌چیز جز»:**
+
+```csharp
+// dispatcher، به‌ازای هر realm
+valid = نام‌های ردیف‌های Active همان realm
+
+// adapter x-ui
+foreach (var client in ListClients(radius))
+    if (شکلِ نام = الگوی ۱۸کاراکتری پنل && !valid.Contains(client.Email) && client.Enable)
+        disable(client);        // `probe` شکل نام را دارد ← خاموش، بدون لاگ
+```
+
+**بعد — قرارداد «فقط لیست‌شده»:**
+
+```csharp
+// dispatcher، یک مجموعه‌ی stale به‌ازای هر realm، فقط از DB پنل
+managed = همه‌ی نام‌های PlanState
+stale   = managed − نام‌های ردیف‌های Active همان realm
+
+// adapter (x-ui و User Manager یکسان)
+foreach (var client در کلاینت‌های فعالِ فهرست‌شده که نامشان در stale است)
+    disable(client);            // نام‌های خاموش‌شده به دیسپچر برمی‌گردند
+// `probe` ردیف PlanState ندارد ← در stale نیست ← هرگز لمس نمی‌شود
+```
+
+**مثال (`probe`).** سرور x-ui با `RealmId = 1`؛ `PlanState`: `User99` (Active، realm 1) و `User3` (Active، realm 3)؛ کلاینت‌های روی inbound: `User99`، `User3`، `probe`، `ops.probe`.
+
+| کلاینت | در `PlanState`؟ | در stale realm 1؟ | نتیجه‌ی sweep |
+|---|---|---|---|
+| `User99` | بله — Active، realm 1 | خیر | دست‌نخورده |
+| `User3` | بله — Active، realm 3 (کپی قدیمی روی realm 1) | بله | خاموش |
+| `probe` | خیر | خیر | دست‌نخورده (قبلاً: خاموش، بدون لاگ) |
+| `ops.probe` | خیر | خیر | دست‌نخورده |
+
+لاگ — فقط چون چیزی واقعاً خاموش شده: `Radius reconciliation disabled accounts: (server-id=…, server=…, realm-id=1, users=[User3])`.
+
+**اجرا شد (۲۰۲۶-۱۱-۲۸).** قرارداد: `IInfraAccountRadiusSyncService.SweepDeactivateUsers` (جای `DeactivateUserExcept`؛ stub ‌RadiusDesk فقط امضا عوض کرد). دیسپچر: `AccountRadiusSyncService.DeactivateInvalidRadiusUsers` + `DisableStaleAccounts` (مجموعه‌ی stale به‌ازای هر realm با `ILookup` — realm بدون ردیف پلن مجموعه‌ی خالی می‌گیرد، نه استثنا). x-ui: `AccountRadiusSyncXuiService` — `DeactivateUser` و `SweepDeactivateUsers` هر دو به هلپر مشترک `DisableClients` می‌روند (یک `ListClients`، فقط کلاینت‌های در مجموعه و فعال)، `IsManagedClient` حذف شد. User Manager: `SweepDeactivateUsers` یک `LoadAll` زیر token قفل per-server (اصلاح H16 حفظ شد)، عضویت دقیق بدون regex. تست‌ها: `XuiAccountSyncTest.{SweepDeactivateUsers_DisablesOnlyListedEnabledClients_AndReturnsThem, SweepDeactivateUsers_EmptyList_DoesNotTouchTheServer, RemoveUsers_RemovesOnlyRequestedClients, TargetedPaths_DoNotDropVpnUsernamesLongerThanThePanelPattern}`، `AccountRadiusTest.DeactivateInvalidRadiusUsers_XuiRealm_ForeignClientIsNeverTouched`، `SyncUserActiveInactiveRemoveTest` (VM لوکال).
+
+**پیامدهای بهره‌برداری:**
+
+- **Rollout بدون مهاجرت.** اکانت‌هایی که تا حالا با sweep قدیم خاموش شده‌اند را Photon روشن نمی‌کند (نامشان برایش ناشناخته است) — یک‌بار دستی در x-ui فعال شوند؛ اگر زودتر از deploy لازم باشند فعلاً rename (بند ۶).
+- **اولین اجرا بعد از deploy:** اکانت‌های تعلیق‌شده‌ی دارای نام ۱۹–۳۲ کاراکتی که قبلاً رد می‌شدند خاموش می‌شوند (رفتار درست).
+- **یتیم‌ها:** کلاینتی که Photon ساخته ولی ردیف DBاش گم شده (فقط با restore دیتابیس؛ مسیر hard-delete اکانت وجود ندارد) دیگر با جاب ساعتی خاموش نمی‌شود؛ انقضا/سهمیه‌ی خودِ x-ui برقرار می‌ماند و کلکتور همان هشدار `unknown x-ui client skipped` را می‌دهد.
+- **تداخل نام:** اگر مشهری هم‌نام یک کلاینت خارجی ثبت شود، `SyncUserAndActive` آن کلاینت را takeover می‌کند (رفتار موجود)؛ فقط قرارداد بند ۶ جلویش را می‌گیرد — گارد کد اضافه نمی‌شود. import/adopt کلاینت‌های خارجی به‌عنوان اکانت پنل خارج از دامنه است.
+
 ## ۳. قواعد بهره‌برداری
 
 - **Sole-writer**: کلکتور ردیف‌های TrafficData و ستون‌های Renewal را در یک tx محلی می‌نویسد؛ rollback هر دو را دست‌نخورده می‌گذارد (تست شده).
 - **قفل realm**: `TryLockTrafficSync` با آستانه‌ی اختصاصی زیر کرانس (`XuiTrafficOptions.LockThresholdSeconds = 240` < `IntervalSeconds = 300`) — آستانه‌ی ۳۰۰ثانیه‌ای Radius دقیقاً برابر کرانس ۵دقیقه‌ای است و روی مرز مسابقه می‌کند. قفل مشترک با `UpdateTrafficData` روی `LastTrafficSync` است؛ گرفتن متناوبش بی‌خطر است (برای realmهای x-ui کار خاصی برای sync ساعتی نیست).
 - **یک سرور x-ui در هر realm**: `LoadAllActiveRadius` دداپ per-realm ندارد؛ کلکتور خودش GroupBy/First می‌کند. realm مخلوط x-ui+Radius به‌عنوان دیتاپلین تصمیم پشتیبانی نمی‌شود (بند بازها).
-- **کلاینت ناشناس** در پنل x-ui → skip + لاگ (سیگنال آشتی‌دهی)؛ حذف/غیرفعال‌سازی فقط کلاینت‌های «شبه‌نام‌کاربری پنل» را لمس می‌کند (`AccountBusiness.UsernamePattern`) تا کلاینت‌های دستی دیگران روی پنل اختصاصی دست نخورند.
+- **کلاینت ناشناس** در پنل x-ui → کلکتور skip + لاگ می‌کند (سیگنال آشتی‌دهی) و sweep ساعتی هرگز به آن دست نمی‌زند؛ حذف/غیرفعال‌سازی/فعال‌سازی فقط کلاینت‌هایی را لمس می‌کند که **نامشان در `PlanState` است** (D17) — نه با فیلتر شکلِ نام (`AccountBusiness.UsernamePattern` که نام‌های ۱۹–۳۲ کاراکتری D3 را می‌انداخت). کلاینتِ خودِ اپراتور (مثل `probe`) همین‌طور مصون می‌ماند؛ برای مصونیت از تداخل نام: ایمیل نقطه‌دار (مثل `ops.probe`) یا inbound جدا (D17 بند ۶).
 - **`ChangeVpnPassword` برای x-ui چرخش UUID است** (D4 اجرا شد، ۲۰۲۶-۱۰-۱۶): دیسپچر یک UUID per-request می‌سازد و به همه‌ی سرورهای x-ui پاس می‌دهد؛ adapter پچ-only آپدیت را با کلید UUID زنده‌ی پنل اعمال می‌کند (بدون `ResetClientTraffic`، بدون بازنویسی لنگرهای renewal) و همان UUID را برمی‌گرداند؛ `VpnApplication` مقدار بازگشتی را در `VpnPassword` ذخیره می‌کند و `LastCredentialRotateTime` را stamp می‌کند (throttle پیش‌فرض ۶۰ دقیقه). نبودن کلاینت روی پنل → `UserException`.
 
 ## ۴. ماتریس probe قرارداد (تأیید نهایی پیش از ثبت سرور)

@@ -12,7 +12,7 @@ public class AccountRadiusSyncRadiusDeskService : IInfraAccountRadiusSyncService
         throw new NotImplementedException();
     }
 
-    public Task DeactivateUserExcept(ServerEntity radius, HashSet<string> usernames)
+    public Task<List<string>> SweepDeactivateUsers(ServerEntity radius, HashSet<string> usernames)
     {
         throw new NotImplementedException();
     }

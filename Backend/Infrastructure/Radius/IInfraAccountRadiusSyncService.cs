@@ -8,7 +8,7 @@ public interface IInfraAccountRadiusSyncService
 {
     Task RemoveUsers(ServerEntity radius, IEnumerable<string> usernames);
 
-    Task DeactivateUserExcept(ServerEntity radius, HashSet<string> usernames);
+    Task<List<string>> SweepDeactivateUsers(ServerEntity radius, HashSet<string> usernames);
 
     Task DeactivateUser(ServerEntity radius, IEnumerable<string> usernames);
 

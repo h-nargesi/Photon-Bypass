@@ -70,24 +70,41 @@ class AccountRadiusSyncService(
     {
         var radius_list = await ServerRepo.Value.GetAllActiveRadius();
 
-        // VPN-valid reconciliation: only Active accounts belong in the valid
-        // set — a suspended or deactivated account is disabled on every realm
-        // within one sweep, even when the immediate sync failed (Docs/20 D13).
-        // Every account pins exactly one realm (Docs/22 §2), so the grouping
-        // is a plain RealmId lookup — the bucket-0 fan-out is gone.
-        var realm_user_dictionary = plan_state_list
+        var plans = plan_state_list.ToList();
+
+        // Ownership = a PlanState row (Docs/17 D17): the sweep disables panel
+        // accounts only; anything the panel does not know is never touched.
+        // VPN-valid reconciliation: only Active accounts of the server's own
+        // realm stay enabled — a suspended or deactivated account, or an Active
+        // account left over on another realm, is disabled within one sweep even
+        // when the immediate sync failed (Docs/20 D13). Every account pins
+        // exactly one realm (Docs/22 §2), so the grouping is a plain RealmId
+        // lookup — the bucket-0 fan-out is gone.
+        var managed = plans.Select(plan => plan.Username).ToHashSet();
+
+        var valid_by_realm = plans
             .Where(plan => plan.Status == VpnAccountStatus.Active)
-            .GroupBy(plan => plan.RealmId)
-            .ToDictionary(grouping => grouping.Key, grouping => grouping.Select(plan => plan.Username).ToList());
+            .ToLookup(plan => plan.RealmId, plan => plan.Username);
+
+        // one stale set per realm (servers of a realm share it); RunJob starts its
+        // tasks synchronously one after another, so the dictionary has no race
+        var stale_by_realm = new Dictionary<int, HashSet<string>>();
 
         await radius_list.RunJob(radius =>
         {
-            realm_user_dictionary.TryGetValue(radius.RealmId, out var realm_users);
-            var valid_users = (realm_users ?? []).ToHashSet();
-
             var sync = ResolveSync(radius);
-            return sync == null ? Task.CompletedTask : sync.Value.DeactivateUserExcept(radius, valid_users);
+
+            return sync == null ? Task.CompletedTask : DisableStaleAccounts(sync.Value, radius, StaleUsers(radius.RealmId));
         });
+
+        HashSet<string> StaleUsers(int realm_id)
+        {
+            if (stale_by_realm.TryGetValue(realm_id, out var stale)) return stale;
+
+            var valid = valid_by_realm[realm_id].ToHashSet();
+
+            return stale_by_realm[realm_id] = managed.Where(username => !valid.Contains(username)).ToHashSet();
+        }
     }
 
     public async Task SyncUserAndActive(VpnAccountEntity account, RenewalEntity renewal)
@@ -220,5 +237,16 @@ class AccountRadiusSyncService(
             var sync = ResolveSync(radius);
             return sync == null ? Task.CompletedTask : sync.Value.DeactivateUser(radius, usernames);
         });
+    }
+
+    private static async Task DisableStaleAccounts(IInfraAccountRadiusSyncService sync,
+        ServerEntity radius, HashSet<string> stale_users)
+    {
+        var disabled = await sync.SweepDeactivateUsers(radius, stale_users);
+
+        if (disabled.Count == 0) return;
+
+        Log.Information("Radius reconciliation disabled accounts: (server-id={0}, server={1}, realm-id={2}, users=[{3}])",
+            radius.Id, radius.Name, radius.RealmId, string.Join(", ", disabled));
     }
 }
