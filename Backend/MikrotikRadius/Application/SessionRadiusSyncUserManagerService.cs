@@ -10,7 +10,15 @@ using tik4net.Objects;
 
 namespace PhotonBypass.Mikrotik.Radius.Application;
 
-public class SessionRadiusSyncUserManagerService(ITik4NetHandler handler) : IInfraSessionRadiusSyncService
+/// <summary>
+/// One User Manager API connection at a time per server. A second connection
+/// through the same SSH forward stalls while the first is still reading, and
+/// the 15s open timeout then drops that tunnel out from under the read.
+/// The token is the one account sync already holds, keyed by server name.
+/// </summary>
+public class SessionRadiusSyncUserManagerService(
+    ITik4NetHandler handler,
+    ResourceSynchronization synchronization) : IInfraSessionRadiusSyncService
 {
     private static readonly string CloseSessionCommand =
         TikEntityMetadataCache.GetMetadata<SessionModel>().EntityPath + "/close-session";
@@ -22,6 +30,7 @@ public class SessionRadiusSyncUserManagerService(ITik4NetHandler handler) : IInf
             throw new Exception("Username is not valid");
         }
 
+        using var token = await synchronization.GetToken(radius.Name);
         using var connection = await handler.ConnectTo(radius);
 
         var session_list = connection.LoadList<SessionModel>(
@@ -34,7 +43,7 @@ public class SessionRadiusSyncUserManagerService(ITik4NetHandler handler) : IInf
             NasIpAddress = session.NasIpAddress ?? string.Empty,
             SessionId = session.SessionId ?? string.Empty,
             State = session.Active == "yes" ? ConnectionState.Up : ConnectionState.Down,
-            UpTime = TimeSpan.Parse(session.UpTime ?? string.Empty),
+            UpTime = TikTimeHelper.FromTikTimeToTimeSpan(session.UpTime ?? string.Empty),
             Username = session.Username ?? string.Empty,
         })];
     }
@@ -46,6 +55,7 @@ public class SessionRadiusSyncUserManagerService(ITik4NetHandler handler) : IInf
             throw new Exception("Session id is not valid");
         }
 
+        using var token = await synchronization.GetToken(radius.Name);
         using var connection = await handler.ConnectTo(radius);
 
         var session_list = connection.LoadList<SessionModel>(
@@ -66,6 +76,7 @@ public class SessionRadiusSyncUserManagerService(ITik4NetHandler handler) : IInf
             throw new Exception("Username is not valid");
         }
 
+        using var token = await synchronization.GetToken(radius.Name);
         using var connection = await handler.ConnectTo(radius);
 
         var session_list = connection.LoadList<SessionModel>(
@@ -80,6 +91,7 @@ public class SessionRadiusSyncUserManagerService(ITik4NetHandler handler) : IInf
 
     public async Task<List<TrafficDataBinding>> GetTrafficData(ServerEntity radius, DateTime? index)
     {
+        using var token = await synchronization.GetToken(radius.Name);
         using var connection = await handler.ConnectTo(radius);
 
         var parameters = new List<ITikCommandParameter>();
