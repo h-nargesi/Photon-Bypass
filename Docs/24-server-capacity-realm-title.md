@@ -83,8 +83,10 @@ server goes live in the panel.
    rollout) is [Docs/25](25-server-channel.md) — **closed in code on
    2026-11-26**: a row with `Config.Transport = "SshTunnel"` reaches its panel
    through the pooled SSH session (`Backend/ServerBridge/Tunnel/`); rows
-   without `Transport` keep the direct path. Still open under Docs/25: the
-   VM-tier integration tests and the first-publish host verification.
+    without `Transport` keep the direct path. Under Docs/25 the VM-tier
+    integration tests passed on 2026-11-27 and the first publish (2026-11-29)
+    answered the host checks, which were then removed (Docs/25 D12); still
+    open is the idle-hour worker-lifetime observation (Docs/19 §4).
 2. **Link builder gaps.** **Closed in code (2026-11-27) for the deployed
    shape:** `VlessLinkService` accepts `tcp/ws/grpc/xhttp` + `none/tls/reality`
    and resolves the REALITY link fields from the flat keys of client-style

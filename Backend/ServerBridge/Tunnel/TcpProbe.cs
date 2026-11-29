@@ -1,13 +1,12 @@
 using System.Net.Sockets;
 
-namespace PhotonBypass.ServerBridge.HostChecks;
+namespace PhotonBypass.ServerBridge.Tunnel;
 
 internal readonly record struct TcpProbeResult(bool Passed, int Milliseconds, string? Error);
 
 /// <summary>
-/// One outbound TCP connect with a bounded wait and an immediate close.
-/// Shared by the host-capability check (Docs/25 G1) and the connection
-/// test's <c>tcp</c> step.
+/// One outbound TCP connect with a bounded wait and an immediate close:
+/// the <c>tcp</c> step of the connection test (Docs/25 D9).
 /// </summary>
 internal static class TcpProbe
 {

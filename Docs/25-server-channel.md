@@ -1,6 +1,6 @@
 # Docs/25-server-channel.md — کانال ارتباطی پنل با سرورها: تانل SSH با کلید برای x-ui و User Manager
 
-> **English summary**: Server-channel decision record and implementation spec (owner directive, 2026-11-26). **Status: implemented in code (2026-11-26) — phases 0, 1, 2, 3, 4, 4b and 4g of §8. The VM-tier tests `XuiPanelTunnelTest` and `MikrotikTunnelTest`, with the local fixture of §6, passed on 2026-11-27. Still open: the first-publish host verification. Where the code differs from the first draft of this record, §2.1 lists it and the affected sections were updated in place.** The panel reaches every server over **one SSH session authenticated with an ed25519 private key and a pinned host key**; everything else rides that session: x-ui's HTTP API and MikroTik's API (User Manager) through a **local port-forward to the server's own loopback**, RouterOS commands through SSH exec as today. **D1** one channel (SSH + key), no TLS certificate and no public listener on the management path; **D2** x-ui is only ever addressed through its HTTP API, never its database; **D3** per-server `Transport` (`Direct` | `SshTunnel`) plus `PrivateKey`/`PassPhrase`/`HostKeySha256` on `SshConfig`; **D4** the host key is pinned and a mismatch fails closed; **D5** a singleton SSH session pool (lazy connect, keep-alive, idle eviction, reconnect, generation counter); **D6** one loopback forward per session and remote port; **D7** `XuiApiService` keeps its calls — only the transport changes; **D8** `Tik4NetHandler` opens tik4net on the forwarded port; **D9** an admin "test connection" endpoint that reports each step and discovers a host key; **D10** SSH.NET is upgraded to 2026.0.0 with the work; **D11** host-capability checks (outbound TCP to the SSH ports, loopback bind, worker lifetime) run at every start and log their result, so the first publish shows them. §4 is the implementation contract (config JSON, classes, validation, errors, logging, tests; §4.11 the host checks; §4.12 the server seed rows), §5 what must be ready on each server, §6 the mandatory test scenarios on the local test servers, §7 what is already proven and what is not, §8 the rollout order with acceptance criteria, §9 the open items. No live server is ever touched by a test (Docs/23 D1). Appendix A is the proof program that ran against the infrastructure owner's production hosts from a development terminal, Appendix B its report.
+> **English summary**: Server-channel decision record and implementation spec (owner directive, 2026-11-26). **Status: implemented in code (2026-11-26) — phases 0, 1, 2, 3, 4, 4b and 4g of §8. The VM-tier tests `XuiPanelTunnelTest` and `MikrotikTunnelTest`, with the local fixture of §6, passed on 2026-11-27. First publish 2026-11-29: the production host answered G1/G2, so the host checks were removed (D12); still open: the idle-hour worker-lifetime observation (Docs/19 §4). Where the code differs from the first draft of this record, §2.1 lists it and the affected sections were updated in place.** The panel reaches every server over **one SSH session authenticated with an ed25519 private key and a pinned host key**; everything else rides that session: x-ui's HTTP API and MikroTik's API (User Manager) through a **local port-forward to the server's own loopback**, RouterOS commands through SSH exec as today. **D1** one channel (SSH + key), no TLS certificate and no public listener on the management path; **D2** x-ui is only ever addressed through its HTTP API, never its database; **D3** per-server `Transport` (`Direct` | `SshTunnel`) plus `PrivateKey`/`PassPhrase`/`HostKeySha256` on `SshConfig`; **D4** the host key is pinned and a mismatch fails closed; **D5** a singleton SSH session pool (lazy connect, keep-alive, idle eviction, reconnect, generation counter); **D6** one loopback forward per session and remote port; **D7** `XuiApiService` keeps its calls — only the transport changes; **D8** `Tik4NetHandler` opens tik4net on the forwarded port; **D9** an admin "test connection" endpoint that reports each step and discovers a host key; **D10** SSH.NET is upgraded to 2026.0.0 with the work; **D11** host-capability checks (outbound TCP to the SSH ports, loopback bind, worker lifetime) ran at every start and logged their result so the first publish shows them — **retired by D12 (2026-11-29)** after the host answered; **D12** removes them: the per-server connection test shows G1/G2 for every row, the standard start/stop log lines show a worker recycle, and the idle-hour observation stays an operational step (Docs/19 §4). §4 is the implementation contract (config JSON, classes, validation, errors, logging, tests; §4.11 the removed host checks (D12); §4.12 the server seed rows), §5 what must be ready on each server, §6 the mandatory test scenarios on the local test servers, §7 what is already proven and what is not, §8 the rollout order with acceptance criteria, §9 the open items. No live server is ever touched by a test (Docs/23 D1). Appendix A is the proof program that ran against the infrastructure owner's production hosts from a development terminal, Appendix B its report.
 
 ## ۱. مسئله
 
@@ -54,9 +54,17 @@
 
 NuGet برای SSH.NET 2025.0.0 دو advisory با شدت بالا نشان می‌دهد — CVE-2026-85756 (اجرای دستور از مسیر remote path در `ScpClient`) و CVE-2026-48798 (نوشتن فایل دلخواه در دانلود بازگشتی — recursive — `ScpClient`) — هر دو در 2026.0.0 رفع شده‌اند. پنل `ScpClient` ندارد و این کانال فقط `SshClient` و `ForwardedPortLocal` را به کار می‌برد؛ با این حال ارتقا در همین کار انجام شود تا هشدار `NU1903` از build برود.
 
-### D11 — بررسی‌های میزبان در اولین انتشار، با لاگ (G1–G3)
+### D11 — بررسی‌های میزبان در اولین انتشار، با لاگ (G1–G3) — بازنشسته با D12
 
 سه چیز را فقط از روی میزبان واقعی پنل می‌شود دید، و هیچ‌کدام از ترمینال توسعه اثبات نشده‌اند: **G1** — app pool می‌تواند TCP خروجی به پورت SSH سرورها باز کند؟ **G2** — می‌تواند روی `127.0.0.1` bind کند (forward محلی همین‌طور کار می‌کند)؟ **G3** — worker چند وقت زنده می‌ماند (idle timeout و recycle؛ کلکتور ترافیک و jobهای ساعتی فقط تا وقتی زنده است اجرا می‌شوند)؟ تصمیم مالک (۲۰۲۶-۱۱-۲۶): این سه را به‌عنوان «بررسی میزبان» داخل خود برنامه می‌گنجانیم؛ در هر شروعِ پروسه یک‌بار اجرا می‌شوند و نتیجه را با پیشوند ثابت `host-check` در لاگ می‌نویسند — تا **در اولین انتشار، همان بالا آمدن سایت، جواب را در لاگ بنویسد** و پرسش از هاستینگ فقط برای تأیید بماند. مشخصات در §۴.۱۱، گام ران‌بوک در Docs/19 §۴.
+
+### D12 — بازنشستگی D11: حذف بررسی‌های میزبان (۲۰۲۶-۱۱-۲۹)
+
+اولین انتشار در ۲۰۲۶-۱۱-۲۹ روی هاست Plesk انجام شد و `events-*.log` همان میزبان جواب را داد: `host-check summary g1=pass g2=pass g3=observing targets=3` — G1 برای هر سه نقطه‌ی SSH ردیف‌های سرور `pass` و در همان ثانیه‌ها `ssh-tunnel connected` واقعی به هر سه؛ G2 `loopback-bind pass=true` و همگام‌سازی ترافیک x-ui/User Manager از داخل forward. G3 دیده نشد: worker ۸۵ ثانیه بعد از شروع با `reason=host stopping` به‌طور تمیز ایستاد و هیچ `heartbeat`/ساعت بی‌کاری در کار نبود.
+
+تصمیم مالک (۲۰۲۶-۱۱-۲۹): هر سه بررسی از کد حذف می‌شوند. G1/G2 برای هر ردیف تازه را تست اتصال (D9؛ گام‌های `tcp` و `forward`) نشان می‌دهد و تصویر کلی میزبان دیگر سؤال باز نیست. G3 به‌صورت کد لازم نیست: خط‌های استاندارد `Application started` / `Application is shutting down...` در همان لاگ recycle را نشان می‌دهند (بدون uptime). مشاهده‌ی یک ساعت بی‌کاری همچنان باز است — به‌عنوان گام عملیاتی در Docs/19 §۴، نه کد.
+
+حذف‌شده‌ها: `IHostedService`/`IHostCapabilityChecks` و کلاس‌های `ServerBridge/HostChecks/`، `POST /api/server/host-checks`، `ServerBridgeOptions.HostCheckTargets`/`HostCheckHeartbeatMinutes` و اعتبارسنجی‌شان، `HostCapabilityChecksTest` و سناریوهای `host-checks` در `ServerCrudTest`. مانده‌ها: `TcpProbe` و پارسر `host:port` (با نام `HostPort`، منتقل به `ServerBridge/Tunnel/`؛ مصرف‌کننده: گام `tcp` تست اتصال) و `Hosted/StoppingToken` (سیگنال توقف `SshTunnelPool`).
 
 ### ۲.۱. انحراف‌های پیاده‌سازی از پیش‌نویس این سند (۲۰۲۶-۱۱-۲۶)
 
@@ -82,9 +90,9 @@ NuGet برای SSH.NET 2025.0.0 دو advisory با شدت بالا نشان می
 | `Domain/Servers/JsonType/SshConfig.cs` | `Username`، `Password`، `Port = 22` | + `PrivateKey`، `PassPhrase`، `HostKeySha256` |
 | `Domain/Servers/JsonType/ServerConfiguration.cs` | `SshConfig`، `WebApiConfig`، `DataBaseInfo` | + `Transport` (با `JsonStringEnumConverter`) |
 | `Domain/Servers/Types/` | — | + `ServerTransport.cs` (`Direct = 0`، `SshTunnel = 1`) |
-| `ServerBridge/ServerBridgeOptions.cs` | چهار timeout | + `SshTunnelIdleSeconds` (پیش‌فرض ۹۰۰)؛ + `HostCheckTargets` (فهرست `host:port`) و `HostCheckHeartbeatMinutes` (پیش‌فرض ۱۵) برای D11 |
-| `ServerBridge/ServiceFactory.cs` | `ISshHandler`، `ITik4NetHandler` singleton | + `ISshConnector`، `ISshTunnelPool` singleton (و جاروب بی‌فعالی به‌عنوان hosted service)، `TikConnectionFactory`، `TimeProvider`، `IServerChannelProbe`؛ + `IHostedService` مربوط به `HostCapabilityChecks` |
-| `ServerBridge/HostChecks/HostCapabilityChecks.cs` | — | جدید (D11): G1/G2/G3 و خط‌های `host-check` (همراه `HostCheckReport.cs`، `HostCheckLogLines.cs`، `HostCheckTarget.cs`، `TcpProbe.cs`)؛ `ServerBridge/Hosted/StoppingToken.cs` سیگنال توقف مشترک این دو hosted service است: میزبان ممکن است دوباره stop شود (حلقه‌ی Run و مالک میزبان) و پیش از توقف دوم dispose شود — توقف idempotent است و بعد از dispose خطا نمی‌دهد |
+| `ServerBridge/ServerBridgeOptions.cs` | چهار timeout | + `SshTunnelIdleSeconds` (پیش‌فرض ۹۰۰)؛ (`HostCheckTargets` و `HostCheckHeartbeatMinutes` D11 با D12 حذف شدند) |
+| `ServerBridge/ServiceFactory.cs` | `ISshHandler`، `ITik4NetHandler` singleton | + `ISshConnector`، `ISshTunnelPool` singleton (و جاروب بی‌فعالی به‌عنوان hosted service)، `TikConnectionFactory`، `TimeProvider`، `IServerChannelProbe`؛ ثبت `HostCapabilityChecks` (D11) با D12 حذف شد |
+| `ServerBridge/Tunnel/TcpProbe.cs`، `ServerBridge/Tunnel/HostPort.cs`، `ServerBridge/Hosted/StoppingToken.cs` | — | helperهای گام `tcp` تست اتصال (پارسر `host:port` و یک connect با تایماوت) که نخست برای D11 زیر `HostChecks/` ساخته شدند و با D12 به `Tunnel/` منتقل شدند؛ `StoppingToken` سیگنال توقف `SshTunnelPool` است: میزبان ممکن است دوباره stop شود (حلقه‌ی Run و مالک میزبان) و پیش از توقف دوم dispose شود — توقف idempotent است و بعد از dispose خطا نمی‌دهد |
 | `ServerBridge/Tunnel/` | — | جدید: seam داخلی `ISshConnector`/`ISshChannel`/`ISshCommandChannel` و `SshConnector` روی SSH.NET؛ `SshEndpointFactory`؛ `SshTunnelPool`؛ `ServerChannelProbe`؛ پیام‌های §۴.۲ در `SshErrors` |
 | `ServerBridge/Ssh/CommandOutcome.cs`، `RouterOsErrorPatterns.cs` | — | جدید (D10): حکم یکسان فرمان در هر دو transport |
 | `Domain/Servers/Types/SshTunnelConfig.cs` | — | جدید: هدر کلید OpenSSH و نرمال‌سازی/اعتبارسنجی پین — مشترک بین اعتبارسنجی ادمین و آداپتورها |
@@ -99,7 +107,7 @@ NuGet برای SSH.NET 2025.0.0 دو advisory با شدت بالا نشان می
 | `XuiPanel/WebService/XuiApiService.cs` | `factory.CreateClient("xui-panel")` | کلاینت از `IXuiHttpClientProvider`؛ تکرار محدود روی مرگ تانل (§۴.۵) |
 | `XuiPanel/ServiceFactory.cs` | کلاینت نام‌دار `xui-panel` | + ثبت provider |
 | `Application/Management/ServerCrudApplication.cs` | اعتبارسنجی اسکالرها | + قواعد transport/کلید/پین |
-| `Portal/Controllers/ServerController.cs` | list/create/update/set-active | + `test-connection`؛ + `host-checks` (اجرای دوباره‌ی دستی D11) |
+| `Portal/Controllers/ServerController.cs` | list/create/update/set-active | + `test-connection` (`host-checks` D11 با D12 حذف شد) |
 | `Frontend/…/management/servers/*` | فرم JSON خام | + انتخابگر transport با قالب تانل؛ دکمه‌ی تست اتصال (ردیف و مودال) و نمایش گام‌به‌گام |
 
 ## ۴. مشخصات پیاده‌سازی
@@ -324,25 +332,14 @@ var handler = new SocketsHttpHandler
 ### ۴.۱۰. میزبان پنل (IIS اشتراکی)
 
 - فقط مسیر in-process: هیچ سرویس، تانل یا کلاینت بیرونی روی هاست نصب نمی‌شود.
-- پیش‌نیازها که باید با هاستینگ تأیید شود: خروجی TCP از app pool به پورت SSH سرورها؛ اجازه‌ی bind روی `127.0.0.1`؛ رفتار idle timeout/recycle اپ‌پول (jobهای پس‌زمینه فقط تا وقتی worker زنده است اجرا می‌شوند — Docs/19). هر سه در هر شروع پروسه با لاگ بررسی می‌شوند (§۴.۱۱، D11) و تست اتصال هر سرور همان دو مورد اول را برای آن ردیف نشان می‌دهد.
+- پیش‌نیازها که باید با هاستینگ تأیید شود: خروجی TCP از app pool به پورت SSH سرورها؛ اجازه‌ی bind روی `127.0.0.1`؛ رفتار idle timeout/recycle اپ‌پول (jobهای پس‌زمینه فقط تا وقتی worker زنده است اجرا می‌شوند — Docs/19). دو مورد اول در اولین انتشار (۲۰۲۶-۱۱-۲۹) روی میزبان پاسخ گرفتند (D12) و تست اتصال هر سرور آن‌ها را برای همان ردیف نشان می‌دهد. طول عمر worker با خط‌های استاندارد `Application started` / `Application is shutting down...` در `events-*.log` دیده می‌شود؛ recycle در بی‌کاری → یک ping خارجی روی یک endpoint سبک، با بازه‌ای کمتر از idle timeout (Docs/19 §۴).
 - Recycle = از دست رفتن جلسه‌ها؛ کلکتور و job ساعتی در اجرای بعدی دوباره وصل می‌شوند.
 
-### ۴.۱۱. بررسی‌های میزبان (G1–G3): در هر شروع، با لاگ — D11
+### ۴.۱۱. بررسی‌های میزبان (G1–G3) — حذف‌شده با D12
 
-یک `IHostedService` سبک به نام `HostCapabilityChecks` در `Backend/ServerBridge/HostChecks/`، ثبت‌شده در `ServiceFactory.cs` کنار `ISshTunnelPool`. در `StartAsync` پس از آماده‌شدن DI اجرا می‌شود، بدون مسدودکردن شروع (یک task پس‌زمینه؛ کل کار چند اتصال TCP با تایماوت `SshConnectTimeoutSeconds` است).
+این بخش مشخصات D11 بود: یک `IHostedService` به نام `HostCapabilityChecks` که در هر شروع سه شرط میزبان را می‌سنجید و نتیجه را با خط‌های `host-check` می‌نوشت، به‌علاوه‌ی `POST /api/server/host-checks` برای اجرای دوباره. G1 و G2 در اولین انتشار (۲۰۲۶-۱۱-۲۹) روی میزبان پاسخ گرفتند و کد با D12 حذف شد؛ مشخصات کامل در تاریخ git (نسخه‌ی پیش از D12) است.
 
-| بررسی | چه کاری | خط لاگ (سطح Information) | معیار سبز |
-|---|---|---|---|
-| G1 — خروجی TCP | برای هر مقصد یک `TcpClient.ConnectAsync` و بستن فوری. مقصدها = `ServerBridgeOptions.HostCheckTargets` (فهرست `host:port`) ∪ نقطه‌ی SSH هر ردیف ذخیره‌شده‌ی سرور (`IpAddress:SshConfig.Port`)؛ بدون تکرار | `host-check G1 tcp target={host}:{port} pass={true\|false} ms={n} error={SocketErrorCode یا none}` | `pass=true` برای هر مقصد |
-| G2 — bind روی loopback | `new TcpListener(IPAddress.Loopback, 0)`؛ `Start()`؛ خواندن پورت؛ `Stop()` | `host-check G2 loopback-bind pass={true\|false} port={n} error={نوع exception یا none}` | `pass=true` |
-| G3 — طول عمر worker | در هر شروع یک خط؛ سپس هر `HostCheckHeartbeatMinutes` (پیش‌فرض ۱۵) یک خط | `host-check G3 worker-started pid={pid} machine={MachineName} os={RuntimeInformation.OSDescription}` و `host-check G3 heartbeat uptime={d.hh:mm:ss}` | مشاهده‌پذیر، نه سبز/قرمز: دو خط heartbeat با uptime کم پس از یک ساعت بی‌کاری = recycle |
-
-- خط جمع‌بندی در پایان هر اجرا: `host-check summary g1={pass|fail|no-targets} g2={pass|fail} g3=observing targets={n}`.
-- **هیچ مقدار محرمانه‌ای** در این خط‌ها نیست: فقط host، پورت، زمان، نوع خطا و نام ماشین — هرگز کلید، پسورد یا `Config`.
-- **چرا در شروع:** اولین انتشار با بالا آمدن سایت همراه است. مقصدها از پیش در `appsettings.Production.json` (یا `private/secrets.json` طبق Docs/19 §۲) نوشته می‌شوند؛ نیازی به ردیف سروری نیست و جواب G1 همان لحظه در `events-*.log` می‌نشیند.
-- **اجرای دوباره‌ی دستی:** همان کلاس از طریق `POST /api/server/host-checks` (policy ادمین، مثل D9) قابل فراخوانی است تا اپراتور بعد از پاسخ هاستینگ یا تغییر مقصدها، بدون ری‌استارت دوباره ببیند. شکل پاسخ (`HostCheckReport`): `targets[]` (`target`، `passed`، `milliseconds`، `error`)، `outboundTcp` (true/false، null = no-targets)، `loopbackBind`، `loopbackPort`، `uptime` و `summary` (همان متن خط لاگ). مقدارهای `HostCheckTargets` روی start اعتبارسنجی می‌شوند (هر مورد `host:port`؛ مقدار نامعتبر = `OptionsValidationException` و بالا نیامدن میزبان)؛ `SshTunnelIdleSeconds` (۶۰..۸۶۴۰۰) و `HostCheckHeartbeatMinutes` (۱..۱۴۴۰) هم `Range` دارند.
-- **رابطه با D9:** تست اتصال هر سرور، G1 و G2 را برای آن ردیف نشان می‌دهد؛ این بخش تصویر کلی میزبان را می‌دهد، پیش از آنکه ردیفی وجود داشته باشد.
-- **اگر قرمز بود:** G1 فقط برای پورت ۲۲ → پورت دوم روی sshd میزبان‌ها (کار مالک زیرساخت)؛ G1 کلاً یا G2 → روش جایگزین (پروکسی mTLS) — تصمیم با مالک. G3 recycle نشان داد → یک ping خارجی روی یک endpoint سبک، با بازه‌ای کمتر از idle timeout (Docs/19 §۴).
+جایگزین‌ها: برای G1/G2 تست اتصال هر ردیف (§۴.۷) — گام‌های `tcp` و `forward`؛ برای G3 خط‌های استاندارد `Application started` / `Application is shutting down...` در `events-*.log`، به‌صورت گام عملیاتی در Docs/19 §۴ (قاعده‌ی recycle در §۴.۱۰).
 
 ### ۴.۱۲. ردیف‌های سرور (seed) — شکل لازم در حالت تانل
 
@@ -408,7 +405,7 @@ from="<panel-egress-ip>",restrict,port-forwarding,permitopen="127.0.0.1:<panel-p
 
 ### ۵.۴. میزبان پنل
 
-خروجی TCP به پورت SSH سرورها، bind روی loopback، و رفتار app pool (§۴.۱۰) — این سه در اولین انتشار با لاگ بررسی می‌شوند (§۴.۱۱، D11).
+خروجی TCP به پورت SSH سرورها و bind روی loopback در اولین انتشار (۲۰۲۶-۱۱-۲۹) روی میزبان پاسخ گرفتند (D12)؛ رفتار app pool (§۴.۱۰) با خط‌های استاندارد شروع/توقف دیده می‌شود.
 
 ## ۶. تست
 
@@ -418,14 +415,14 @@ from="<panel-egress-ip>",restrict,port-forwarding,permitopen="127.0.0.1:<panel-p
 |---|---|---|---|
 | واحد | `SshTunnelPoolTest` — از طریق seam داخلی `ISshConnector` (fake در `Tests/Mock/MockServerBridge/FakeSshConnector.cs`) | اتصال تنبل (حتی با فراخوانی هم‌زمان)، reconnect پس از `Fault` و پس از رویداد خطا، `Generation`، rebuild روی تغییر پای SSH، حذف بی‌فعال با `Sweep`، idempotent بودن `ForwardedPort`، رد `Id <= 0`، قفل exec و `Dispose`؛ گزارش نسل قدیمی و رویداد خطای دیررس نشست تازه را نمی‌بندد؛ فرمانِ از دست داده جلسه را Fault می‌کند ولی timeout نه؛ شکست forward؛ جاروب جلسه‌ی تازه‌تحویل‌شده را نمی‌بندد؛ هر پیام خطای §۴.۲ بدون هیچ راز در `detail` | ✅ |
 | واحد | `SshHandlerTest`، `CommandOutcomeTest` | اتصال فرمان در هر دو transport (کلاینت تازه با پسورد در `Direct` بدون کلید/پین، جلسه‌ی استخر در تانل)؛ حکم فرمان: stderr، exit status، متن RouterOS؛ exception فقط timeout/قطع اتصال | ✅ |
-| واحد | `ServerChannelProbeTest` | با `ISshConnector` فیک و listener لوکال: توقف در tcp بسته؛ `Direct` با پین خالی ادامه می‌دهد؛ تانل با پین خالی پیش از auth می‌ایستد و اثر انگشت را می‌دهد؛ ناهمخوانی در `host-key` می‌ایستد؛ گام `forward` | ✅ |
+| واحد | `ServerChannelProbeTest` | با `ISshConnector` فیک و listener لوکال: توقف در tcp بسته؛ `Direct` با پین خالی ادامه می‌دهد؛ تانل با پین خالی پیش از auth می‌ایستد و اثر انگشت را می‌دهد؛ ناهمخوانی در `host-key` می‌ایستد؛ گام `forward`؛ شکل‌های پذیرفته/ردشده‌ی پارسر `host:port` (`HostPort_*`، از D12) | ✅ |
 | واحد | `Tik4NetHandlerTest` | `Direct` مثل امروز؛ تانل روی پورت forward؛ شکست/timeout → `Fault` + `UserException`؛ رد اعتبار API جلسه را نگه می‌دارد؛ پورت پیش‌فرض ۸۷۲۸/۸۷۲۹ | ✅ |
 | واحد | `XuiHttpClientProviderTest`، `XuiServiceProbeTest`، `MikrotikServiceProbeTest` | کلاینت پایدار per کلید و handler بدون proxy؛ `ConnectCallback` روی listener لوکال و آخرین ردیف؛ پورت بسته → `Fault`؛ گام `service` هر دو سرویس (HTTP لوکال / tik4net فیک) | ✅ |
 | واحد | `ServerCrudApplicationTest` (بخش قاعده‌های کانال) | هر ۸ قاعده‌ی §۴.۶ (در create و update)، اینکه `Direct` بدون کلید/پین همچنان پذیرفته می‌شود، نرمال‌سازی پین، رد هدرهای RSA/PKCS#8، رفت‌وبرگشت `Transport` به‌صورت رشته | ✅ |
 | واحد | `ServerConnectionTesterTest` (هر دو probe mock) | ترتیب و توقف گام‌ها؛ انتخاب probe با بیت `Xui`/`UserManager`؛ پورت forward به گام `service`؛ فرم ذخیره‌نشده در برابر ردیف ذخیره‌شده؛ 403؛ هیچ رازی در پاسخ | ✅ |
 | قرارداد | `XuiApiTransportTest` (scripted handler موجود؛ همه‌ی تست‌های `Direct` بدون تغییر) | در حالت تانل URL پایه `http://127.0.0.1:<port>/<base>/` (با و بدون `/` انتهایی)؛ تکرار یک‌بار روی مرگ تانل فقط برای مسیرهای خواندنی و `login`؛ سقف ۵ send — شروع سرد هم مرگ تانل و 401 را برمی‌گرداند و ارسال ششم هرگز رخ نمی‌دهد؛ بدون تکرار برای نوشتن/timeout/کد وضعیت/رد لاگین و در `Direct` | ✅ |
-| سناریو | `ServerCrudTest` (host واقعی + MSSQL) | policy ادمین روی `test-connection` و `host-checks` (۴۰۳ برای کاربر و مدیر)؛ شکل پاسخ `host-checks`؛ توقف تست اتصال در tcp بسته بدون ذخیره‌ی چیزی؛ بایند `"Transport": "SshTunnel"` از بدنه‌ی JSON و قاعده‌های تانل به‌صورت 400 | ✅ ۸/۸ |
-| واحد | `HostCapabilityChecksTest` (D11) | G1 با یک listener لوکال به‌عنوان مقصد (pass) و یک پورت بسته (fail)؛ G2 روی loopback؛ مقصدها از `HostCheckTargets` و ردیف‌های سرور بدون تکرار؛ `no-targets`؛ خط‌های `host-check` بدون هیچ راز؛ `StartAsync` پاسخ‌دهنده‌ی مقصد را منتظر نمی‌ماند؛ `HostCheckTargets` نامعتبر روی start شکست می‌خورد. هیچ سرور زنده‌ای در کار نیست | ✅ |
+| سناریو | `ServerCrudTest` (host واقعی + MSSQL) | policy ادمین روی `test-connection` (۴۰۳ برای کاربر و مدیر)؛ توقف تست اتصال در tcp بسته بدون ذخیره‌ی چیزی؛ بایند `"Transport": "SshTunnel"` از بدنه‌ی JSON و قاعده‌های تانل به‌صورت 400 | ✅ ۷/۷ |
+| واحد | `ServerBridgeServiceFactoryTest` (D12) | `AddServerBridgeServices` روی start مقدار `SshTunnelIdleSeconds` خارج از بازه را رد می‌کند و با مقدار معتبر بالا می‌آید | ✅ |
 | اینتگریشن | `XuiPanelTunnelTest` روی `Xui-Test` | `XuiApiService` واقعی از تانل: login، list، add/update/del کلاینت؛ pin غلط → شکست قطعی؛ exec با کلید محدود → `false` | ✅ ۲۰۲۶-۱۱-۲۷، دو اجرای پیاپی |
 | اینتگریشن | `MikrotikTunnelTest` روی `Mikrotik-Base` | کلید + پین؛ `ForwardedPortLocal` از داخل RouterOS؛ `Tik4NetHandler` روی پورت forward؛ `test`/`policy` رد می‌شود؛ کدام کانال خطای RouterOS را می‌آورد | ✅ ۲۰۲۶-۱۱-۲۷، دو اجرای پیاپی؛ کانال خطا در §۴.۳ |
 
@@ -459,8 +456,6 @@ fixture کانال روی VMهای لوکال تابع‌های اسکریپت �
 
 **نشست PPP واقعی — در اولین استفاده‌ی واقعی دیده می‌شود (۲۰۲۶-۱۱-۲۷، `Mikrotik-Base`، RouterOS 7.20.6).** روی وضعیت قابل‌دورریختن، پیش از `refresh`: پروفایل PPP تستی، `/ppp aaa set use-radius=yes` (روی 7.20.6 ویژگی `use-radius` مال پروفایل نیست و `expected end of command` می‌دهد)، سرور L2TP بدون IPsec، `/radius` به `127.0.0.1`، مدخل `/user-manager router` با همان secret، یک کاربر user-manager با `profile-25G-10d`، و کلاینت L2TP با `connect-to=192.168.56.11` و بعد `127.0.0.1`. کلاینت `connecting` را لاگ کرد و همان ثانیه `terminating... - session closed` شد. هیچ خط RADIUS، هیچ ردیف `/ppp active` و هیچ `/user-manager session` دیده نشد. VM چهارم ساخته نشد. سه سناریو — ردیف واقعی در `GetActivePppConnections` و `CloseConnection` با session id، بستن نشست user-manager با نام کاربر، و دیدن همان نشست در `/ppp active` — در اولین استفاده‌ی واقعی دیده می‌شوند. `refresh` وضعیت تمیز را برگرداند؛ `use-radius` داخل اسنپ‌شات نیست.
 
-`HostCapabilityChecksTest` (D11): در جدول بالا.
-
 ## ۷. شواهد — چه چیزی اثبات شده و چه چیزی نه
 
 | ادعا | وضعیت | کجا / چگونه |
@@ -475,8 +470,10 @@ fixture کانال روی VMهای لوکال تابع‌های اسکریپت �
 | خود API میکروتیک احراز هویت با کلید ندارد (فقط نام کاربری/پسورد) | مستند | MikroTik «API» |
 | import کلید در RouterOS می‌تواند `password-authentication` را بیندازد | یک‌بار دیده شد (۲۰۲۶-۱۰-۲۳)؛ در اجرای ۲۰۲۶-۱۱-۲۶ رخ نداد | رکورد سمت زیرساخت |
 | متد همزمان `ApiConnection.Open` برای `ApiSsl` فقط TLS 1.0 تحمیل می‌کند (`SslProtocols.Tls`) و روی .NET 8 + OpenSSL 3 با `SSL routines::no protocols available` شکست می‌خورد | یک‌بار دیده شد (۲۰۲۶-۱۱-۲۶) | در همان برنامه‌ی اثبات، پیش از رسیدن هر بایتی به روتر. `Tik4NetHandler` پنل از `OpenAsync` استفاده می‌کند که پیش‌فرض سیستم را می‌گوید و کار می‌کند — در حالت تانل فقط `OpenAsync`، یا اصلاح tik4net |
+| خروجی TCP از app pool میزبان پنل به پورت SSH سرورها، و bind روی loopback روی همان میزبان | ✅ اثبات‌شده (۲۰۲۶-۱۱-۲۹) | `events-*.log` هاست در اولین انتشار: `host-check summary g1=pass g2=pass` برای هر سه نقطه‌ی SSH ردیف‌های سرور، سه `ssh-tunnel connected` واقعی و همگام‌سازی ترافیک x-ui/User Manager از داخل forward (D12) |
+| worker میزبان پنل در بی‌کاری زنده می‌ماند | اثبات‌نشده | در لاگ اولین انتشار فقط یک شروع و یک توقف دستی ۸۵ ثانیه بعد؛ مشاهده‌ی یک ساعت بی‌کاری با خط‌های استاندارد شروع/توقف باز است (Docs/19 §۴، D12) |
 
-این اثبات‌ها از ترمینال توسعه انجام شدند، نه از میزبان پنل: سرورها و کتابخانه‌های پنل را ثابت می‌کنند، نه محدودیت‌های هاستینگ. G1–G3 را D11 (§۴.۱۱) در اولین انتشار با لاگ می‌سنجد. متن کامل برنامه‌ی اثبات پیوست A است و گزارش هر اجرا پیوست B.
+این اثبات‌ها از ترمینال توسعه انجام شدند، نه از میزبان پنل: سرورها و کتابخانه‌های پنل را ثابت می‌کنند، نه محدودیت‌های هاستینگ. G1/G2 در اولین انتشار (۲۰۲۶-۱۱-۲۹) روی میزبان پاسخ گرفتند (D12). متن کامل برنامه‌ی اثبات پیوست A است و گزارش هر اجرا پیوست B.
 
 ## ۸. ترتیب اجرا و معیار پذیرش
 
@@ -488,10 +485,12 @@ fixture کانال روی VMهای لوکال تابع‌های اسکریپت �
 | ۳ | `Tik4NetHandler` در حالت تانل؛ fixture میکروتیک + `MikrotikTunnelTest` | لاگین API از داخل تانل؛ رد شدن policyهای بسته |
 | ۴ | اعتبارسنجی `ServerCrudApplication`، `test-connection`، فرانت `/servers` | ۷ قاعده؛ گام‌ها؛ discover؛ بدون راز در پاسخ/لاگ |
 | ۴‌ب | مستندات همان PR: `Docs/07`، `08`، `09`، `12`، `18`، `19`، بستن §5.1 `Docs/24`، `AGENTS.md` | — |
-| ۴‌ج | D11: `HostCapabilityChecks` + `HostCheckTargets`/`HostCheckHeartbeatMinutes` + `POST /api/server/host-checks` + `HostCapabilityChecksTest` + گام اولین انتشار در Docs/19 | در اولین انتشار، لاگ یک خط `host-check summary` با `g1=pass g2=pass` برای همه‌ی مقصدها دارد؛ G1/G2 قرمز پیش از آنکه ردیفی فعال شود دیده می‌شود |
+| ۴‌ج | D11: `HostCapabilityChecks` + `HostCheckTargets`/`HostCheckHeartbeatMinutes` + `POST /api/server/host-checks` + `HostCapabilityChecksTest` + گام اولین انتشار در Docs/19 | در اولین انتشار، لاگ یک خط `host-check summary` با `g1=pass g2=pass` برای همه‌ی مقصدها دارد؛ G1/G2 قرمز پیش از آنکه ردیفی فعال شود دیده می‌شود. **اجرا شد (۲۰۲۶-۱۱-۲۹): `g1=pass g2=pass` روی هاست؛ سپس با D12 از کد حذف شد** |
 | ۵ | آنبوردینگ تولید: پیش‌نیازهای §۵ آماده است؛ ردیف هر سرور روی `SshTunnel`؛ تست اتصال روی هاست واقعی سبز؛ سپس فعال‌سازی ردیف | تست اتصال پنج گام سبز؛ اولین poll ترافیک و اولین job ساعتی بدون خطا |
 
 **وضعیت (۲۰۲۶-۱۱-۲۷)**: فازهای ۰، ۱، ۲، ۳، ۴، ۴‌ب و ۴‌ج در کد هستند. `XuiPanelTunnelTest` و `MikrotikTunnelTest` روی fixture لوکال دو بار پیاپی سبز شدند (۳۱ تست با تست واحد `TikConnectionOpener_NeverUsesTheSynchronousOpen`). باز مانده: فاز ۵ (آنبوردینگ تولید) و سه سناریوی نشست واقعی پایین §۶. build بدون `NU1903` است (SSH.NET 2026.0.0).
+
+**وضعیت (۲۰۲۶-۱۱-۲۹)**: اولین انتشار روی هاست انجام شد؛ G1/G2 روی میزبان پاسخ گرفتند و بررسی‌های میزبان با D12 از کد رفتند. طبق تأیید مالک، ارتباط با سرورهای VPN در تولید درست کار می‌کند (در لاگ هاست: سه تانل متصل و همگام‌سازی ترافیک در همان شروع). باز مانده: مشاهده‌ی یک ساعت بی‌کاری worker (Docs/19 §۴) و سه سناریوی نشست واقعی پایین §۶.
 
 ## ۹. موارد باز
 
@@ -500,8 +499,8 @@ fixture کانال روی VMهای لوکال تابع‌های اسکریپت �
 3. **`ConfigMaxLength = 4000`**: با کلید ed25519 کافی است؛ اگر روزی چند کلید یا فیلد بیشتر شد، سقف و ستون دیتابیس بازبینی شود.
 4. **`ssh-keyscan` و RouterOS**: پین فقط از discover یا رکورد مالک زیرساخت.
 5. **پسورد SSH در حالت Direct**: مثل امروز می‌ماند (سرورهایی که سرویسشان از بیرون در دسترس است).
-6. **مجرای خروجی TCP از هاست پنل و دو شرط دیگر میزبان (G1–G3)**: با D11 در اولین انتشار با لاگ بررسی می‌شود (§۴.۱۱)؛ فقط تأیید شفاهی هاستینگ باز می‌ماند.
-7. **پیاده‌سازی**: فازهای ۰ تا ۴‌ج §۸ در کد است و تست‌های VM §۶ روی fixture لوکال سبز شده‌اند (۲۰۲۶-۱۱-۲۷). باقی‌مانده: فاز ۵ (آنبوردینگ تولید). ردیف بدون `Transport` همچنان مسیر مستقیم و با پسورد دارد.
+6. ~~**مجرای خروجی TCP از هاست پنل و دو شرط دیگر میزبان (G1–G3)**~~ — **G1/G2 بسته شد (۲۰۲۶-۱۱-۲۹، D12)**: هر دو روی میزبان پاسخ گرفتند و بررسی‌های میزبان از کد رفتند. **باز:** مشاهده‌ی یک ساعت بی‌کاری worker با خط‌های استاندارد `Application started` / `Application is shutting down...` (Docs/19 §۴).
+7. **پیاده‌سازی**: فازهای ۰ تا ۴‌ج §۸ در کد هستند (۴‌ج با D12 بازنشسته شد) و تست‌های VM §۶ روی fixture لوکال سبز شده‌اند (۲۰۲۶-۱۱-۲۷). اولین انتشار ۲۰۲۶-۱۱-۲۹ انجام شد و طبق تأیید مالک ارتباط با سرورهای VPN در تولید کار می‌کند. ردیف بدون `Transport` همچنان مسیر مستقیم و با پسورد دارد.
 8. **ردیف‌های seed سرور**: شکل فعلی مسیر قدیمی است و رازها را متن ساده در دیتابیس می‌گذارد (§۴.۱۲) — بازنویسی بعد از فاز ۴؛ ورود `Config` از API ادمین، یا یک ابزار «حالت محافظت‌شده» در `Scripts/deploy.sh`.
 9. **سناریوهای تست روی VMهای لوکال** (§۶): کلاس‌های اینتگریشن نوشته شده‌اند و روی اسنپ‌شات فریزشده سبز شده‌اند (۲۰۲۶-۱۱-۲۷). سه عمل میکروتیک با گروه پنج‌policy اجرا شد. کانال خطای RouterOS روی `Mikrotik-Base` ثبت شد (§۴.۳): stdout، exit status ۰ یا ۱. سه سناریوی نشست واقعی PPP در اولین استفاده‌ی واقعی دیده می‌شوند (بالای §۶). فاز ۵ باز است.
 10. **اولین اتصال از نشانی خود پنل** (`from=` روی خطوط میزبان‌های x-ui و whitelist پورت SSH روی روتر): فقط تست اتصال خود پنل روی هاست واقعی می‌تواند آن را نشان دهد.
@@ -775,7 +774,7 @@ static async Task XuiLoginAsync(HttpClient http, int targetPort, string secretFi
 
 ## پیوست B — گزارش اثبات، ۲۰۲۶-۱۱-۲۶
 
-همه‌ی اجراها از ترمینال توسعه انجام شدند، با برنامه‌ی پیوست A؛ مقصدها میزبان‌های تولید مالک زیرساخت بودند (نام و نشانی آن‌ها در رکورد سمت زیرساخت است) به‌جز ردیف ۲ که روی VM لوکال `Xui-Test` بود. این اجراها سرورها و کتابخانه‌های پنل را ثابت می‌کنند؛ میزبان پنل (G1–G3) نه — آن با D11 در اولین انتشار سنجیده می‌شود. در ستون خروجی، `<identity>` نام دستگاه روتر و `<n>` شماره‌ی پورت تصادفی forward است.
+همه‌ی اجراها از ترمینال توسعه انجام شدند، با برنامه‌ی پیوست A؛ مقصدها میزبان‌های تولید مالک زیرساخت بودند (نام و نشانی آن‌ها در رکورد سمت زیرساخت است) به‌جز ردیف ۲ که روی VM لوکال `Xui-Test` بود. این اجراها سرورها و کتابخانه‌های پنل را ثابت می‌کنند؛ میزبان پنل نه — G1/G2 آن در اولین انتشار (۲۰۲۶-۱۱-۲۹) روی میزبان پاسخ گرفتند (D12). در ستون خروجی، `<identity>` نام دستگاه روتر و `<n>` شماره‌ی پورت تصادفی forward است.
 
 | # | زمان | حالت | مقصد و کلید | خروجی | نتیجه |
 |---|---|---|---|---|---|

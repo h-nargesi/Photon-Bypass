@@ -178,40 +178,16 @@ public class ServerCrudTest(ProgramLevelInitializer.Factory factory) : HttpHandl
     }
 
     [Fact]
-    public async Task ConnectionTestAndHostChecks_AreAdminOnly()
+    public async Task ConnectionTest_IsAdminOnly()
     {
         // plain user and manager are refused by the Admin policy (Docs/20 §3)
         await Register("srv_user78", "78", "Passw0rd1");
         await Login("srv_user78", "Passw0rd1");
-        await AssertServerToolsRefused();
+        await AssertConnectionTestRefused();
 
         await InsertAccount("srv_manager72", UserTypes.AllowSelfService, AccountRole.Manager);
         await Login("srv_manager72", "Passw0rd1");
-        await AssertServerToolsRefused();
-    }
-
-    [Fact]
-    public async Task HostChecks_Admin_GetsTheThreeResults()
-    {
-        await Login("admin", "admin");
-
-        var response = await Client.PostAsync("/api/server/host-checks", null);
-
-        await CheckResponse(response);
-
-        using var json = JsonDocument.Parse(await response.Content.ReadAsStringAsync());
-
-        var data = json.RootElement.GetProperty("data");
-        var summary = data.GetProperty("summary").GetString()!;
-
-        Assert.Contains("g3=observing", summary);
-        Assert.Contains("g2=pass", summary); // the loopback address always accepts a listener
-        Assert.True(data.GetProperty("loopbackBind").GetBoolean());
-
-        var raw = data.GetRawText();
-
-        Assert.DoesNotContain("password", raw, StringComparison.OrdinalIgnoreCase);
-        Assert.DoesNotContain("privateKey", raw, StringComparison.OrdinalIgnoreCase);
+        await AssertConnectionTestRefused();
     }
 
     [Fact]
@@ -277,9 +253,8 @@ public class ServerCrudTest(ProgramLevelInitializer.Factory factory) : HttpHandl
             config: TunnelConfig(OpenSshKey, pin: null), status: 4);
     }
 
-    private async Task AssertServerToolsRefused()
+    private async Task AssertConnectionTestRefused()
     {
-        await CheckResponse(await Client.PostAsync("/api/server/host-checks", null), 403);
         await CheckResponse(await Client.PostAsJsonAsync("/api/server/test-connection", new { id = 1 }), 403);
     }
 

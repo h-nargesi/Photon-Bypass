@@ -94,7 +94,7 @@ dotnet publish Backend/Portal -c Release -o Publish/Portal
 
 - سایت بالا بیاید = گارد سبز = همه‌ی کلیدهای الزامی حاضرند.
 - اگر پیام `RequiredSettingsGuard` دیدید، کلیدی جا مانده — نام کلید مقصر و راه‌حل متناسب با environment در خود پیام است.
-- خط‌های `host-check` در لاگ (Docs/25 §۴.۱۱): `host-check summary g1=pass g2=pass g3=observing targets=…`. IIS اپ را با اولین درخواست بالا می‌آورد، پس این خط‌ها فقط بعد از یک بار بازکردن سایت در `events-*.log` می‌نشینند. برای سرورهای تانل، در `/servers` با «تست اتصال» هر ردیف را پیش از فعال‌سازی سبز کنید.
+- برای سرورهای تانل، در `/servers` با «تست اتصال» هر ردیف را پیش از فعال‌سازی سبز کنید؛ گام‌های `tcp` و `forward` همان دو شرط میزبان را برای آن ردیف نشان می‌دهند: خروجی TCP به پورت SSH و bind روی loopback (Docs/25 D12). IIS اپ را با اولین درخواست بالا می‌آورد، پس `events-*.log` فقط بعد از یک بار بازکردن سایت خط‌های شروع را دارد.
 
 ## ۴. نکات عملیاتی اولین انتشار
 
@@ -103,7 +103,7 @@ dotnet publish Backend/Portal -c Release -o Publish/Portal
 - **خطای گارد در لاگ‌های هاست** چیزی مخفی نمی‌کند؛ پیام فقط کلیدها و مسیرها را می‌گوید، نه مقادیر.
 - **poller تلگرام با کانال فعال**: همان پیش‌نیاز چرخه‌حیات Quartz `JobInterval` را دارد (recycle مدام = offset از دست می‌رود ولی دوباره-delivery بی‌ضرر است — کدها تک‌مصرف‌اند)؛ حلقه‌ی ~۲۵ ثانیه‌ای `getUpdates` خودش درخواست‌های درحال‌انجام نگه می‌دارد و keep-alive است. خطای 409 در لاگ یعنی یک poller دوم (هاست/نسخه‌ی همزمان دیگر) دارد poll می‌کند.
 - Admin host فعلاً skeleton است؛ لودر/گارد برایش وصل شده تا در آینده بدون تغییر مکانیزم آماده باشد (Docs/12).
-- **بررسی‌های میزبان در اولین انتشار (G1–G3؛ Docs/25 D11 و §۴.۱۱):** همان بالا آمدن اولین سایت، `HostCapabilityChecks` سه شرط میزبان را می‌سنجد و در `events-*.log` می‌نویسد: `host-check G1 tcp target=… pass=…` برای هر مقصدِ `HostCheckTargets` (پورت SSH سرورها) و هر ردیف ذخیره‌شده‌ی سرور، `host-check G2 loopback-bind pass=…`، `host-check G3 worker-started …`، و در پایان `host-check summary g1=… g2=… g3=observing targets=…`. بعد از راه‌اندازی سایت این خط‌ها را بخوانید: G1 و G2 باید `pass` باشند پیش از آنکه ردیف سروری روی حالت تانل فعال شود؛ قرمز بودن یعنی از هاستینگ بپرسید (معنای هر حالت در Docs/25 §۴.۱۱). G3 را با یک ساعت بی‌کاری بسنجید: دو خط `heartbeat` با uptime کم یعنی recycle، و jobهای پس‌زمینه به ping خارجی نیاز دارند. اجرای دوباره بدون ری‌استارت: `POST /api/server/host-checks`. مقصدهای G1 پیش از آنکه ردیف سروری باشد از `ServerBridgeOptions:HostCheckTargets` می‌آیند (فهرست `host:port`؛ مقدار نامعتبر باعث `OptionsValidationException` و بالا نیامدن میزبان می‌شود) — آن‌ها را در همان گام تنظیم کلیدها (§۲) بنویسید. تأیید شفاهی هاستینگ (خروجی TCP از app pool به پورت SSH، اجازه‌ی bind روی loopback، idle timeout اپ‌پول) هنوز برای قرارداد لازم است؛ لاگ فقط نتیجه را نشان می‌دهد.
+- **طول عمر worker (idle timeout/recycle اپ‌پول؛ Docs/25 §۴.۱۰ و D12):** jobهای پس‌زمینه فقط تا وقتی worker زنده است اجرا می‌شوند. بعد از یک ساعت بی‌کاری، `events-*.log` را برای `Application is shutting down...` و `Application started` بشمارید: جفت‌شدن این دو در بی‌کاری یعنی recycle، و jobها به ping خارجی روی یک endpoint سبک با بازه‌ای کمتر از idle timeout نیاز دارند. بررسی‌های خودکار میزبان (`host-check`) در ۲۰۲۶-۱۱-۲۹ — پس از پاسخ گرفتن روی هاست — از کد حذف شدند؛ کلیدهای `ServerBridgeOptions:HostCheckTargets`/`HostCheckHeartbeatMinutes` اگر در `private/secrets.json` مانده‌اند نادیده گرفته می‌شوند و قابل حذف‌اند.
 
 ## ۵. خارج از دامنه
 

@@ -17,7 +17,6 @@
 | `ISshTunnelPool` → `SshTunnelPool` | Singleton (+ hosted service جاروب) | `ISshConnector` | یک جلسه‌ی SSH به‌ازای هر سرور در حالت `SshTunnel` (Docs/25 D5): اتصال تنبل، keep-alive، حذف بی‌فعال، `Fault`، `Generation`. |
 | `TikConnectionFactory` | Singleton | `tik4net` (`ConnectionFactory.CreateConnection`) | ساخت اتصال tik4net پشت یک delegate (آداپتور و تست اتصال). |
 | `IServerChannelProbe` → `ServerChannelProbe` | Singleton | `ISshConnector` | گام‌های `tcp`/`host-key`/`auth`/`forward` تست اتصال ادمین روی یک جلسه‌ی یک‌بارمصرف (Docs/25 D9). |
-| `IHostCapabilityChecks` → `HostCapabilityChecks` | Singleton (+ hosted service) | `TcpClient`/`TcpListener` | بررسی‌های میزبان G1–G3 در هر شروع و با `POST /api/server/host-checks` (Docs/25 D11). |
 
 > نکته: SSH/Tik4Net **Singleton** هستند چون state اتصال را مدیریت می‌کنند و reuse می‌شوند؛ Api/Email **Scoped** چون per-request رفتار می‌کنند.
 

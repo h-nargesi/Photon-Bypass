@@ -5,7 +5,6 @@ using Microsoft.Extensions.Options;
 using PhotonBypass.Domain.Servers;
 using PhotonBypass.ServerBridge.Api;
 using PhotonBypass.ServerBridge.Email;
-using PhotonBypass.ServerBridge.HostChecks;
 using PhotonBypass.ServerBridge.Services;
 using PhotonBypass.ServerBridge.Ssh;
 using PhotonBypass.ServerBridge.Tik4net;
@@ -29,11 +28,6 @@ public static class ServiceFactory
                 "EmailOptions: when Enabled is true, Address, Password and Host must be set. See Docs/19-deploy-runbook.md.")
             .ValidateOnStart();
 
-        // conditional rule: every host-check target is a literal host:port pair
-        builder.Services.AddOptions<ServerBridgeOptions>()
-            .Validate(options => options.HostCheckTargets.All(HostCheckTarget.IsValid), HostCheckTarget.InvalidMessage)
-            .ValidateOnStart();
-
         builder.Services.AddLazyScoped<IApiHandler, ApiHandler>();
         builder.Services.AddLazyScoped<IEmailHandler, EmailHandler>();
         // singleton so every scoped EmailHandler shares one hourly window
@@ -54,10 +48,5 @@ public static class ServiceFactory
 
         // Docs/25 D8–D9: the connection test; the channel probe never uses the pool
         builder.Services.AddSingleton<IServerChannelProbe, ServerChannelProbe>();
-
-        // Docs/25 D11: host-capability checks at every start, on demand and by heartbeat
-        builder.Services.AddSingleton<HostCapabilityChecks>();
-        builder.Services.AddSingleton<IHostCapabilityChecks>(provider => provider.GetRequiredService<HostCapabilityChecks>());
-        builder.Services.AddHostedService(provider => provider.GetRequiredService<HostCapabilityChecks>());
     }
 }

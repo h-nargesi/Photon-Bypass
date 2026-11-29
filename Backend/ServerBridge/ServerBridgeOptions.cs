@@ -19,16 +19,4 @@ public class ServerBridgeOptions
     /// </summary>
     [Range(60, 86400)]
     public int SshTunnelIdleSeconds { get; set; } = 900;
-
-    /// <summary>
-    /// Outbound-TCP probe targets of the host-capability check (Docs/25 D11),
-    /// each <c>host:port</c>. They are probed at every start in addition to
-    /// the SSH endpoint of every stored server row, so G1 answers before any
-    /// server row exists.
-    /// </summary>
-    public List<string> HostCheckTargets { get; set; } = [];
-
-    /// <summary>Interval of the worker-lifetime heartbeat line (Docs/25 G3).</summary>
-    [Range(1, 1440)]
-    public int HostCheckHeartbeatMinutes { get; set; } = 15;
 }

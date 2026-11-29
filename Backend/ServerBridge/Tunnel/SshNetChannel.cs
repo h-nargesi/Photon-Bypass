@@ -9,7 +9,7 @@ namespace PhotonBypass.ServerBridge.Tunnel;
 /// <summary>
 /// One SSH.NET session. Command channels are serialized by the owner (the
 /// direct handler or the tunnel pool), never here; every port-forward
-/// listens on the loopback address only (Docs/25 G2).
+/// listens on the loopback address only (Docs/25 D6).
 /// </summary>
 internal sealed class SshNetChannel : ISshChannel
 {

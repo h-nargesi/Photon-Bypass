@@ -7,7 +7,6 @@ using PhotonBypass.Domain.Servers.JsonType;
 using PhotonBypass.Domain.Servers.Model;
 using PhotonBypass.Domain.Servers.Types;
 using PhotonBypass.ErrorHandler;
-using PhotonBypass.ServerBridge.HostChecks;
 using Serilog;
 
 namespace PhotonBypass.ServerBridge.Tunnel;
@@ -55,7 +54,7 @@ internal sealed class ServerChannelProbe(
             return Result(server, steps);
         }
 
-        if (!HostCheckTarget.TryParse($"{server.IpAddress}:{ssh.Port}", out var target))
+        if (!HostPort.TryParse($"{server.IpAddress}:{ssh.Port}", out var target))
         {
             steps.Add(ConnectionStepModel.Fail(ConnectionStepModel.Tcp, InvalidSshPortDetail));
 

@@ -284,6 +284,30 @@ public class ServerChannelProbeTest : IDisposable
         connector.Connects.Should().Be(0);
     }
 
+    [Theory]
+    [InlineData("host:port")]
+    [InlineData("10.0.0.1")]
+    [InlineData("10.0.0.1:0")]
+    [InlineData("10.0.0.1:65536")]
+    [InlineData("10.0.0.1 :22")]
+    [InlineData("10.0.0.1:22:1")]
+    [InlineData(" 10.0.0.1:22")]
+    [InlineData("")]
+    public void HostPort_InvalidShape_IsRejected(string value)
+    {
+        HostPort.TryParse(value, out _).Should().BeFalse();
+    }
+
+    [Theory]
+    [InlineData("10.0.0.1:22")]
+    [InlineData("server1.example:2222")]
+    [InlineData("127.0.0.1:65535")]
+    public void HostPort_ValidShape_IsAccepted(string value)
+    {
+        HostPort.TryParse(value, out var target).Should().BeTrue();
+        target.ToString().Should().Be(value);
+    }
+
     [Fact]
     public async Task Steps_CarryPortsFingerprintsAndGeneralTextOnly()
     {
