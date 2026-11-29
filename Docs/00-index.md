@@ -34,6 +34,8 @@
 | 23 | [Docs/23-xui-local-test-vm.md](23-xui-local-test-vm.md) | انزوای تست (D1–D5): ممنوعیت قطعی تست روی سرور زنده، حذف ارجاع به زیرساخت اجرایی، تنها مقصد اینتگریشن x-ui = VM لوکال VirtualBox با پنل تستی + دستور کار اجرا. |
 | 24 | [Docs/24-server-capacity-realm-title.md](24-server-capacity-realm-title.md) | ظرفیت بایت‌محور + عنوان realm (D1–D7): `Server.CapacityBytes` به بایت (فقط فرم ادمین گیگابایت می‌گیرد)، `Realm.Title` متن نمایشی سرور برای مشتری و ماندن `Realm.Name` برای ادمین، پاک‌سازی `FRIENDLY_NAME`؛ ماتریس نمایش و موارد بازِ زمان ثبت اولین سرورها. |
 | 25 | [Docs/25-server-channel.md](25-server-channel.md) | کانال ارتباطی پنل با سرورها (D1–D10): یک جلسه‌ی SSH با کلید ed25519 و host key پین‌شده به‌ازای هر سرور؛ API مربوط به x-ui و User Manager از داخل local port-forward روی loopback؛ `Transport` روی هر ردیف سرور، استخر جلسه‌ها، اعتبارسنجی، تست اتصال ادمین، بررسی‌های میزبان در اولین انتشار با لاگ (D11: خروجی TCP، bind روی loopback، طول عمر worker)، پیش‌نیازهای سمت سرور، طرح تست و ترتیب اجرا؛ پیوست A متن کامل برنامه‌ی اثبات C# و پیوست B گزارش اجراهای آن روی میزبان‌های تولید — **پیاده‌سازی‌شده در کد (۲۰۲۶-۱۱-۲۶؛ §۲.۱ انحراف‌ها)؛ باز مانده: تست‌های اینتگریشن روی VM و تأیید میزبان در اولین انتشار**. |
+| 26 | [Docs/26-admin-renewal-payer-exception.md](26-admin-renewal-payer-exception.md) | مشخصات استثنای پرداخت در تمدید توسط ادمین: تفکیک عامل/پرداخت‌کننده/هدف، پرداخت از کیف پول مالک، موجودی منفی مجاز برای عملیات ادمین، `ActorId` برای حسابرسی، سناریوهای پذیرش. |
+| 27 | [Docs/27-user-manager-session-sync.md](27-user-manager-session-sync.md) | رکورد حادثه و تصمیم User Manager (۲۰۲۶-۱۱-۲۹): چرا `current-con-state` خطا داد یا ۳۵ تا ۶۰ ثانیه طول کشید و چرا `JobInterval` حدود ۷۵ ثانیه در `UpdateTrafficData` می‌ماند (جدول ۱۵۵هزار ردیفی session که هر `print` فیلترشده سمت روتر scan می‌کند، پنجره‌ی sync تا قدیمی‌ترین session باز، توکن per-server)؛ واقعیت‌های تأییدشده‌ی RouterOS (literal `T` در API درست و در کنسول غلط؛ counters جدا از session)؛ تصمیم‌ها (ماندن literal API، حذف شبانه‌ی sessionهای بسته + `optimize-db` روی روتر) و طرح اجرای مرحله‌ای جلسه‌ی بعد — **فقط ثبت تصمیم، کد تغییر نکرده**. |
 
 ## Read this file when…
 
@@ -63,6 +65,7 @@
 | Build/extend the local x-ui test VM and its integration tests, or check what test targets are allowed | [23-xui-local-test-vm](23-xui-local-test-vm.md) |
 | Set a server capacity, show a realm name to a customer, or seed a server through raw SQL | [24-server-capacity-realm-title](24-server-capacity-realm-title.md) |
 | Review the implemented SSH key + tunnel channel to the x-ui hosts and MikroTik (User Manager) — what is in code, what is still open (VM-tier tests, first publish) — or check what a server needs before it can be onboarded | [25-server-channel](25-server-channel.md) |
+| Debug the slowness of `current-con-state` or of the hourly `UpdateTrafficData` on a User Manager realm, filter sessions by date (API vs console literal), or clean up sessions on the router without touching usage counters | [27-user-manager-session-sync](27-user-manager-session-sync.md) |
 
 ## Related legacy docs
 
