@@ -21,6 +21,9 @@ app.UseForwardedHeaders(new ForwardedHeadersOptions
 
 app.UseHttpsRedirection();
 
+// Serve the production Angular bundle copied to wwwroot during deployment.
+app.UseStaticFiles();
+
 if (app.Environment.IsDevelopment())
 {
     app.UseMiddleware<ExceptionHandlingMiddlewareInDevelopment>();
@@ -37,6 +40,7 @@ app.UseAuthorization();
 app.UseRateLimiter();
 
 app.MapControllers();
+app.MapFallbackToFile("index.html");
 
 app.Run();
 
