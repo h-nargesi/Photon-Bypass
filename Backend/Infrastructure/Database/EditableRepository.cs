@@ -1,51 +1,107 @@
-﻿using System.Data;
-using Dapper.FastCrud;
+﻿using Dapper.FastCrud;
+using Dapper.FastCrud.Configuration.StatementOptions.Builders;
 using PhotonBypass.Domain;
 using PhotonBypass.Domain.Repository;
 
 namespace PhotonBypass.Infra.Database;
 
-public abstract class EditableRepository<TEntity>(DapperDbContext context) : DapperRepository<TEntity>(context), IEditableRepository<TEntity>
+public abstract class EditableRepository<TEntity>(IDapperDbContext context)
+    : DapperRepository<TEntity>(context), IEditableRepository<TEntity>
     where TEntity : class, IBaseEntity
 {
-    private const int UPDATE_MAX_TAKS_COUNT = 10;
+    private EntityEventHandler? eventHandler;
 
-    public IDbTransaction BeginTransaction()
-    {
-        return connection.BeginTransaction();
-    }
+    public IDbContext DbContext { get; } = context;
 
-    public Task Save(TEntity entity)
+    public IEntityEvent<TEntity> Events => eventHandler ??= new EntityEventHandler(DapperDbContext.EventService);
+
+    public virtual async Task Save(TEntity entity)
     {
+        await DapperDbContext.OpenAsync();
+
         if (entity.Id > 0)
         {
-            return connection.UpdateAsync(entity);
+            await DapperDbContext.Connection.UpdateAsync(entity, CheckTransaction<TEntity>());
         }
         else
         {
-            return connection.InsertAsync(entity);
+            await DapperDbContext.Connection.InsertAsync(entity, CheckTransaction<TEntity>());
         }
+
+        await DapperDbContext.EventService.CallOnSave(this, new EntityEventArgs<TEntity>(entity));
     }
 
-    public async Task BachSave(IEnumerable<TEntity> entities)
+    public virtual async Task Save(IEnumerable<TEntity> entities)
     {
-        var buffer = new Queue<Task>();
+        await DapperDbContext.OpenAsync();
 
-        foreach (var entity in entities)
+        var entity_list = entities.ToArray();
+
+        foreach (var entity in entity_list)
         {
             if (entity.Id > 0)
             {
-                buffer.Enqueue(connection.UpdateAsync(entity));
-                if (buffer.Count >= UPDATE_MAX_TAKS_COUNT)
-                    await buffer.Dequeue();
+                await DapperDbContext.Connection.UpdateAsync(entity, CheckTransaction<TEntity>());
             }
             else
             {
-                await connection.InsertAsync(entity);
+                await DapperDbContext.Connection.InsertAsync(entity, CheckTransaction<TEntity>());
             }
         }
 
-        Task.WaitAll([.. buffer]);
+        await DapperDbContext.EventService.CallOnSave(this, new EntityEventArgs<TEntity>(entity_list));
     }
 
+    public virtual async Task Delete(IEnumerable<TEntity> entities)
+    {
+        await DapperDbContext.OpenAsync();
+
+        var entity_list = entities.ToArray();
+
+        foreach (var entity in entity_list)
+        {
+            await DapperDbContext.Connection.DeleteAsync(entity, CheckTransaction<TEntity>());
+        }
+
+        await DapperDbContext.EventService.CallOnDelete(this, new EntityEventArgs<TEntity>(entity_list));
+    }
+
+    public virtual async Task Delete(TEntity entity)
+    {
+        await DapperDbContext.OpenAsync();
+
+        await DapperDbContext.Connection.DeleteAsync(entity, CheckTransaction<TEntity>());
+
+        await DapperDbContext.EventService.CallOnDelete(this, new EntityEventArgs<TEntity>(entity));
+    }
+
+    private Action<IStandardSqlStatementOptionsBuilder<T>>? CheckTransaction<T>(
+        Action<IStandardSqlStatementOptionsBuilder<T>>? statement = null)
+    {
+        if (DapperDbContext.CurrentTransaction == null) return statement;
+        
+        var arg_statement = statement;
+        statement = st =>
+        {
+            arg_statement?.Invoke(st);
+            st.AttachToTransaction(DapperDbContext.CurrentTransaction);
+        };
+
+        return statement;
+    }
+
+    private class EntityEventHandler(IEntityEventService entity_event_service) : IEntityEvent<TEntity>
+    {
+        public event EntityEventHandler<TEntity> OnSave
+        {
+            add => entity_event_service.RegisterOnSave(value);
+            remove => entity_event_service.UnregisterOnSave(value);
+        }
+
+        public event EntityEventHandler<TEntity> OnDelete
+        {
+            add => entity_event_service.RegisterOnDelete(value);
+            remove => entity_event_service.UnregisterOnDelete(value);
+        }
+    }
 }

@@ -1,9 +1,10 @@
 ﻿using PhotonBypass.Application.Connection.Model;
 using PhotonBypass.Domain;
 using PhotonBypass.Domain.Account;
-using PhotonBypass.Domain.Profile;
-using PhotonBypass.Domain.Radius;
-using PhotonBypass.Domain.Services;
+using PhotonBypass.Domain.Account.Entity;
+using PhotonBypass.Domain.Account.Model;
+using PhotonBypass.Domain.Plan;
+using PhotonBypass.Domain.Servers;
 using PhotonBypass.ErrorHandler;
 using PhotonBypass.Result;
 using Serilog;
@@ -11,73 +12,104 @@ using Serilog;
 namespace PhotonBypass.Application.Connection;
 
 class ConnectionApplication(
-    IVpnNodeService VpnNodeSrv,
-    INasRepository NasRepo,
-    Lazy<IRadAcctRepository> RadAcctRepo,
-    Lazy<IJobContext> JobContext,
-    Lazy<IHistoryRepository> HistoryRepo)
+    Lazy<IVpnAccountRepository> vpn_account_repo,
+    Lazy<IPlanStateRepository> plan_state_repo,
+    ISessionRadiusSyncService session_radius_srv,
+    IServerRepository server_repo,
+    Lazy<IHistoryRepository> history_repo,
+    Lazy<IJobContext> job_context)
     : IConnectionApplication
 {
-    public async Task<ApiResult<IList<ConnectionStateModel>>> GetCurrentConnectionState(string target)
+    private Lazy<IVpnAccountRepository> VpnAccountRepo { get; } = vpn_account_repo;
+    private Lazy<IPlanStateRepository> PlanStateRepo { get; } = plan_state_repo;
+    private ISessionRadiusSyncService SessionRadiusSrv { get; } = session_radius_srv;
+    private IServerRepository ServerRepo { get; } = server_repo;
+    private Lazy<IHistoryRepository> HistoryRepo { get; } = history_repo;
+    private Lazy<IJobContext> JobContext { get; } = job_context;
+
+    public async Task<ApiResult<List<ConnectionStateModel>>> GetCurrentConnectionState(int account_id)
     {
-        var current_con_list = await RadAcctRepo.Value.GetCurrentConnectionList(target);
+        var account = await GetAccount(account_id);
 
-        var cuurent_con_dict = current_con_list.GroupBy(x => x.NasIPAddress)
-            .ToDictionary(k => k.Key, v => v.ToList());
+        await EnsureActivePlan(account);
 
-        var servers_info = await NasRepo.GetNasInfo(cuurent_con_dict.Keys);
+        var connections = await SessionRadiusSrv.GetActiveConnections(account.RealmId, account.Username);
 
-        var servers_task = new List<Task<(NasEntity server, IList<UserConnectionBinding> connections)>>();
-        foreach (var server in servers_info)
-            servers_task.Add(VpnNodeSrv.GetActiveConnections(server.Value, target));
-
-        var result = new List<ConnectionStateModel>();
-        while (servers_task.Count > 0)
-        {
-            var server_result_task = await Task.WhenAny(servers_task);
-            servers_task.Remove(server_result_task);
-            var (server, server_connections) = await server_result_task;
-
-            var connection_list = cuurent_con_dict[server.IpAddress];
-            var active_connections = server_connections.Select(k => k.SessionId).ToHashSet();
-
-            result.AddRange(cuurent_con_dict[server.IpAddress].Select(c => new ConnectionStateModel
+        var result = connections.Select(c => new ConnectionStateModel
             {
-                Duration = (int)c.SessionUpTime.TotalMinutes,
-                State = active_connections.Contains(c.AcctSessionId) ? ConnectionState.Up : ConnectionState.Down,
-                Server = server.IpAddress,
-                SessionId = c.AcctSessionId,
-            }));
-        }
+                SessionId = c.SessionId,
+                Duration = (int)c.UpTime.TotalMinutes,
+                State = c.State,
+                Server = c.NasIpAddress,
+            })
+            .ToList();
 
-        return ApiResult<IList<ConnectionStateModel>>.Success(result);
+        return ApiResult<List<ConnectionStateModel>>.Success(result);
     }
 
-    public async Task<ApiResult> CloseConnection(string server, string target, string sessionId)
+    public async Task<ApiResult> CloseConnection(string ip, int account_id, string session_id)
     {
-        var nas = (await NasRepo.GetNasInfo(server))
-            ?? throw new UserException("دسترسی غیرمجاز!",
-                $"Closing connection server is invalid: ({server}, {target}, {sessionId})");
+        var account = await GetAccount(account_id);
 
-        var result = await VpnNodeSrv.CloseConnection(nas, sessionId);
+        var server = (await ServerRepo.GetActiveNasInfo(ip)) ??
+                     throw new UserException("دسترسی غیرمجاز!",
+                         $"Closing connection ip is invalid: ({ip}, {account.Username}, {session_id})");
 
-        if (!result)
+        if (server.RealmId != account.RealmId)
         {
-            throw new Exception("بستن کانکشن با خطا مواجه شد!");
+            throw new UserException("دسترسی غیرمجاز به سرور!",
+                $"Closing connection ip is invalid: ({ip}, {account.Username}, {session_id}, user-realm-id={account.RealmId})");
         }
 
-        _ = HistoryRepo.Value.Save(new HistoryEntity
+        var own_sessions = await SessionRadiusSrv.GetActiveConnections(account.RealmId, account.Username);
+
+        if (own_sessions.All(session => session.SessionId != session_id))
         {
-            Issuer = JobContext.Value.Username,
-            Target = target,
-            EventTime = DateTime.Now,
+            throw new UserException("دسترسی غیرمجاز!",
+                $"Closing connection session does not belong to target: ({ip}, {account.Username}, {session_id})");
+        }
+
+        try
+        {
+            await SessionRadiusSrv.CloseConnectionBySessionId(server, session_id);
+        }
+        catch (Exception ex)
+        {
+            throw new UserException("بستن کانکشن با خطا مواجه شد!", ex);
+        }
+
+        await HistoryRepo.Value.Save(JobContext.Value.Username, new HistoryEntity
+        {
+            Target = account.UserId,
+            VpnAccountId = account.Id,
+            Category = EventCategory.Action,
+            Type = EventType.Success,
             Title = "کانکشن",
             Description = "کانکشن بسته شد.",
         });
 
-        Log.Information("[user: {0}] Connection Closed: ({1}, {2}, {3})", 
-            JobContext.Value.Username, server, target, sessionId);
+        Log.Information("[user: {0}] Connection Closed: ({1}, {2})",
+            JobContext.Value.Username, account.Username, session_id);
 
         return ApiResult.Success("کانکشن بسته شد.");
+    }
+
+    /// <summary>Live-session listing requires an active plan (Docs/08 contract).</summary>
+    private async Task EnsureActivePlan(VpnAccountEntity account)
+    {
+        var plan = await PlanStateRepo.Value.GetPlanState(account.Id);
+
+        if (plan == null)
+        {
+            throw new UserException("در حال حاضر هیچ پلنی برای این کاربر فعال نیست!",
+                $"There is not ant plan for user {account.Username}");
+        }
+    }
+
+    private async Task<VpnAccountEntity> GetAccount(int account_id)
+    {
+        return await VpnAccountRepo.Value.GetVisibleAccount(account_id)
+               ?? throw new UserException("اکانت VPN پیدا نشد یا غیرفعال است!",
+                   $"VPN account not found or deactivated: id={account_id}");
     }
 }

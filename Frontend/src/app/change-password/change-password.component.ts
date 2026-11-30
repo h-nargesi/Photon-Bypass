@@ -1,5 +1,5 @@
 import { CommonModule } from '@angular/common';
-import { Component } from '@angular/core';
+import { Component, ViewChild } from '@angular/core';
 import {
   FormBuilder,
   FormGroup,
@@ -9,6 +9,7 @@ import {
 } from '@angular/forms';
 import { ActivatedRoute, Router, RouterLink } from '@angular/router';
 import {
+  AlertComponent,
   ButtonDirective,
   CardBodyComponent,
   CardComponent,
@@ -24,13 +25,19 @@ import {
 } from '@coreui/angular';
 import { IconDirective } from '@coreui/icons-angular';
 import { ICON_SUBSET } from '../@icons';
+import { CaptchaInputComponent } from '../@components/captcha-input/captcha-input.component';
 import {
   ApiResult,
   OvpnPasswordToken,
   PasswordToken,
   ResultStatus,
 } from '../@models';
-import { PasswordValidators, TranslationPipe, UserService } from '../@services';
+import {
+  MessageService,
+  PasswordValidators,
+  TranslationPipe,
+  UserService,
+} from '../@services';
 import { ChangePasswordService } from './change-password.service';
 
 @Component({
@@ -54,6 +61,8 @@ import { ChangePasswordService } from './change-password.service';
     ButtonDirective,
     FormFeedbackComponent,
     TranslationPipe,
+    AlertComponent,
+    CaptchaInputComponent,
   ],
   templateUrl: './change-password.component.html',
   styleUrl: './change-password.component.scss',
@@ -74,12 +83,23 @@ export class ChangePasswordComponent {
   submitted = false;
   result?: ApiResult;
 
+  /// Adaptive captcha for the anonymous reset endpoint (forgotten mode
+  /// only): hidden until the server answers 428.
+  captcha_required = false;
+
+  @ViewChild(CaptchaInputComponent)
+  private readonly captcha_input?: CaptchaInputComponent;
+
   get change(): PageMode {
     return PageMode.change;
   }
 
   get ovpn(): PageMode {
     return PageMode.ovpn;
+  }
+
+  get rotate(): PageMode {
+    return PageMode.rotate;
   }
 
   get forgotten(): PageMode {
@@ -105,6 +125,9 @@ export class ChangePasswordComponent {
       case 'change-ovpn-password':
         this.mode = PageMode.ovpn;
         break;
+      case 'rotate-ovpn-id':
+        this.mode = PageMode.rotate;
+        break;
       case 'change-password':
         this.mode = PageMode.change;
         break;
@@ -116,7 +139,6 @@ export class ChangePasswordComponent {
     if (this.mode === PageMode.forgotten) {
       const token = this.route.snapshot.queryParamMap.get('token') ?? undefined;
       if (token) this.model.token = token;
-      else this.router.navigate(['']);
     }
 
     this.form = this.createForm();
@@ -125,16 +147,37 @@ export class ChangePasswordComponent {
   submit() {
     if (!this.onValidate()) return;
 
-    if (this.mode === PageMode.ovpn) {
+    if (this.mode === PageMode.forgotten && this.captcha_required && this.captcha_input?.empty) {
+      return;
+    }
+
+    this.model = { ...this.model, ...this.form.value } as PasswordToken;
+
+    if (this.mode === PageMode.ovpn || this.mode === PageMode.rotate) {
       (this.model as OvpnPasswordToken).target = this.user_service.targetName;
     }
 
+    const headers = this.mode === PageMode.forgotten ? this.captcha_headers() : undefined;
+
     const job =
-      this.mode === PageMode.ovpn
+      this.mode === PageMode.ovpn || this.mode === PageMode.rotate
         ? this.service.changeOpenVpnPassword(this.model as OvpnPasswordToken)
-        : this.service.changePassword(this.model);
+        : this.mode === PageMode.forgotten
+          ? this.service.resetPassword(this.model, headers)
+          : this.service.changePassword(this.model);
 
     job.subscribe((result) => {
+      if (result.code === 428) {
+        this.result = result;
+        this.showCaptcha();
+        return;
+      }
+
+      // the captcha is single-use: every further attempt needs a fresh image
+      if (this.mode === PageMode.forgotten && this.captcha_required) {
+        this.captcha_input?.refresh();
+      }
+
       if (result.status() === ResultStatus.success) {
         if (this.mode === PageMode.forgotten)
           setTimeout(() => this.router.navigate(['login']), 1000);
@@ -145,14 +188,36 @@ export class ChangePasswordComponent {
     });
   }
 
+  private showCaptcha(): void {
+    if (this.captcha_required) {
+      this.captcha_input?.refresh();
+    } else {
+      this.captcha_required = true;
+    }
+  }
+
+  private captcha_headers(): Record<string, string> | undefined {
+    return this.captcha_required ? this.captcha_input?.headers() : undefined;
+  }
+
+  getColor(code: ResultStatus) {
+    return MessageService.getStatusCode(code);
+  }
+
   private onValidate() {
     this.submitted = true;
     return this.form.status === 'VALID';
   }
 
   private createForm() {
-    const controls: any = {
-      password: [
+    // rotation re-authenticates with the account token only: the x-ui
+    // data-plane generates the new UUID server-side, no password field applies
+    const token_only = this.mode === PageMode.rotate;
+
+    const controls: any = {};
+
+    if (!token_only) {
+      controls['password'] = [
         '',
         [
           Validators.required,
@@ -160,23 +225,23 @@ export class ChangePasswordComponent {
           Validators.maxLength(this.ValidatorValues.password.maxLengh),
           Validators.pattern(PasswordValidators.ValidationPattern),
         ],
-      ],
-      confirmPassword: [
+      ];
+      controls['confirmPassword'] = [
         '',
         [
           Validators.required,
           Validators.minLength(this.ValidatorValues.password.minLength),
           Validators.maxLength(this.ValidatorValues.password.maxLengh),
         ],
-      ],
-    };
+      ];
+    }
 
-    if (this.mode !== PageMode.forgotten) {
+    if (this.mode !== PageMode.forgotten || !this.model.token) {
       controls['token'] = ['', [Validators.required]];
     }
 
     const formControl = this.form_builder.group(controls, {
-      validators: [PasswordValidators.confirmPassword],
+      validators: token_only ? [] : [PasswordValidators.confirmPassword],
     });
 
     return formControl;
@@ -186,5 +251,6 @@ export class ChangePasswordComponent {
 enum PageMode {
   change = 'change',
   ovpn = 'ovpn',
+  rotate = 'rotate',
   forgotten = 'forgotten',
 }

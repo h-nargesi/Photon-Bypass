@@ -26,43 +26,115 @@
 	</ItemGroup>
 
 	<ItemGroup>
-		<ProjectReference Include="../API/API.csproj" />
+        <ProjectReference Include="../Admin/Admin.csproj" />
+        <ProjectReference Include="../Portal/Portal.csproj" />
 		<ProjectReference Include="../Application/Application.csproj" />
-		<ProjectReference Include="../Infrastructure/Infrastructure.csproj" />
+        <ProjectReference Include="../RadiusDesk/RadiusDesk.csproj" />
+        <ProjectReference Include="../MikrotikRadius/MikrotikRadius.csproj" />
+        <ProjectReference Include="../XuiPanel/XuiPanel.csproj" />
+        <ProjectReference Include="../ServerBridge/ServerBridge.csproj" />
+        <ProjectReference Include="../Infrastructure/Infrastructure.csproj" />
 		<ProjectReference Include="../Shared/Shared.csproj" />
 		<ProjectReference Include="../Domain/Domain.csproj" />
+		<ProjectReference Include="../Tools/DeployCli/DeployCli.csproj" />
 	</ItemGroup>
 
-	<ItemGroup>
-		<Content Include="appsettings.json">
-			<CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
-		</Content>
-		<None Update="Data\account.json">
-			<CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
+    <ItemGroup>
+        <Content Include="appsettings.json">
+            <CopyToOutputDirectory>Always</CopyToOutputDirectory>
+        </Content>
+		<None Update="Data\config.ovpn">
+		  <CopyToOutputDirectory>Always</CopyToOutputDirectory>
 		</None>
-		<None Update="Data\history.json">
-		  <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
+        <Content Include="Data\Mikrotik\user-manager-profile-limitation-print.json">
+            <CopyToOutputDirectory>Always</CopyToOutputDirectory>
+        </Content>
+        <Content Include="Data\Mikrotik\user-manager-profile-print.json">
+            <CopyToOutputDirectory>Always</CopyToOutputDirectory>
+        </Content>
+        <Content Include="Data\Mikrotik\user-manager-limitation-print.json">
+            <CopyToOutputDirectory>Always</CopyToOutputDirectory>
+        </Content>
+		<None Update="Data\Mikrotik\user-manager-session-print.json">
+		  <CopyToOutputDirectory>Always</CopyToOutputDirectory>
 		</None>
-		<None Update="Data\nas.json">
-		  <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
+		<None Update="Data\Mikrotik\user-manager-user-print.json">
+		  <CopyToOutputDirectory>Always</CopyToOutputDirectory>
 		</None>
-		<None Update="Data\passwords.json">
-		  <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
+		<None Update="Data\Mikrotik\user-manager-user-profile-print.json">
+		  <CopyToOutputDirectory>Always</CopyToOutputDirectory>
 		</None>
-		<None Update="Data\permanent-users.json">
-		  <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
+        <None Update="Data\Local\renewal.json">
+            <CopyToOutputDirectory>Always</CopyToOutputDirectory>
+        </None>
+		<None Update="Data\Local\panel-user.json">
+		  <CopyToOutputDirectory>Always</CopyToOutputDirectory>
 		</None>
-		<None Update="Data\realms.json">
-		  <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
+		<None Update="Data\Local\vpn-account.json">
+		  <CopyToOutputDirectory>Always</CopyToOutputDirectory>
 		</None>
-		<None Update="Data\traffic-data-radius.json">
-		  <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
+		<None Update="Data\Local\history.json">
+		  <CopyToOutputDirectory>Always</CopyToOutputDirectory>
 		</None>
-		<None Update="Data\traffic-data.json">
-		  <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
+		<None Update="Data\Local\plan-state.json">
+		  <CopyToOutputDirectory>Always</CopyToOutputDirectory>
 		</None>
-		<None Update="Data\user-plan-state.json">
-		  <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
+		<None Update="Data\Local\price.json">
+		  <CopyToOutputDirectory>Always</CopyToOutputDirectory>
+		</None>
+		<None Update="Data\Local\realms.json">
+		  <CopyToOutputDirectory>Always</CopyToOutputDirectory>
+		</None>
+		<None Update="Data\Local\server.json">
+		  <CopyToOutputDirectory>Always</CopyToOutputDirectory>
+		</None>
+		<None Update="Data\Local\traffic-data.json">
+		  <CopyToOutputDirectory>Always</CopyToOutputDirectory>
+		</None>
+		<None Update="Data\Radius\nas.json">
+		  <CopyToOutputDirectory>Always</CopyToOutputDirectory>
+		</None>
+		<None Update="Data\Radius\passwords.json">
+		  <CopyToOutputDirectory>Always</CopyToOutputDirectory>
+		</None>
+		<None Update="Data\Radius\permanent-users.json">
+		  <CopyToOutputDirectory>Always</CopyToOutputDirectory>
+		</None>
+		<None Update="Data\Radius\radius-traffic-data.json">
+		  <CopyToOutputDirectory>Always</CopyToOutputDirectory>
+		</None>
+		<None Update="Data\Radius\radius-user-plan-state.json">
+		  <CopyToOutputDirectory>Always</CopyToOutputDirectory>
+		</None>
+		<None Update="Data\Sql\DbTest1\add-data.sql">
+		  <CopyToOutputDirectory>Always</CopyToOutputDirectory>
+		</None>
+        <None Update="Data\Sql\BillingP0\add-data.sql">
+		  <CopyToOutputDirectory>Always</CopyToOutputDirectory>
+		</None>
+        <None Update="Data\Sql\BillingP2\add-data.sql">
+		  <CopyToOutputDirectory>Always</CopyToOutputDirectory>
+		</None>
+        <None Update="Data\Sql\DbScenario\init.sql">
+		  <CopyToOutputDirectory>Always</CopyToOutputDirectory>
+		</None>
+        <None Update="Data\Sql\RealmCapacity\add-data.sql">
+		  <CopyToOutputDirectory>Always</CopyToOutputDirectory>
+		</None>
+        <None Update="Data\Sql\TelegramLink\add-data.sql">
+		  <CopyToOutputDirectory>Always</CopyToOutputDirectory>
+		</None>
+        <None Update="Data\Sql\ServerLookup\add-data.sql">
+		  <CopyToOutputDirectory>Always</CopyToOutputDirectory>
+		</None>
+        <None Update="Data\Sql\RenewalLatest\add-data.sql">
+		  <CopyToOutputDirectory>Always</CopyToOutputDirectory>
+		</None>
+        <None Update="Data\Sql\ResetPassExpire\add-data.sql">
+		  <CopyToOutputDirectory>Always</CopyToOutputDirectory>
+		</None>
+        <None Update="Data\Local\wallet.json">
+		  <CopyToOutputDirectory>Always</CopyToOutputDirectory>
 		</None>
 	</ItemGroup>
 

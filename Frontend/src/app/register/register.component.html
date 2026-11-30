@@ -12,7 +12,13 @@
                 <svg [cIcon]="icons.cilHome" title="Home"></svg>
               </a>
             </div>
-            <form cForm (ngSubmit)="submit()" [formGroup]="form" novalidate>
+            @if (!isEdit && !allow_registration) {
+              <h1>{{ "register.new-title" | translate }}</h1>
+              <c-alert color="warning" class="mt-3">
+                {{ "register.messages.registration-closed" | translate }}
+              </c-alert>
+            } @else {
+              <form cForm (ngSubmit)="submit()" [formGroup]="form" novalidate>
               <h1>{{ `register.${isEdit ? 'edit' : 'new'}-title` | translate }}</h1>
               <p class="text-body-secondary">{{ `register.${isEdit ? 'edit' : 'new'}-caption` | translate }}</p>
 
@@ -152,6 +158,16 @@
                 </c-form-feedback>
               </c-input-group>
 
+              <!-- CAPTCHA (adaptive: after a 428, register mode only) -->
+              @if (!isEdit && captcha_required) {
+                <div class="mb-4">
+                  <app-captcha-input #captcha prefix="register" />
+                  <c-form-feedback [valid]="false" class="rtl" *ngIf="submitted && captcha.empty">
+                    {{ "global.validations.required" | translate : ["register.captcha.code"] }}
+                  </c-form-feedback>
+                </div>
+              }
+
               <!-- FIRSTNAME -->
               <c-input-group class="mb-3" *ngIf="form.controls['firstname'] as ctrl">
                 <span cInputGroupText>
@@ -172,12 +188,50 @@
 
               <!-- BUTTONS -->
               <div class="d-grid">
-                <button cButton color="primary" type="submit">
+                <button cButton color="primary" type="submit" [disabled]="submitted">
                   {{ (isEdit ? "register.labels.edit-account" : "register.labels.create-account") | translate }}
                   <c-spinner size="sm" *ngIf="submitted" />
                 </button>
               </div>
-            </form>
+              </form>
+
+              <!-- TELEGRAM CONNECTION (edit mode only) -->
+              @if (isEdit) {
+                <hr class="mt-4" />
+                <h2 class="h6 mb-3">{{ "register.telegram.title" | translate }}</h2>
+
+                @if (telegram_connected) {
+                  <c-alert color="success" class="mb-3">
+                    {{ "register.telegram.connected" | translate }}
+                  </c-alert>
+                  <button cButton color="danger" type="button" [disabled]="telegram_busy" (click)="disconnectTelegram()">
+                    {{ "register.telegram.disconnect" | translate }}
+                  </button>
+                } @else if (telegram_link) {
+                  <p class="text-body-secondary">{{ "register.telegram.code-hint" | translate }}</p>
+                  <div class="d-grid gap-2 mb-2">
+                    <a cButton color="success" [href]="telegram_link!.url" target="_blank" rel="noopener">
+                      {{ "register.telegram.open-telegram" | translate }}
+                    </a>
+                  </div>
+                  <c-input-group class="mb-3 ltr">
+                    <input cFormControl class="telegram-code-input" readOnly [value]="telegram_link!.code" />
+                    <span cInputGroupText (click)="copyTelegramCode(telegram_link!.code)" class="pointer" [cTooltip]="'register.telegram.copy-code' | translate">
+                      <svg [cIcon]="icons.cilCopy"></svg>
+                    </span>
+                  </c-input-group>
+                  <button cButton color="secondary" type="button" [disabled]="telegram_busy" (click)="createTelegramLink()">
+                    {{ "register.telegram.new-code" | translate }}
+                  </button>
+                } @else {
+                  <p class="text-body-secondary">{{ "register.telegram.caption" | translate }}</p>
+                  <button cButton color="primary" type="button" [disabled]="telegram_busy" (click)="createTelegramLink()">
+                    <c-spinner size="sm" *ngIf="telegram_busy" />
+                    {{ "register.telegram.connect" | translate }}
+                  </button>
+                }
+              }
+            }
           </c-card-body>
         </c-card>
       </c-col>

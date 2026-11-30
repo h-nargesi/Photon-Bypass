@@ -1,16 +1,15 @@
 import { Injectable } from '@angular/core';
 import { Observable } from 'rxjs';
 import { ShowMessageCase } from '../../@models';
-import { ApiBaseService, PLAN_API_URL } from '../../@services';
-import { PaymentModalComponent } from './payment-modal.component';
+import { ApiBaseService, BILLING_API_URL } from '../../@services';
 
-@Injectable({ providedIn: PaymentModalComponent })
+@Injectable({ providedIn: 'root' })
 export class PaymentModalService extends ApiBaseService {
-  paymentRequest(value: number): Observable<string> {
-    return this.postData<string>(
-      `${PLAN_API_URL}/payment-request`,
-      { value },
-      { show_message: ShowMessageCase.silence }
+  paymentRequest(value: number, target?: string): Observable<number | null> {
+    return this.postData<number | null>(
+      `${BILLING_API_URL}/pay`,
+      { value, ...(target ? { target } : {}) },
+      { show_message: ShowMessageCase.errors }
     );
   }
 }

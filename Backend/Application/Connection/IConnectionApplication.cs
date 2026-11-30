@@ -5,7 +5,7 @@ namespace PhotonBypass.Application.Connection;
 
 public interface IConnectionApplication
 {
-    Task<ApiResult<IList<ConnectionStateModel>>> GetCurrentConnectionState(string target);
+    Task<ApiResult<List<ConnectionStateModel>>> GetCurrentConnectionState(int account_id);
 
-    Task<ApiResult> CloseConnection(string server, string target, string sessionId);
+    Task<ApiResult> CloseConnection(string ip, int account_id, string session_id);
 }

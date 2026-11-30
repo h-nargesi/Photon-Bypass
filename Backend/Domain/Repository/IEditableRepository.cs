@@ -1,8 +1,16 @@
 ﻿namespace PhotonBypass.Domain.Repository;
 
-public interface IEditableRepository<TEntity> : ITransactionalRepository where TEntity : class, IBaseEntity
+public interface IEditableRepository<TEntity> where TEntity : IBaseEntity
 {
-    public Task Save(TEntity entity);
+    IDbContext DbContext { get; }
 
-    public Task BachSave(IEnumerable<TEntity> entities);
+    IEntityEvent<TEntity> Events { get; }
+
+    Task Save(TEntity entity);
+
+    Task Save(IEnumerable<TEntity> entities);
+
+    Task Delete(TEntity entity);
+
+    Task Delete(IEnumerable<TEntity> entities);
 }

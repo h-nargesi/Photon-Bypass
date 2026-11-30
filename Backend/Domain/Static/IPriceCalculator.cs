@@ -1,8 +1,6 @@
-﻿using PhotonBypass.Domain.Profile;
-
-namespace PhotonBypass.Domain.Static;
+﻿namespace PhotonBypass.Domain.Static;
 
 public interface IPriceCalculator
 {
-    int CalculatePrice(PlanType type, int users, int value);
+    Task<int> CalculatePrice(int price_id, int users, int days, int gigabytes);
 }

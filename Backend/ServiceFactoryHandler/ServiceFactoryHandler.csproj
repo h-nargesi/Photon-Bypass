@@ -1,0 +1,20 @@
+﻿<Project Sdk="Microsoft.NET.Sdk">
+
+	<PropertyGroup>
+		<TargetFramework>net8.0</TargetFramework>
+		<ImplicitUsings>enable</ImplicitUsings>
+		<Nullable>enable</Nullable>
+		<RootNamespace>PhotonBypass</RootNamespace>
+	</PropertyGroup>
+
+	<ItemGroup>
+        <ProjectReference Include="..\Application\Application.csproj"/>
+        <ProjectReference Include="..\Infrastructure\Infrastructure.csproj"/>
+		<ProjectReference Include="..\RadiusDesk\RadiusDesk.csproj"/>
+		<ProjectReference Include="..\MikrotikRadius\MikrotikRadius.csproj"/>
+		<ProjectReference Include="..\OutSource\OutSource.csproj"/>
+		<ProjectReference Include="..\ServerBridge\ServerBridge.csproj"/>
+		<ProjectReference Include="..\XuiPanel\XuiPanel.csproj"/>
+	</ItemGroup>
+
+</Project>

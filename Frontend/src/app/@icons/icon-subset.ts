@@ -101,9 +101,12 @@ import {
   cilAvTimer,
   cilReload,
   cilPhone,
+  cilPlus,
   cilBan,
   cilCheckCircle,
   cilSend,
+  cilCopy,
+  cibTelegram,
 } from '@coreui/icons';
 
 import { signet } from './signet';
@@ -113,7 +116,10 @@ export const ICON_SUBSET = {
   cilSend,
   cilCheckCircle,
   cilBan,
+  cilCopy,
+  cibTelegram,
   cilPhone,
+  cilPlus,
   cilReload,
   cilAvTimer,
   cilXCircle,
@@ -238,6 +244,9 @@ export enum IconSubset {
   cifPl = 'cifPl',
   cifUs = 'cifUs',
   cilAccountLogout = 'cilAccountLogout',
+  cilPlus = 'cilPlus',
+  cilCopy = 'cilCopy',
+  cibTelegram = 'cibTelegram',
   cilAlignCenter = 'cilAlignCenter',
   cilAlignLeft = 'cilAlignLeft',
   cilAlignRight = 'cilAlignRight',

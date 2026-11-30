@@ -1,0 +1,105 @@
+# Docs/09-database.md — Database
+
+> **English summary**: Two databases. Local MSSQL (`FastBypass`, scenario `FastBypass_DbScenario`) holds accounts, wallet, history, renewals, traffic, servers, realms, prices — its heart is the `TotalPlanState` view that computes current plan state from cumulative traffic windows. The Radius MySQL DB (RadiusDesk) is read via `RadDbContext`. Schema scripts live in `Database/LocalDatabase/`; test seed data in `Backend/Tests/Data/`. Sensitive values are referenced by config key only.
+
+## Local DB (دیتابیس محلی MSSQL)
+
+- دیتابیس: `FastBypass` (تولید) و `FastBypass_DbScenario` (سناریو/تست). connection string در `LocalDatabaseOptions:ConnectionString` (`Backend/Portal/appsettings.json`) — **مقدار در مستندات تکرار نمی‌شود**.
+- اسکریپت‌ها در `Database/LocalDatabase/`؛ اجرا به‌ترتیب: ابتدا `Database.sql` سپس بقیه‌ی `.sql` (FK ها ترتیب را تعیین می‌کنند؛ initializer تست پوشه را topological مرتب می‌کند).
+- مجموعه **فقط نصب تازه** است: چون هنوز release‌ای منتشر نشده، اسکریپت migration/ALTER حذف و همه‌ی ستون‌های بعداًاضافه‌شده داخل `CREATE TABLE` مربوطه ادغام شده‌اند.
+
+### Tables (جداول)
+
+| File | Table | Key / Unique | Notes |
+|---|---|---|---|
+| `Database.sql` | (db creation) | — | ساخت دیتابیس `FastBypass`. |
+| `PanelUser.sql` | `PanelUser` | `PK Id`, `UK_PanelUser_Username`, `UK_PanelUser_Email` (filtered), `UK_PanelUser_Mobile` (filtered), `UK_PanelUser_TelegramChatId` (filtered), `FK_Owner→PanelUser`, `FK_CalculationMethod→Price` | نیمه‌ی پنل از تفکیک `Account` (Docs/22 D1): لاگین/تماس/نقش‌ها (`Role`، `UserType`) و `Status TINYINT DEFAULT 0` (فقط 0/2 — Docs/22 D12). **بدون seed ادمین** — ادمین در زمان دیپلوی ساخته می‌شود (بخش Security note زیر). |
+| `VpnAccount.sql` | `VpnAccount` | `PK Id`, `FK UserId→PanelUser` (CASCADE), `FK RealmId→Realm` NOT NULL, `UK_VpnAccount_Username` (≤32) | نیمه‌ی VPN: هویت per-account، realm پین‌شده (Docs/22 D5)، قاعده‌ی یوزرنیم D3، `VpnPassword`، `Status` (0/1/2)، مهرهای هشدار/چرخش UUID. |
+| `Wallet.sql` | `Wallet` | `PK Id`, `FK UserId→PanelUser`, `FK ActorId→PanelUser` | کیف پول + `InvoiceCode`. موجودی = `sum(Amount*Direction)` روی `Status in (Completed, Verifying)`. `ActorId` (Docs/20 D5/فاز ۳) ادمینِ issuer تراکنش دستی است؛ روی ردیف‌های سیستمی NULL. |
+| `History.sql` | `History` | `PK Id` | لاگ رویداد روی `Target`. |
+| `ResetPassword.sql` | `ResetPassword` | — | توکن بازنشانی. |
+| `Renewal.sql` | `Renewal` | `PK Id`, `FK VpnAccountId→VpnAccount` (CASCADE), `WalletDebit/WalletCredit` | یک تمدید + ستون‌های وضعیت ترافیک x-ui (Docs/17 D6/D14): `LastSeenCounter`, `LastPollTime`, `TrafficUsed`, `LastActiveTime`. |
+| `Invoice.sql` | `Invoice` | `PK Code` (از `InvoiceSequence`، بدون identity), `FK UserId→PanelUser`, `FK VpnAccountId→VpnAccount` (nullable، Docs/22 D8), `IX (UserId, Status)`, `CK` XOR رسید | والد فاکتور: `Kind (1=TopUp,2=Plan)`, `Title`, `TotalPrice`, `WalletDeduction`, `Payable`, `Action nvarchar(400)`, `Status` (هم‌ارزش `BalanceStatus`), `ReceiptImage/ReceiptText/ReceiptAt`. |
+| `PlanState.sql` | `PlanState` | — | **view** mapping (نه جدول پر-شده؛ فیلتر `TotalPlanState` روی آخرین تمدید — `ISNULL(RowNumber, 1) = 1` → یک ردیف به‌ازای هر `VpnAccount`)؛ منبع مستقیم `PlanStateEntity`. |
+| `TrafficData.sql` | `TrafficData` | `PK Id`, `UK (NasId, SessionId)` inline | رکورد ترافیک دوره‌ای؛ `SessionId VARCHAR(64)` برای کلیدهای مصنوعی روزانه‌ی x-ui (Docs/17 D7). |
+| `Server.sql` | `Server` | `PK Id`, `FK RealmId→Realm` | سرور با `Features` (Flags) و `OsType`؛ `CapacityBytes BIGINT` = ترافیک ۳۰روزه‌ی قابل‌فروش **به بایت** (Docs/24 D1؛ ظرفیت realm = جمع آن روی NASهای فعال)؛ `Config VARCHAR(4000)` برای payload رمزنگاری‌شده‌ی Data Protection (Docs/14 M12). |
+| `Realm.sql` | `Realm` | `PK Id` | گروه سرور: `Name NVARCHAR(15)` (شناسه‌ی سیستمی) + `Title NVARCHAR(50) NULL` (متن نمایشی به مشتری، خالی = fallback به `Name` — Docs/24 D5) + `CapacityOverrideBytes` (بازنویسی ظرفیت دستی، T3). |
+| `Price.sql` | `Price` | `PK Id` | `CalculatorCode` (کد C#). |
+| `InvoiceSequence.sql` | (sequence) | — | کد فاکتور اتمیک؛ شروع ثابت 10001 روی نصب تازه (Docs/14 C4). |
+| `TotalPlanState.sql` | `TotalPlanState` (VIEW) | — | محاسباتی per-renewal (یک ردیف به‌ازای هر تمدید) — پایه‌ی ویوی `PlanState`. |
+| `Indexes.sql` | (indexes) | — | ایندکس‌های مسیر داغ (Docs/14 H20) روی TrafficData/Renewal/History/Wallet/PanelUser/VpnAccount؛ `IX_TrafficData_VpnAccountId_Id` برای پنجره‌ی تجمعی ویوی `TotalPlanState` (Docs/14 M51). |
+
+> ایندکس‌های یکتای فیلترشده: `UK_Account_Email` و `UK_Account_Mobile` فقط روی ردیف‌های NOT NULL اعمال می‌شوند تا چند کاربر با ایمیل/موبایل خالی مجاز باشند (`Account.sql`؛ پنجره‌ی TOCTOU ثبت‌نام را می‌بندد — Docs/14 L11).
+
+> **Seed سرور با SQL دستی — بزرگی/کوچکی حروفِ کلیدهای JSON در `Config`**: `ServerEntity.Config` با `System.Text.Json` پیش‌فرض deserialize می‌شود و **case-sensitive** است؛ کلیدها باید PascalCase باشند: `SshConfig`، `WebApiConfig`، `Ssl`، `HostName`، `BasePath`، `InboundId`. کلید camelCase (مثل `ssl`) **بدون خطا نادیده گرفته می‌شود** و مقدار پیش‌فرض می‌ماند (مثلاً `Ssl=false` → درخواست روی HTTP ساده به پورت API-SSL). camelCase فقط از مسیر ادمین API (`/api/server/create`، binding غیرحساس ASP.NET) کار می‌کند (Docs/24 §3).
+
+> **کلیدهای حالت تانل (Docs/25 §4.1، پیاده‌سازی ۲۰۲۶-۱۱-۲۶)**: `Server.Config` یک کلید جدید `Transport` دارد (`"Direct"` پیش‌فرض، `"SshTunnel"`) که با `JsonStringEnumConverter` **به‌صورت رشته** خوانده و نوشته می‌شود — ردیفی که این کلید را ندارد `Direct` است. `SshConfig` سه کلید جدید گرفته: `PrivateKey` (متن کامل کلید خصوصی OpenSSH)، `PassPhrase`، `HostKeySha256` (پین، `SHA256:<base64 بدون padding>`؛ پیش از ذخیره نرمال می‌شود). این فیلدها داخل همان `Config` محافظت‌شده می‌مانند و هرگز از API خوانده نمی‌شوند؛ در SQL خام راز ننویسید (متن ساده در دیتابیس می‌ماند — Docs/25 §4.12). ستون یا migration تازه‌ای لازم نیست.
+
+### Security note: admin account (بدون seed)
+
+`Account.sql` دیگر **هیچ ادمین پیش‌فرضی seed نمی‌کند**. ادمین اولین انتشار با پسورد واقعی اپراتور و `Role=Admin` + `UserType=AllowSelfService` در زمان درج ساخته می‌شود: `Backend/Tools/DeployCli` (`create-admin`/`verify`) که از `Scripts/deploy.sh` صدا زده می‌شود (ران‌بوک: Docs/19 §ج). گاردها: username تکراری بدون بازنویسی رد می‌شود و وجود هر ادمین دیگر، درج ادمین دوم را بلاک می‌کند (Docs/20 D9: تک‌ادمین). تنها fixture ادمین با پسورد تستی، seed داده‌ی سناریوی تست است (`Backend/Tests/Data/Sql/DbScenario/init.sql`) که هرگز روی پروداکشن اجرا نمی‌شود.
+
+## `TotalPlanState` view (نمایش کلیدی)
+
+`Database/LocalDatabase/TotalPlanState.sql` مهم‌ترین artifact SQL است. خروجی آن **یک ردیف به‌ازای هر تمدید** است؛ ویوی `PlanState` (`PlanState.sql` = `TotalPlanState WHERE ISNULL(RowNumber, 1) = 1`) آن را به «وضعیت فعلی پلن» — دقیقاً یک ردیف برای هر اکانت (آخرین تمدید) — کاهش می‌دهد و `PlanStateRepository` همین را می‌خواند و `PlanStateEntity` را پر می‌کند. ستون `va.Status` (که view به `PlanStateEntity.Status` از نوع `VpnAccountStatus` مپ می‌کند) بدون فیلتر عبور داده می‌شود — فیلتر وضعیت فقط در C# اعمال می‌شود تا `GetPlanState(account_id)` برای اکانت غیرفعال هم ردیف برگرداند.
+
+### منطق خط‌به‌خط
+
+```mermaid
+flowchart TB
+    A[Renewal rows per account] -->|ROW_NUMBER ordered by Id DESC, 1 = latest| R1[RowNumber per renewal]
+    R1 -->|SUM TrafficLimit UNBOUNDED PRECEDING..1 PRECEDING| R2[TrafficLimitRangeStart]
+    R2 -->|RangeEnd = TrafficLimit + RangeStart| R3[Ranges per renewal]
+    T[TrafficData rows per account] -->|SUM DataIn+DataOut preceding| TD[CumulativeTrafficUsed]
+    TD -->|MAX StartSession| TD2[LastConnectTime]
+    R3 -->|join: RangeStart <= Cum < RangeEnd| JOIN[match each traffic row to its renewal band]
+    JOIN -->|ROW_NUMBER order by TotalTrafficUsed DESC| TOP[TopTrafficData per (account,renewal)]
+    TOP -->|WHERE TopTrafficData = 1| OUT[one row per renewal]
+    OUT -->|PlanState view, ISNULL RowNumber, 1 = 1| CUR[one row per account = current plan]
+    A -->|Renewal.ExpirationDate, stored at purchase - D16| EXP[ExpirationDate]
+    JOIN -->|TrafficLeft = RangeEnd - TotalTrafficUsed| OUT2[TrafficLeft]
+```
+
+توضیح مفهومی:
+
+1. **شماره‌گذاری تمدیدها**: برای هر اکانت، تمدیدها به ترتیب `Id` **نزولی** شماره‌گذاری می‌شوند؛ `RowNumber = 1` = آخرین تمدید (هم‌قرارداد با `RenewalRepository.GetLatestByAccountIds` و `TrafficDataRepository.GetLastNasId`).
+2. **`PlanState`**: `TotalPlanState WHERE ISNULL(RowNumber, 1) = 1` → دقیقاً یک ردیف به‌ازای هر `VpnAccount` (آخرین تمدید؛ اکانت بدون تمدید با ستون‌های پلن NULL). ستون `RowNumber` دیگر در خروجی `PlanState` نیست (۱۴۰۵/۰۹/۰۶).
+3. **دامنه‌ی ترافیک هر تمدید**: مجموع ترافیک تمدیدهای قبلی (`TrafficLimitRangeStart` از `SUM() OVER(... ROWS BETWEEN UNBOUNDED PRECEDING AND 1 PRECEDING)`) تا `RangeStart + TrafficLimit` (`RangeEnd`). یعنی هر تمدید یک «بان» از ترافیک تجمعی به خود اختصاص می‌دهد.
+4. **ترافیک تجمعی**: روی `TrafficData`، `DataIn + DataOut` به‌صورت تجمعی محاسبه می‌شود (`CumulativeTrafficUsed`) و `LastConnectTime` با `MAX(StartSession)`.
+5. **تطبیق**: هر ردیف ترافیک به تمدیدی وصل می‌شود که `CumulativeTrafficUsed` (مجموعِ ردیف‌های **قبلی** — هر session به بانی که در آن شروع شده ثبت می‌شود) در بازه‌ی `[RangeStart, RangeEnd)` آن قرار باشد.
+6. **انتخاب ردیف برتر**: برای هر `(account, renewal)`، ردیف ترافیک با بیشترین `TotalTrafficUsed` برچسب `TopTrafficData=1` می‌گیرد.
+7. **فیلتر نهایی**: `WHERE ISNULL(pl.TopTrafficData, 1) = 1` — یعنی یا ردیف برتر است یا اصلاً تطبیقی وجود ندارد (اکانت بدون ترافیک).
+8. **باقیمانده‌ها**: `ExpirationDate` = ستون `Renewal.ExpirationDate` (ذخیره‌شده هنگام خرید توسط `PlanApplication` — D16) و `TrafficLeft = RangeEnd - TotalTrafficUsed`.
+
+> **بانِ ترافیک در اکانت چندتمدیدی**: `TrafficLeft/TrafficUsed/LastConnectTime` فقط وقتی non-NULL هستند که مصرف تجمعی در بانِ همان تمدید باشد؛ در اکانت چندتمدیدی NULL به معنی «نامحدود» نیست (Docs/14 M53).
+
+## Radius DB (دیتابیس ردیوس MySQL)
+
+- دسترسی از طریق `RadDbContext` (`Backend/RadiusDesk/Repository/DbContext/`) با options `RadDapperOptions` (بلوک سراسری‌اش از appsettings و گارد حذف شد؛ bind نشده و dormant است — فعال‌سازی آینده per-server از `Server.Config.DataBaseInfo`، Docs/16).
+- جداول RadiusDesk که استفاده می‌شوند (نام‌ها در repoها): `RadAcct` (حسابداری اتصال)، `permanent_users`، `nas`، `UserPlanState`، `TopUp`، `Profile`، `Realm` (مستقل از realm محلی)، `Cloud`.
+- **قاعده‌ی دسترسی** (`analyse.md:308`): **read مستقیم از rad-db**، **write از طریق rad-api** (Web API `cake4/rd_cake` در `RadiusDeskService`) تا بار روی FreeRADIUS کمتر شود.
+
+```mermaid
+erDiagram
+    PanelUser ||--o{ VpnAccount : owns
+    VpnAccount ||--o{ Renewal : has
+    PanelUser ||--o{ Wallet : owns
+    PanelUser ||--o{ Invoice : billed
+    PanelUser ||--o{ History : logged
+    VpnAccount ||--o{ TrafficData : recorded
+    Renewal ||--|| Wallet : debit_credit
+    Invoice ||--o{ Wallet : "credit/debit rows by InvoiceCode"
+    Realm ||--o{ Server : contains
+    Server }o--|| Process : runs
+    Price ||--o{ Account : "CalculationMethod"
+    Renewal }o..|| TotalPlanState : "computed ranges"
+    TrafficData }o..|| TotalPlanState : "cumulative match"
+```
+
+## Test data (داده‌های تست)
+
+در `Backend/Tests/Data/`:
+
+- `Local/`, `Radius/`, `Sql/`, `Mikrotik/` — فایل‌های `.json`/`.sql` داده‌های seed سناریوی تست (ادمین سناریو `admin`/`admin` در `Sql/DbScenario/init.sql` live می‌کند؛ `Local/account.json` مکانیزم mock جداست).
+- `config.ovpn` — نمونه‌ی فایل کانفیگ OpenVpn برای تست‌های گواهی.
+- تست‌ها با `ServiceInitializer` (`Backend/Tests/Initializer/ServiceInitializer.cs`) یک host کامل (`AddAppServices` + `AddPortalServices` + `AddAdminServices`) می‌سازند و mockها را با reflection رجیستر می‌کنند.

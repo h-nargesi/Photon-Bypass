@@ -398,3 +398,10 @@ FodyWeavers.xsd
 
 # JetBrains Rider
 *.sln.iml
+
+# Production secrets (Plesk vhost private folder) and machine-local production config
+**/[Pp]rivate/secrets.json
+appsettings.Production.json
+
+# Deploy script logs (Scripts/deploy.sh)
+Scripts/logs/

@@ -20,15 +20,24 @@ public class ApiResult
     }
 }
 
-public class ApiResult<Model> : ApiResult
+public class ApiResult<TModel> : ApiResult
 {
-    public Model? Data { get; set; }
+    public TModel? Data { get; init; }
 
-    public static ApiResult<Model> Success(Model model)
+    public static ApiResult<TModel> Success(TModel model)
     {
-        return new ApiResult<Model>
+        return new ApiResult<TModel>
         {
             Code = 200,
+            Data = model,
+        };
+    }
+
+    public static ApiResult<TModel> Failed(TModel model)
+    {
+        return new ApiResult<TModel>
+        {
+            Code = 500,
             Data = model,
         };
     }

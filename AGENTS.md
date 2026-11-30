@@ -1,0 +1,240 @@
+# AGENTS.md — Photon-Bypass
+
+> **Who this is for**: AI coding agents (and humans) who need to change this codebase safely.
+> Read this file first; it is the single entry point. Then follow the links in [Index](#index) for depth.
+>
+> **برای چه**: agent‌های ویرایش کد و درک کسب‌وکار. این فایل را ابتدا بخوانید و سپس لینک‌های فهرست را پیگیری کنید.
+
+---
+
+## What is this
+
+**Photon-Bypass** is a self-hosted platform for selling and managing VPN accounts. It exposes two websites from one backend:
+
+- a public **Home** page (advertisement / plan listing), and
+- a **Profile** area where end-users view usage, renew plans, edit their account, and download VPN config.
+
+External resources the backend talks to: the **local MSSQL database**, the **Radius server** (RadiusDesk = FreeRADIUS/MySQL + Web API, and/or **Mikrotik UserManager** via tik4net + SSH), the **Mikrotik routers** (direct SSH), an **email server**, and **Telegram** (social channel, runtime-selected — WhatsApp adapter later). Background jobs (Quartz) periodically sync traffic, send warnings, deactivate stale accounts, and check server capacity.
+
+**این چیست**: پلتفرم فروش و مدیریت اکانت VPN با دو سایت (صفحه تبلیغاتی + پروفایل کاربر). منابع خارجی: دیتابیس محلی، سرور Radius (RadiusDesk و/یا Mikrotik UserManager)، روترهای Mikrotik، ایمیل، واتساپ. کارهای پس‌زمینه همگام‌سازی ترافیک/هشدار/غیرفعال‌سازی را انجام می‌دهند.
+
+---
+
+## Repo map
+
+```mermaid
+flowchart LR
+    Root["Photon-Bypass/"] --> Backend["Backend/ (.NET 8 solution)"]
+    Root --> Frontend["Frontend/ (Angular 19 + CoreUI)"]
+    Root --> Database["Database/ (MSSQL scripts)"]
+    Root --> Architecture["Architecture/ (legacy design notes)"]
+    Root --> Design["Design/ (page mockups)"]
+    Root --> Docs["Docs/ (generated agent docs)"]
+    Root --> Scripts["Scripts/ (deploy tooling)"]
+```
+
+| Path | Role |
+|---|---|
+| `Backend/Photon-Bypass.sln` | .NET 8 solution, the application core |
+| `Frontend/` | Angular SPA (CoreUI 5 + Angular Material + Chart.js) |
+| `Database/LocalDatabase/` | MSSQL schema + seed + key view (`TotalPlanState.sql`) |
+| `Architecture/` | Original Persian design docs (`structure.md`, `analyse.md`, `TODO.md`) |
+| `Design/` | Page mockup images |
+| `Docs/` | **This documentation set** (generated, agent-focused) |
+| `Scripts/` | First-release deploy script (`deploy.sh`: ordered DB install + `DeployCli` admin bootstrap); logs under `Scripts/logs/` (gitignored) |
+
+> Note: `Backend/Administration/` exists on disk but is **not** part of the solution (orphan folder, empty controllers). `Backend/Tik4net/` holds the vendored `tik4net` library (solution folder `Tik4net`), not `ThirdParty/`.
+
+---
+
+## Stack
+
+**Backend** (.NET 8): ASP.NET Core minimal hosting, Dapper (`Dapper.FastCrud`), Serilog, Quartz.NET, JWT (`System.IdentityModel.Tokens.Jwt` + `JwtBearer`), Roslyn (`Microsoft.CodeAnalysis.CSharp`) for dynamic pricing, `tik4net` (Mikrotik API), `Renci.SshNet` 2026.0.0 (SSH sessions + loopback port-forwards), `MySql.Data` (Radius MySQL), `Microsoft.Data.SqlClient` (local MSSQL), `SkiaSharp` (image/cert handling).
+
+**Frontend**: Angular 19 (standalone components), CoreUI 5 layout, Angular Material, Chart.js (`@coreui/angular-chartjs`), `lodash-es`.
+
+**تکنولوژی**: بک‌اند .NET 8 با Dapper/Serilog/Quartz/JWT/Roslyn/tik4net/SSH.Net. فرانت Angular 19 + CoreUI 5 + Angular Material + Chart.js.
+
+---
+
+## Build & run
+
+**Backend**
+
+```bash
+dotnet build Backend/Photon-Bypass.sln
+dotnet run --project Backend/Portal          # dev host, HTTP proxy target is :5226
+```
+
+The Portal dev port is `5226` (matches `Frontend/proxy.conf.json`). The `Admin` host is an identical skeleton (`Admin/Program.cs`) that reuses Portal services plus an empty `AddAdminServices`.
+
+**Frontend**
+
+```bash
+cd Frontend
+yarn install      # or npm install
+yarn start        # ng serve, dev server with proxy to :5226
+yarn build        # production build
+```
+
+**Database** (MSSQL, database name `FastBypass` / scenario DB `FastBypass_DbScenario`): run `Database/LocalDatabase/Database.sql` first, then the remaining `.sql` files in that folder. The set is **fresh-install only** — nothing has shipped yet, so there are no migration scripts; every later-added column is folded into its `CREATE TABLE`. Foreign keys define the run order (the test initializer sorts the folder topologically). Connection string lives in `Backend/Portal/appsettings.json` under `LocalDatabaseOptions:ConnectionString`.
+
+**Test**
+
+```bash
+dotnet test Backend/Photon-Bypass.sln        # xUnit + Moq + FluentAssertions
+cd Frontend && yarn test                      # Karma + Jasmine
+```
+
+**Coverage** (report-only, no threshold — commands, baseline and traceability matrix live in [Docs/18-test-coverage.md](Docs/18-test-coverage.md)):
+
+```bash
+# backend (coverlet + reportgenerator, pinned via .config/dotnet-tools.json)
+rm -rf Backend/Tests/TestResults
+dotnet test Backend/Tests/Tests.csproj \
+  --collect:"XPlat Code Coverage" --results-directory:Backend/Tests/TestResults
+dotnet tool restore
+dotnet reportgenerator \
+  -reports:"Backend/Tests/TestResults/*/coverage.cobertura.xml" \
+  -targetdir:"Backend/Tests/TestResults/coverage-report" \
+  "-reporttypes:TextSummary;Html"
+# frontend (Firefox required)
+cd Frontend && yarn test --watch=false --browsers=FirefoxHeadless --code-coverage
+```
+
+> Governance: any PR that adds/changes tests or introduces a new flow/decision updates its row in `Docs/18-test-coverage.md` (§4 matrix) in the same PR.
+
+> App secrets and the JWT signing key are **not** in the base `Backend/Portal/appsettings.json` — test fixtures live in `appsettings.Development.json` (and `Backend/Tests/appsettings.json` for the test host; test-only keys like `LocalDatabaseOptions:StructureFilesPath`/`DataFilesPath` and `VirtualBoxOptions:AppPath` live in the Tests project too). Production values live in `private/secrets.json` in the Plesk vhost (loaded per-key over appsettings by `AddPleskPrivateSecrets`; `RequiredSettingsGuard` blocks startup in every environment while a required key (`Issuer:Code`, `LocalDatabaseOptions:ConnectionString`) is missing, and outside Development also requires a fully enabled `EmailOptions` — [Docs/19-deploy-runbook.md](Docs/19-deploy-runbook.md)). Do not copy secret values into docs or logs; reference by config key name only. See [Docs/12-current-state.md](Docs/12-current-state.md) for the security TODOs.
+
+---
+
+## Architecture in 60 seconds
+
+Layered DDD. One composition root chains six registrations in strict order:
+
+`Backend/ServiceFactoryHandler/ServiceFactoryHandler.cs:13` → `AddAppServices`:
+
+```
+AddServerBridgeServices → AddInfrastructureServices → AddRadiusDeskServices
+  → AddMikrotikRadiusServices → AddXuiPanelServices → AddOutSourceServices → AddApplicationServices
+```
+
+Each host then layers its own slice: `Portal` → `AddLogService().AddAppServices().AddPortalServices()`; `Admin` → `…​AddPortalServices().AddAdminServices()` (Admin currently just clones Portal).
+
+```mermaid
+flowchart TB
+  subgraph Hosts
+    Portal["Portal/Program.cs"]
+    Admin["Admin/Program.cs (stub)"]
+  end
+  Portal --> App["AddAppServices (ServiceFactoryHandler)"]
+  Admin --> App
+  App --> SB["ServerBridge<br/>SSH, Tik4Net, API, Email"]
+  App --> Infra["Infrastructure<br/>Repos + MSSQL + PriceCalculator"]
+  App --> RD["RadiusDesk<br/>(MySQL + Web API)"]
+  App --> MR["MikrotikRadius<br/>UserManager + direct SSH"]
+  App --> OS["OutSource<br/>Email + Social (stub)"]
+  App --> AppL["Application<br/>Use-cases + Quartz JobInterval"]
+  Portal --> PortalS["AddPortalServices<br/>JWT, MVC, AccessService, JobContext"]
+  Admin --> AdminS["AddAdminServices<br/>(empty)"]
+```
+
+Critical cross-cutting conventions:
+
+- **`Lazy<T>` everywhere**: `Shared/Tools/LazyDependencyInjections.cs` registers both a service and a `Lazy<TService>` via `AddLazyScoped` / `AddLazyTransient` / `AddLazyKeyedTransient`. Most constructors inject `Lazy<IRepo>` to break dependency cycles.
+- **Keyed DI for dual Radius**: the Radius backend is selected at runtime. `AccountRadiusSyncService` and `SessionRadiusSyncService` resolve `[FromKeyedServices(RadiusType.RadiusDesk)]` or `[FromKeyedServices(RadiusType.UserManager)]` of `IInfra*RadiusSyncService`, then dispatch on `server.Features & ServerFeature.Radius`. Never call a concrete Radius implementation directly.
+- **Options validation on start**: `BindValidateReturn<TOptions>()` binds + validates (data annotations) + `ValidateOnStart`. Used for `LocalDapperOptions`, `EmailOptions`, `ManagementOptions`.
+- **Multi-account (`target`)**: every authorized request flows a `target` (query or body). `ResultHandlerController.LoadJobContext(target)` checks access through `IAccessService` (an `IMemoryCache` set keyed `TargetArea|{username}` at login). Read account context from `IJobContext.Target`, not the raw query param.
+
+**معماری در ۶۰ ثانیه**: لایه‌بندی DDD با یک ریشه DI (`ServiceFactoryHandler.cs:13`). دو سرور Radius به‌صورت keyed DI انتخاب می‌شوند. همه‌جا `Lazy<T>` تزریق می‌شود و گزینه‌ها روی start اعتبارسنجی می‌شوند. چنداکانت با پارامتر `target` و کش `IAccessService` مدیریت می‌شود.
+
+---
+
+## Quality bar (mandatory)
+
+Every change — analysis, design, and code — must meet a fully professional standard:
+
+- **Professional process**: analyze and design before coding. Understand the existing architecture, follow it, and never bypass the layered DDD boundaries described above.
+- **Design patterns & clean code**: apply well-known design patterns appropriately (do not reinvent or over-engineer), and keep code clean — meaningful naming, small focused units, no duplication, no dead code, no magic values.
+- **Performance & scalability**: consider performance and scalability implications of every change (query cost, N+1, allocation in hot paths, caching, async I/O, job scheduling). Prefer solutions that scale with more users, accounts, and servers.
+- **Maintainability at minimal cost**: build so future maintenance and extension are easy and defect-free — modular, loosely coupled, testable, and consistent with existing conventions. Refactor nearby code when touching it leaves it worse than you found it.
+
+**استاندارد کیفیت (الزامی)**: تحلیل، طراحی و کدنویسی باید کاملاً حرفه‌ای انجام شود؛ اصول design pattern و clean code به‌درستی رعایت شوند؛ به نکات پرفورمنسی و مقیاس‌پذیری دقت شود؛ و پروژه طوری پیش برود که نگهداری و توسعه‌ی بعدی بدون اشکال و با کمترین هزینه ممکن باشد.
+
+---
+
+## Conventions for safe edits
+
+| If you want to… | Do this |
+|---|---|
+| Register a new service | Add it to the matching project's `ServiceFactory.cs`. Use `AddLazy*` from `Shared/Tools/LazyDependencyInjections.cs`. |
+| Add a Repository | Implement `IEditableRepository<T>` on `DapperRepository<T>` base; register `AddLazyTransient<IRepo, Repo>()` in `Infrastructure/ServiceFactory.cs`. Map entity with `[Table]`/`[Key]`. |
+| Reference a panel user from an entity or parameter | Name it `UserId` (as in `VpnAccount.UserId`, `Wallet.UserId`). "Account" always means a VPN account (`VpnAccountId`, the `accountId` API param) — never name a panel-user reference `AccountId`. |
+| Show a realm to a customer | Render `RealmEntity.DisplayTitle` (`RealmChoiceModel.Title`, `RealmTitle` on account rows). `Realm.Name` is the ≤ 15-char system identifier and stays on admin views, alarms and logs (Docs/24 D5–D7). |
+| Set a server capacity, or seed a server through raw SQL | `Server.CapacityBytes` is bytes, `1 .. 1 PiB`; only the admin form takes GB (`1024³`) and converts. In raw SQL the `Config` JSON keys must be PascalCase (`SshConfig`, `WebApiConfig`, `Ssl`, …): the parser is case-sensitive and silently ignores camelCase (Docs/09). |
+| Need an account's current plan state | Read `PlanState` — exactly one row per VPN account (its latest renewal; an account with no renewal is listed with NULL plan columns). `TotalPlanState` is per-renewal (`RowNumber` 1 = latest) and is never one-row-per-account: never re-derive "latest" from it in repository SQL — join `PlanState`. |
+| Add an API endpoint | Inherit `ResultHandlerController`, call `LoadJobContext(target?)`, return `ApiResult`/`ApiResult<T>`. Use `SafeApiResult(...)` to normalize. |
+| Throw a user-facing error | `throw new UserException(message, detail, httpCode)` — the message is shown to the user; `detail` is dev-only. |
+| Add a background task | Hook into `Application/Management/JobInterval.cs` (Quartz, 60-min) or register a new Quartz job. |
+| Talk to Radius | Go through `IAccountRadiusSyncService` / `ISessionRadiusSyncService` (Infrastructure dispatchers). Never instantiate `RadDbContext` or `tik4net` directly in Application code. |
+| Run your own/probe clients on a Photon-managed server | Photon sweeps only accounts that have a `PlanState` row: the hourly `DeactivateInvalidRadiusUsers` disables listed panel usernames through `IInfraAccountRadiusSyncService.SweepDeactivateUsers` (x-ui and User Manager alike) and never touches an unknown client, so `probe` is safe from the sweep. It is still taken over if a panel account is registered under the same name (`SyncUserAndActive`): give your clients an email containing a dot (e.g. `ops.probe` — a dot cannot occur in a VPN username) or keep them on a separate inbound (Photon only reads `WebApiConfig.InboundId`). Never filter by name shape in the targeted sync paths — VPN usernames run to 32 chars (Docs/17 D17). |
+| Change pricing | Code lives in the DB (`PriceEntity.CalculatorCode`) and is Roslyn-compiled into a `Calculator.Compute(users, days, gigabytes)` method. See [Docs/05-infrastructure.md](Docs/05-infrastructure.md). |
+| Run scripts on a NAS | Use `IProcessService` with a `ProcessContext` (shared variable bag). Variables are injected via `{key}` and validated against `^[ \-\.\w\d]+$`. See [Docs/07-server-bridge.md](Docs/07-server-bridge.md). |
+| Reach a server whose management API listens on loopback | Follow [Docs/25-server-channel.md](Docs/25-server-channel.md): the row's `Config.Transport` is `SshTunnel` — SSH key, pinned host key, loopback port-forward; never a database and never a public listener for management traffic. `Direct` (the default, also for rows without `Transport`) stays for servers whose API is reachable as configured. Learn a missing pin with the admin connection test (`POST /api/server/test-connection` — the discovery connect stops before authentication). |
+| Open an SSH session to a server | Only through the handlers. Commands: `ISshHandler.ConnectTo(server)`; x-ui: its `HttpClient` comes from `IXuiHttpClientProvider`; User Manager: `ITik4NetHandler.ConnectTo`. Nothing outside `Backend/ServerBridge/Tunnel/` touches `ISshTunnelPool`, `SshClient` or `ForwardedPortLocal`. |
+| Run a command over SSH | `ISshHandler.ConnectTo(server)`, then `using var connection` and `connection.Execute(command, out result)`. `false` = the command failed (non-empty stderr, positive exit status, or on RouterOS an error line on stdout) with the text in `result` — the same on both transports. Only a timeout and a lost connection throw. |
+| Recover from a dead tunnel | On the forward path call `ISshTunnelPool.Fault(server.Id, session.Generation, reason)` with the session the call went through (x-ui: `IXuiHttpClientProvider.ReportTransportFailure`) and let the next call reconnect; a late report of an old generation never closes a newer session. Never dispose or rebuild the pooled session yourself, and never retry a client write blindly (Docs/25 §4.5). |
+| Open a User Manager API connection | Take the per-server token first — `using var token = await synchronization.GetToken(radius.Name);` before `ITik4NetHandler.ConnectTo`, as every method of `SessionRadiusSyncUserManagerService` does. A second connection through the same forward stalls while the first is still reading and the 15 s open timeout then drops the tunnel out from under that read (Docs/27 R3). |
+| Filter User Manager sessions by date | Through the API keep the ISO `s` literal (`index.AddSeconds(-1).ToString("s")` → `?>started=2026-11-22T13:01:41`): RouterOS evaluates it correctly. In the console `where` use a quoted space literal (`"2026-11-29 07:01:41"`) or a time-typed variable — an unquoted `T` literal is typed as a string and the comparison matches every row (Docs/27 F1). Never "fix" the API literal to the console format. **Version note (Docs/27 F5): on RouterOS 7.20.6 — the test VMs — the API date filter selects nothing while the console's quoted literal works; the API literal was verified on VM04 (7.21.4) only.** |
+| Seed User Manager sessions in a test | No PPP client: the fake NAS (`Backend/Tests/Initializer/FakeNas*.cs`, Docs/27 §9) sends RADIUS accounting from the host — `FakeNasRouter` enables UM and adds the `it-nas` router entry, `FakeNasSessions` plants closed/open rows. Accounting-Requests carry **no** `Message-Authenticator` (RouterOS drops them), Access-Requests must carry one. Clean up in `finally` **before** removing the users and by `nas-ip-address` (`FakeNasProbe.CleanupAsync`): `OutSourceLauncher` restores a VM once per run, so a leftover reaches the next test of the same run. |
+
+---
+
+## Index
+
+Full reading order and per-file purpose is in [Docs/00-index.md](Docs/00-index.md). Quick map:
+
+- [Docs/01-overview.md](Docs/01-overview.md) — product overview, external resources, phases
+- [Docs/02-architecture.md](Docs/02-architecture.md) — projects, dependencies, DI composition
+- [Docs/03-domain.md](Docs/03-domain.md) — entities, enums, business rules
+- [Docs/04-application.md](Docs/04-application.md) — application services and `JobInterval`
+- [Docs/05-infrastructure.md](Docs/05-infrastructure.md) — repositories, Dapper, Roslyn pricing
+- [Docs/06-radius-integration.md](Docs/06-radius-integration.md) — dual-Radius dispatch
+- [Docs/07-server-bridge.md](Docs/07-server-bridge.md) — SSH/Process/Script engine
+- [Docs/08-portal-api.md](Docs/08-portal-api.md) — REST API surface (all endpoints)
+- [Docs/09-database.md](Docs/09-database.md) — MSSQL schema + `TotalPlanState` view + Radius DB
+- [Docs/10-frontend.md](Docs/10-frontend.md) — Angular app summary
+- [Docs/11-business-flows.md](Docs/11-business-flows.md) — end-to-end scenarios
+- [Docs/12-current-state.md](Docs/12-current-state.md) — implemented vs stub, starting points
+- [Docs/13-xray-integration.md](Docs/13-xray-integration.md) — x-ui data-plane integration plan (adapter replacement, traffic model)
+- [Docs/14-defects-audit.md](Docs/14-defects-audit.md) — prioritized defect/security/performance audit of issues **not** in `Architecture/TODO.md` (fix tracking lives there)
+- [Docs/15-payment-p2.md](Docs/15-payment-p2.md) — P2 payment design: card-to-card + receipt + wallet (decisions, data model, API contract)
+- [Docs/16-multi-server-panel.md](Docs/16-multi-server-panel.md) — multi-server admin panel decision record: FreeRadius→RadiusDesk rename, x-ui dispatch/identity/UUID-rotation decisions, open items + probe checklist
+- [Docs/17-xui-traffic.md](Docs/17-xui-traffic.md) — x-ui traffic model & enforcement decision record (D5–D14): delta-row TrafficData, Renewal-hosted anchor/decision columns, server-side enforcement, collector + probe matrix
+- [Docs/18-test-coverage.md](Docs/18-test-coverage.md) — test coverage governance: coverage commands, measured baseline, requirement→test traceability matrix, known gaps (replaces the deleted `TestPlan.md`)
+- [Docs/19-deploy-runbook.md](Docs/19-deploy-runbook.md) — first-release Plesk deploy runbook: fresh production secrets, `private/secrets.json` loader + startup guard, DB install from scratch, manual FTP publish and verification
+- [Docs/20-admin-panel-roles.md](Docs/20-admin-panel-roles.md) — admin-panel roles decision record: D1–D13 (Role/UserTypes.AllowSelfService, payer=actor, admin wallet ledger), access matrix, 6-phase roadmap
+- [Docs/21-social-media-telegram-channel.md](Docs/21-social-media-telegram-channel.md) — telegram channel record (D1–D6): channel-neutral `ISocialMediaService` + runtime channel selection, one-time-code chat binding, Telegram-first reset/warnings with email fallback
+- [Docs/22-panel-user-vpn-split.md](Docs/22-panel-user-vpn-split.md) — panel-user/VPN-account split record (D1–D14): `PanelUser` + `VpnAccount` entities, N accounts per user, D3 username rule, realm choice at purchase + stale migration, per-account status axes, `accountId` API contract
+- [Docs/23-xui-local-test-vm.md](Docs/23-xui-local-test-vm.md) — test-isolation record (D1–D5): no test ever touches live servers, no references to the upstream production-infrastructure repo, the only sanctioned x-ui integration target is a local VirtualBox test panel; includes the ready work order
+- [Docs/24-server-capacity-realm-title.md](Docs/24-server-capacity-realm-title.md) — byte-based server capacity & customer-facing realm title record (D1–D7): `Server.CapacityBytes` in bytes (GB only in the admin form), `Realm.Title` for customers while `Realm.Name` stays the system identifier, sanitized OpenVPN `FRIENDLY_NAME`, display matrix, open items found while registering the first servers
+- [Docs/25-server-channel.md](Docs/25-server-channel.md) — server-channel decision record + implementation spec (D1–D12): one SSH session per server with an ed25519 key and a pinned host key; x-ui's HTTP API and MikroTik's API ride it through a loopback port-forward; per-server `Transport` (`Direct | SshTunnel`), SSH session pool, validation, admin connection test, server-side prerequisites, test plan, rollout order; the first-publish host checks (D11) were answered on the host and removed (D12); §2.1 where the implementation differs from the first draft; appendix A the proof program, appendix B its report on the infrastructure owner's production hosts — **implemented in code (2026-11-26); the VM-tier integration tests passed on the local fixtures (2026-11-27); first publish 2026-11-29 answered G1/G2 on the host (D12); still open: the idle-hour worker-lifetime observation (Docs/19 §4)**
+- [Docs/26-admin-renewal-payer-exception.md](Docs/26-admin-renewal-payer-exception.md) — admin-renewal payer exception spec: actor vs payer separation, owner-based payer choice, negative wallet balance for admin operations, `ActorId` audit, acceptance scenarios
+- [Docs/27-user-manager-session-sync.md](Docs/27-user-manager-session-sync.md) — User Manager incident + decision record (2026-11-29): why `current-con-state` failed (400/500) or took 35–60 s and why the hourly `JobInterval` spends ~75 s in `UpdateTrafficData` on VM04 (155k-row session table scanned server-side, sync window reaching back to the oldest open session, per-server token); verified RouterOS facts (ISO `T` literal works in the API but not in the console; usage counters are separate from sessions); decisions (keep the API literal, nightly deletion of closed sessions + `optimize-db` on the router) and the ordered implementation plan for the next session — **the 2026-11-29 sessions changed no production code; §11 below did**; **§9–§10 (same day, second session): measured on the test VM with a fake RADIUS NAS in test code (`FakeNas`) — User Manager builds a session from an Accounting-Start alone, so session tests need no PPP client; the cleanup script works (10k rows in 3.8 s, `user monitor` unchanged); on RouterOS 7.20.6 the API date filter selects nothing while the console's quoted literal works (version-dependent — re-check on VM04 before step 3 relies on it); the second-connection stall of §1 does not reproduce on the test VM in nine variants**; **§11 (2026-11-30): dashboard reads wait at most 5 seconds for the per-server token, the hourly read waits without that cap, mutations take no token, `JobInterval` starts 5 minutes late and survives a failed `UpdateTrafficData`, and a mock test pins the API date literal — router cleanup, the connection-state cache, and the sync-window query remain open**
+
+---
+
+## Known gaps / starting points
+
+The platform is functional for the customer-facing flow (auth, account, plan renewal + card-to-card receipt billing, dual-Radius + x-ui sync, background jobs, email notifications, the Telegram social channel — runtime-selected, see [Docs/21-social-media-telegram-channel.md](Docs/21-social-media-telegram-channel.md), dynamic pricing, main frontend pages, and the role-based management panel on the single Portal host — see [Docs/20-admin-panel-roles.md](Docs/20-admin-panel-roles.md), and the panel-user/VPN-account split with multi-account purchase — see [Docs/22-panel-user-vpn-split.md](Docs/22-panel-user-vpn-split.md)). Incomplete areas:
+
+- **`Backend/Admin` host** — deliberately set aside (Docs/20 D7: one Portal host + one Angular app); it stays an empty skeleton (`Program.cs` + empty `AddAdminServices`). The management panel itself is built and lives in Portal (`/api/user/*`, `/api/server/*`, `/api/wallet/*` + frontend `/users`, `/servers`, `/wallet`).
+- **`SetOVpnCertificate`** (`MikrotikRadius/Application/MikrotikDirectService.cs:165`) — throws `NotImplementedException` (deferred to the OpenVPN support phase; gated behind the `ServerFeature.Ovpn` bit).
+- **WhatsApp** — future adapter on the channel-neutral `ISocialMediaService` (one class + one keyed registration in `OutSource/ServiceFactory.cs`; `SocialChannel.WhatsApp` is reserved). No compile-time gates anymore.
+- **x-ui integration tests (local test VM)** — all current x-ui tests are mock-based (`XuiApiMoq` / scripted transport). Per Docs/23, no test may ever touch a live server; the only sanctioned integration target is a local VirtualBox test panel (`XuiPanelInitializer` mirroring `MikrotikInitializer` — open work, work order in Docs/23 §4).
+- **Google Auth** — listed as phase 5 in `README.md`.
+- **Server channel (SSH key + tunnel)** — implemented for the `SshTunnel` transport ([Docs/25-server-channel.md](Docs/25-server-channel.md)): one pooled SSH session per server with an ed25519 key and a pinned host key, x-ui and User Manager traffic through a loopback port-forward, and the admin connection test (`POST /api/server/test-connection`), which shows the outbound TCP and the loopback bind for each server row. Rows without `Transport` keep the direct, password-based path. The local VM tests (`XuiPanelTunnelTest`, `MikrotikTunnelTest`) and the RouterOS error-channel observation are in (2026-11-27; fixture via `provision`/`refresh` on the test-VM scripts). First published 2026-11-29: the host answered the first-publish checks and they were removed (Docs/25 D12). Still open: a real PPP session (it does not come up on the single test router — first real use) and the idle-hour worker-lifetime observation (Docs/19 §4, Docs/25 D12).
+- **User Manager session sync (VM04)** — decision record [Docs/27](Docs/27-user-manager-session-sync.md). Shipped 2026-11-30 (§11): dashboard reads wait at most 5 seconds for the per-server token and then return `UserException`; the hourly `GetTrafficData` waits without that cap; mutations (including `ChangeVpnPassword` and `SweepDeactivateUsers`) do not take the token; `JobInterval` first fires 5 minutes after process start and a failed `UpdateTrafficData` is logged while the rest of the hour continues; a mock test pins the `>started` literal. Still open: nightly deletion of closed sessions + `optimize-db` on the router (rehearsed on the test VM, Docs/27 §9.2); the short `GetActiveConnections` cache; replacing the `started`/`MinOpenStart` window with `active=yes` + `ended > watermark` (billing-critical — **on RouterOS 7.20.6 the API date filter returns 0 rows while it works on VM04's 7.21.4**, so verify it read-only on VM04 first). The `BufferedStream` experiment was dropped. The second-connection stall of Docs/27 §1 did not reproduce on the test VM (Docs/27 §10); it stays a VM04-specific open item, and writes now open that second connection while a read holds the token.
+- **Link builder address source** — `VlessLinkService` builds `tcp/ws/grpc/xhttp` + `none/tls/reality` links, resolving REALITY link material from the flat client-style keys and from the panel's own shape (`realitySettings.settings`, `serverNames`, `shortIds`; Docs/24 §5.2). Still open: the link address is the server row's `DomainName`/`IpAddress` plus the inbound port (Docs/16 D4) and the inbound's `externalProxy` is not read.
+
+See [Docs/12-current-state.md](Docs/12-current-state.md) for the full list and where to start for each, and `Architecture/TODO.md` for the original backlog.

@@ -1,8 +1,10 @@
 ﻿using PhotonBypass.Application.Account.Model;
 using PhotonBypass.Domain;
 using PhotonBypass.Domain.Account;
-using PhotonBypass.Domain.Profile;
-using PhotonBypass.Domain.Radius;
+using PhotonBypass.Domain.Account.Business;
+using PhotonBypass.Domain.Account.Entity;
+using PhotonBypass.Domain.Account.Model;
+using PhotonBypass.Domain.Servers;
 using PhotonBypass.ErrorHandler;
 using PhotonBypass.Result;
 using PhotonBypass.Tools;
@@ -11,116 +13,164 @@ using Serilog;
 namespace PhotonBypass.Application.Account;
 
 class AccountApplication(
-    Lazy<IAccountRepository> AccountRepo,
-    Lazy<IPermanentUsersRepository> UserRepo,
-    Lazy<IHistoryRepository> HistoryRepo,
-    Lazy<IRadiusService> RadiusSrv,
-    Lazy<IJobContext> JobContext)
+    IPanelUserRepository panel_user_repo,
+    Lazy<IVpnAccountRepository> vpn_account_repo,
+    Lazy<IRealmRepository> realm_repo,
+    Lazy<IHistoryRepository> history_repo,
+    Lazy<IWalletRepository> wallet_repo,
+    Lazy<ITelegramLinkRepository> telegram_link_repo,
+    Lazy<IJobContext> job_context)
     : IAccountApplication
 {
+    /// <summary>Lifetime of a Telegram link code (D2: one-time, short-lived).</summary>
+    private static readonly TimeSpan TelegramLinkLifetime = TimeSpan.FromMinutes(15);
+
+    private IPanelUserRepository PanelUserRepo { get; } = panel_user_repo;
+    private Lazy<IVpnAccountRepository> VpnAccountRepo { get; } = vpn_account_repo;
+    private Lazy<IRealmRepository> RealmRepo { get; } = realm_repo;
+    private Lazy<IHistoryRepository> HistoryRepo { get; } = history_repo;
+    private Lazy<IWalletRepository> WalletRepo { get; } = wallet_repo;
+    private Lazy<ITelegramLinkRepository> TelegramLinkRepo { get; } = telegram_link_repo;
+    private Lazy<IJobContext> JobContext { get; } = job_context;
+
+    public async Task<PanelUserEntity> GetActiveUser(string username)
+    {
+        var account = (await PanelUserRepo.GetUser(username)) ??
+                      throw new UserException("کاربر پیدا نشد!", $"Account not found. target:{username}");
+
+        if (account.Status == PanelUserStatus.Deactivated)
+        {
+            throw new UserException("کاربر غیرفعال است!", $"account is inactive: target={account.Username}");
+        }
+
+        return account;
+    }
+
     public async Task<ApiResult<UserModel>> GetUser(string username)
     {
-        var user = await AccountRepo.Value.GetAccount(username) ?? 
-            throw new UserException("کاربر پیدا نشد!", $"Account not found. target:{username}");
+        var account = await GetActiveUser(username);
 
-        var target_area = (await AccountRepo.Value.GetTargetArea(user.Id))
-            .Select(user => new TargetModel
+        var target_area = (await PanelUserRepo.GetActiveTargetArea(account.Id))
+            .Select(entity => new TargetModel
             {
-                Username = user.Username,
-                Fullname = user.Fullname,
-                Email = user.Email,
+                Username = entity.Username,
+                Fullname = entity.Fullname,
+                Email = entity.Email,
             })
             .ToDictionary(k => k.Username);
 
+        target_area.Add(account.Username, new TargetModel
+        {
+                Username = account.Username,
+                Fullname = account.Fullname,
+                Email = account.Email,
+        });
+
+        var balance = await WalletRepo.Value.GetBalance(account.Id);
+        var accounts = await LoadVpnAccounts(account.Id);
+
         return ApiResult<UserModel>.Success(new UserModel
         {
-            Username = user.Username,
-            Balance = user.Balance,
-            Email = user.Email,
-            Fullname = user.Fullname,
-            Picture = user.Picture,
+            Username = account.Username,
+            Balance = balance,
+            Email = account.Email,
+            Fullname = account.Fullname,
+            Picture = account.Picture,
+            Role = account.Role,
+            AllowSelfService = account.UserType.HasFlag(UserTypes.AllowSelfService),
             TargetArea = target_area,
+            Accounts = accounts,
         });
     }
 
     public async Task<ApiResult<FullUserModel>> GetFullInfo(string target)
     {
-        var user = await AccountRepo.Value.GetAccount(target) ??
-            throw new UserException("کاربر پیدا نشد!", $"Account not found. target:{target}");
+        var account = await GetActiveUser(target);
 
         return ApiResult<FullUserModel>.Success(new FullUserModel
         {
-            Username = user.Username,
-            Firstname = user.Name,
-            Lastname = user.Surname,
-            Email = user.Email,
-            EmailValid = user.EmailValid,
-            Mobile = user.Mobile,
-            MobileValid = user.MobileValid,
+            Username = account.Username,
+            Firstname = account.Name,
+            Lastname = account.Surname,
+            Email = account.Email,
+            EmailValid = account.IsEmailValid,
+            Mobile = account.Mobile,
+            MobileValid = account.IsMobileValid,
         });
     }
 
-    public async Task<ApiResult> EditUser(string target, EditUserContext model)
+    public async Task<ApiResult> EditUser(string target, EditUserModel model)
     {
-        if (string.IsNullOrWhiteSpace(model.Email) && string.IsNullOrWhiteSpace(model.Mobile))
-        {
-            throw new UserException("حداقل یکی از دو فیلد موبایل یا ایمیل باید پر باشد!");
-        }
+        var account = await GetActiveUser(target);
 
-        var userLoadingTask = UserRepo.Value.GetUser(target);
-        var accountLoadingTask = AccountRepo.Value.GetAccount(target);
+        account.SetFromModel(model);
 
-        var account = await accountLoadingTask ??
-            throw new UserException("کاربر پیدا نشد!", $"Account not found. target:{target}");
-        SetAccount(account, model);
-
-        var user = await userLoadingTask ??
-            throw new UserException("کاربر پیدا نشد!", $"PermenantUser not found. target:{target}");
-        SetPermanentUser(user, model);
-
-        var savingUserTask = RadiusSrv.Value.SaveUserPersonalInfo(user);
-        var savingAccountTask = AccountRepo.Value.Save(account);
-
-        Task.WaitAll(savingAccountTask, savingUserTask);
+        await PanelUserRepo.Save(account);
 
         return ApiResult.Success("ذخیره شد.");
     }
 
     public async Task<ApiResult> ChangePassword(string target, string token, string password)
     {
-        token = HashHandler.HashPassword(token);
-        password = HashHandler.HashPassword(password);
+        var account = await PanelUserRepo.GetUser(target);
 
-        var account = await AccountRepo.Value.GetAccount(target);
+        return await ChangePassword(account, token, password);
+    }
 
-        if (account == null || account.Password != token)
+    public async Task<ApiResult> ChangePassword(PanelUserEntity? account, string token, string password)
+    {
+        if (account is not { Status: not PanelUserStatus.Deactivated } || !PasswordHasher.Verify(token, account.Password))
         {
             if (account != null)
             {
-                _ = HistoryRepo.Value.Save(new HistoryEntity
+                if (account.Status != PanelUserStatus.Deactivated)
                 {
-                    Issuer = JobContext.Value.Username,
-                    Target = account.Username,
-                    EventTime = DateTime.Now,
-                    Title = "امنیت",
-                    Description = "تلاش غیرمجاز برای تغییر کلمه عبور!",
-                });
+                    await HistoryRepo.Value.Save(JobContext.Value.Username, new HistoryEntity
+                    {
+                        Target = account.Id,
+                        Category = EventCategory.Security,
+                        Type = EventType.Critical,
+                        Title = "امنیت",
+                        Description = "تلاش غیرمجاز برای تغییر کلمه عبور!",
+                    });
+                }
 
-                Log.Warning("[user: {0}] Invlid password (change-pass) for {1}", account.Username, target);
+                Log.Warning("[user: {0}] Invalid password (change-pass) for {1}, status={2}",
+                    account.Username, account.Username, account.Status);
             }
 
             throw new UserException("کلمه عبور فعلی اشتباه است!");
         }
 
-        account.Password = password;
+        return await SetPassword(account, password);
+    }
 
-        await AccountRepo.Value.Save(account);
-
-        _ = HistoryRepo.Value.Save(new HistoryEntity
+    public async Task<ApiResult> ChangePassword(PanelUserEntity? account, string password)
+    {
+        if (account is not { Status: not PanelUserStatus.Deactivated })
         {
-            Issuer = JobContext.Value.Username,
-            Target = target,
-            EventTime = DateTime.Now,
+            throw new UserException("کاربر یافت نشد یا غیرفعال است!",
+                $"Cannot change password, account is null or inactive.");
+        }
+
+        return await SetPassword(account, password);
+    }
+
+    private async Task<ApiResult> SetPassword(PanelUserEntity account, string password)
+    {
+        // every password-setting path funnels through here (change-pass with
+        // the current token, reset-pass codes, admin/manager set-password)
+        AccountBusiness.ValidatePassword(password);
+
+        account.Password = PasswordHasher.Hash(password);
+
+        await PanelUserRepo.Save(account);
+
+        await HistoryRepo.Value.Save(JobContext.Value.Username, new HistoryEntity
+        {
+            Target = account.Id,
+            Category = EventCategory.Security,
+            Type = EventType.Success,
             Title = "امنیت",
             Description = "تغییر کلمه عبور اکانت.",
         });
@@ -130,45 +180,102 @@ class AccountApplication(
 
     public async Task<ApiResult<IList<HistoryModel>>> GetHistory(string target, DateTime? from, DateTime? to)
     {
-        var records = await HistoryRepo.Value.GetHistory(target, from, to);
+        var owner = await GetActiveUser(target);
+
+        var records = await HistoryRepo.Value.GetHistory(owner.Id, from, to);
+        var issuer_ids = records.Select(h => h.Issuer ?? 0).Where(id => id > 0);
+        var issuers = await PanelUserRepo.GetUsernamesByUserId(issuer_ids);
 
         var result = records.Select(history => new HistoryModel
         {
-            Color = history.Color,
+            Category = history.Category,
+            Type = history.Type,
             Description = history.Description,
-            EventTime = history.EventTime,
-            EventTimeTitle = history.EventTime.ToPersianString(),
+            EventTime = history.Created,
+            EventTimeTitle = history.Created.ToPersianString(),
             Id = history.Id,
-            Issuer = history.Issuer,
-            Target = history.Target,
+            Issuer = history.Issuer.HasValue && issuers.TryGetValue(history.Issuer.Value, out var issuer)
+                ? issuer
+                : null,
+            Target = target,
             Title = history.Title,
-            Unit = history.Unit,
             Value = history.Value,
+            Price = history.Price,
         });
 
         return ApiResult<IList<HistoryModel>>.Success([.. result]);
     }
 
-    private static void SetAccount(AccountEntity account, EditUserContext model)
+    public async Task<ApiResult<TelegramLinkModel>> CreateTelegramLink(string target)
     {
-        account.Name = model.Firstname;
-        account.Surname = model.Lastname;
+        var account = await GetActiveUser(target);
 
-        if (account.Email != model.Email)
-            account.EmailValid = false;
+        if (account.TelegramChatId != null)
+        {
+            var connected = ApiResult<TelegramLinkModel>.Success(new TelegramLinkModel { Connected = true });
 
-        if (account.Mobile != model.Mobile)
-            account.MobileValid = false;
+            connected.Message = "این حساب قبلاً به تلگرام متصل است.";
 
-        account.Email = model.Email;
-        account.Mobile = model.Mobile;
+            return connected;
+        }
+
+        // retire the pending codes so only the newest deep link can bind
+        await TelegramLinkRepo.Value.ExpireActiveCodes(account.Id);
+
+        var code = HashHandler.GenerateUrlSafeCode();
+
+        await TelegramLinkRepo.Value.AddCode(new TelegramLinkEntity
+        {
+            UserId = account.Id,
+            Code = code,
+            ExpireDate = DateTime.Now + TelegramLinkLifetime,
+        });
+
+        Log.Information("[user: {0}] Telegram link code issued: user-id={1}",
+            JobContext.Value.Username, account.Id);
+
+        return ApiResult<TelegramLinkModel>.Success(new TelegramLinkModel { Connected = false, Code = code });
     }
 
-    private static void SetPermanentUser(PermanentUserEntity user, EditUserContext model)
+    public async Task<ApiResult<TelegramLinkModel>> GetTelegramLinkStatus(string target)
     {
-        user.Name = model.Firstname;
-        user.Surname = model.Lastname;
-        user.Email = model.Email;
-        user.Phone = model.Mobile;
+        var account = await GetActiveUser(target);
+
+        return ApiResult<TelegramLinkModel>.Success(new TelegramLinkModel
+        {
+            Connected = account.TelegramChatId != null,
+        });
+    }
+
+    public async Task<ApiResult> DisconnectTelegram(string target)
+    {
+        var account = await GetActiveUser(target);
+
+        if (account.TelegramChatId != null)
+        {
+            await PanelUserRepo.SetTelegramChat(account.Id, null);
+
+            Log.Information("[user: {0}] Telegram chat detached: user-id={1}",
+                JobContext.Value.Username, account.Id);
+        }
+
+        return ApiResult.Success("اتصال تلگرام قطع شد.");
+    }
+
+    private async Task<IList<UserVpnAccountModel>> LoadVpnAccounts(int user_id)
+    {
+        var accounts = await VpnAccountRepo.Value.GetVisibleByUser(user_id);
+        var realms = await RealmRepo.Value.LoadRealms(accounts.Select(account => account.RealmId));
+
+        return accounts.Select(account => new UserVpnAccountModel
+        {
+            Id = account.Id,
+            Username = account.Username,
+            RealmId = account.RealmId,
+            RealmName = realms.GetValueOrDefault(account.RealmId)?.Name,
+            RealmTitle = realms.GetValueOrDefault(account.RealmId)?.DisplayTitle,
+            Status = (int)account.Status,
+            Created = account.Created,
+        }).ToList();
     }
 }

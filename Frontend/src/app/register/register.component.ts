@@ -1,5 +1,6 @@
 import { CommonModule } from '@angular/common';
-import { Component, OnInit } from '@angular/core';
+import { Component, DestroyRef, OnInit, ViewChild, inject } from '@angular/core';
+import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import {
   FormBuilder,
   FormGroup,
@@ -23,14 +24,18 @@ import {
   RowComponent,
   SpinnerComponent,
   TextColorDirective,
+  TooltipModule,
 } from '@coreui/angular';
 import { IconDirective } from '@coreui/icons-angular';
 import { ICON_SUBSET } from '../@icons';
+import { CaptchaInputComponent } from '../@components/captcha-input/captcha-input.component';
 import { ApiResult, RegisterModel, ResultStatus } from '../@models';
 import {
+  AppConfigService,
   MessageService,
   PasswordValidators,
   TranslationPipe,
+  TranslationService,
   UserService,
 } from '../@services';
 import { RegisterService } from './register.service';
@@ -59,7 +64,9 @@ import { RegisterService } from './register.service';
     FormFeedbackComponent,
     SpinnerComponent,
     AlertComponent,
+    TooltipModule,
     TranslationPipe,
+    CaptchaInputComponent,
   ],
   providers: [RegisterService],
 })
@@ -88,10 +95,30 @@ export class RegisterComponent implements OnInit {
   result?: ApiResult;
   usernameSuffic: string = ' - -';
 
+  /// Telegram connection card (edit mode only, D2): status loads with the
+  /// form, "connect" issues a one-time deep-link code, "disconnect" detaches.
+  telegram_connected = false;
+  telegram_link?: { code: string; url: string };
+  telegram_busy = false;
+
+  /// D11: public registration can be disabled via app-config — the form
+  /// is replaced by a closed notice (server enforces the same flag anyway).
+  allow_registration = false;
+
+  /// Adaptive captcha for the anonymous register endpoint (register mode
+  /// only): hidden until the server answers 428.
+  captcha_required = false;
+
+  @ViewChild(CaptchaInputComponent)
+  private readonly captcha_input?: CaptchaInputComponent;
+
   constructor(
     private readonly form_builder: FormBuilder,
     private readonly service: RegisterService,
+    private readonly app_config: AppConfigService,
     private readonly user_service: UserService,
+    private readonly messages: MessageService,
+    private readonly translation: TranslationService,
     private readonly router: Router,
     route: ActivatedRoute
   ) {
@@ -109,29 +136,61 @@ export class RegisterComponent implements OnInit {
     this.form = this.createForm();
   }
 
+  private readonly destroy_ref = inject(DestroyRef);
+
   get isEdit(): boolean {
     return this.mode !== PageMode.Register;
   }
 
   ngOnInit(): void {
-    if (this.mode === PageMode.Register) return;
+    if (this.mode === PageMode.Register) {
+      this.app_config.config().subscribe((config) => {
+        this.allow_registration = config?.allowRegistration === true;
+      });
+      return;
+    }
     this.loadUserFullData();
+    this.loadTelegramStatus();
 
     if (this.mode !== PageMode.EditSub) return;
-    this.user_service.onTargetChanged.subscribe(() => this.loadUserFullData());
+    this.user_service.onTargetChanged
+      .pipe(takeUntilDestroyed(this.destroy_ref))
+      .subscribe(() => {
+        this.loadUserFullData();
+        this.loadTelegramStatus();
+      });
   }
 
   submit() {
     if (!this.onValidate()) return;
 
+    if (this.mode === PageMode.Register && this.captcha_required && this.captcha_input?.empty) {
+      return;
+    }
+
+    this.model = { ...this.form.value } as RegisterModel;
+
+    const headers = this.mode === PageMode.Register ? this.captcha_headers() : undefined;
+
     const job =
       this.mode !== PageMode.Register
         ? this.service.edit(this.model, this.target)
-        : this.service.register(this.model);
+        : this.service.register(this.model, headers);
 
     job.subscribe((result) => {
       this.result = result;
       this.submitted = false;
+
+      if (result.code === 428) {
+        this.showCaptcha();
+        return;
+      }
+
+      // the captcha is single-use: every further attempt needs a fresh image
+      if (this.mode === PageMode.Register && this.captcha_required) {
+        this.captcha_input?.refresh();
+      }
+
       if (result.status() !== ResultStatus.success) return;
 
       this.user_service.reload();
@@ -142,8 +201,73 @@ export class RegisterComponent implements OnInit {
     });
   }
 
+  private showCaptcha(): void {
+    if (this.captcha_required) {
+      this.captcha_input?.refresh();
+    } else {
+      this.captcha_required = true;
+    }
+  }
+
+  private captcha_headers(): Record<string, string> | undefined {
+    return this.captcha_required ? this.captcha_input?.headers() : undefined;
+  }
+
   getColor(code: ResultStatus) {
     return MessageService.getStatusCode(code);
+  }
+
+  createTelegramLink() {
+    this.telegram_busy = true;
+
+    this.service.createTelegramLink(this.target).subscribe({
+      next: (state) => {
+        this.telegram_busy = false;
+
+        if (state?.code && state.url) {
+          this.telegram_link = { code: state.code, url: state.url };
+          this.telegram_connected = state.connected;
+        }
+      },
+      error: () => (this.telegram_busy = false),
+    });
+  }
+
+  disconnectTelegram() {
+    this.telegram_busy = true;
+
+    this.service.disconnectTelegram(this.target).subscribe({
+      next: () => {
+        this.telegram_busy = false;
+        this.telegram_connected = false;
+        this.telegram_link = undefined;
+      },
+      error: () => (this.telegram_busy = false),
+    });
+  }
+
+  copyTelegramCode(code: string) {
+    if (!navigator.clipboard) return;
+
+    navigator.clipboard.writeText(code).then(() => {
+      this.messages.messageHandler(
+        ResultStatus.success,
+        this.translation.translate('register.telegram.title'),
+        this.translation.translate('register.telegram.code-copied'),
+      );
+    });
+  }
+
+  private loadTelegramStatus() {
+    this.telegram_busy = true;
+
+    this.service.telegramLinkStatus(this.target).subscribe({
+      next: (state) => {
+        this.telegram_connected = state?.connected === true;
+        this.telegram_busy = false;
+      },
+      error: () => (this.telegram_busy = false),
+    });
   }
 
   private async loadUserFullData() {
@@ -166,11 +290,12 @@ export class RegisterComponent implements OnInit {
         this.model.username = username_parts[0];
       }
 
-      const model = this.model as any;
-      for (const key in this.model) {
-        this.form.controls[key]?.setValue(model[key]);
-      }
+      // const model = this.model as any;
+      // for (const key in this.model) {
+      //   this.form.controls[key]?.setValue(model[key]);
+      // }
 
+      this.form.patchValue(this.model);
       this.submitted = false;
     });
   }

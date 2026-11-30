@@ -6,9 +6,18 @@ namespace PhotonBypass.Infra.Repository;
 
 class PriceRepository(LocalDbContext context) : EditableRepository<PriceEntity>(context), IPriceRepository
 {
-    public async Task<IList<PriceEntity>> GetLeatest()
+    public async Task<List<PriceEntity>> GetVisibles()
     {
-        var result = await FindAsync(statement => statement.Where($"{nameof(PriceEntity.IsActive)} = 1"));
+        var result = await FindAsync(statement =>
+            statement.Where($"{nameof(PriceEntity.State)} = 2"));
+
+        return [.. result];
+    }
+
+    public async Task<List<PriceEntity>> GetActives()
+    {
+        var result = await FindAsync(statement =>
+            statement.Where($"{nameof(PriceEntity.State)} >= 1"));
 
         return [.. result];
     }

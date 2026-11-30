@@ -5,21 +5,26 @@ namespace PhotonBypass.Tools;
 
 public static class HashHandler
 {
-    private static readonly Random random = new();
-    private const string CHARS = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789";
+    private const string Chars = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789";
+    private const string EasyChars = "ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnpqrstuvwxyz123456789";
 
-    public static string HashPassword(string plain_text)
+    public static string GenerateHashCode(int length = 10, bool full = false)
     {
-        return Convert.ToBase64String(SHA512.HashData(Encoding.UTF8.GetBytes(plain_text)));
+        var collection = full ? Chars : EasyChars;
+
+        return new string(RandomNumberGenerator.GetItems<char>(collection, length));
     }
 
-    public static string GenerateHashCode(int length = 10)
+    /// <summary>
+    /// URL-safe one-time code (unpadded Base64Url of 32 random bytes, ~43
+    /// chars) for the Telegram deep-link start parameter, which caps at 64
+    /// URL-safe characters — GenerateHashCode's charset is not URL-safe.
+    /// </summary>
+    public static string GenerateUrlSafeCode()
     {
-        var captchaArray = new char[length];
-        for (int i = 0; i < length; i++)
-        {
-            captchaArray[i] = CHARS[random.Next(CHARS.Length)];
-        }
-        return new string(captchaArray);
+        return Convert.ToBase64String(RandomNumberGenerator.GetBytes(32))
+            .TrimEnd('=')
+            .Replace('+', '-')
+            .Replace('/', '_');
     }
 }

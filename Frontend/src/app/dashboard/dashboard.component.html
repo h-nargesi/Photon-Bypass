@@ -1,44 +1,58 @@
 <c-row class="g-4">
-    <c-col lg="6">
-        <c-card class="mb-auto whatsapp-panel">
-            <c-row class="g-0">
-                <c-col [xs]="4" class="overflow-hidden position-relative bg-whatsapp whatsapp-icon"
-                    [ngStyle]="{'max-width.rem': 14.5}">
-                    <div><svg [cIcon]="icons.cibWhatsapp" class="m-5 text-white" height="100%"></svg></div>
+    <!-- top band: the support card is optional and the plan widget fills what is left;
+         the bands below never depend on it -->
+    <c-col xs="12">
+        <c-row class="g-4">
+            @if (showsSupportCard) {
+                <c-col lg="6">
+                    <c-card class="mb-auto telegram-panel">
+                        <c-row class="g-0">
+                            <c-col [xs]="4" class="overflow-hidden position-relative bg-telegram telegram-icon"
+                                [ngStyle]="{'max-width.rem': 14.5}">
+                                <div><svg [cIcon]="icons.cibTelegram" class="m-5 text-white" height="100%"></svg></div>
+                            </c-col>
+                            <c-card-body cCol [xs]="8">
+                                <h5 cCardTitle>{{ "dashboard.support.title" | translate }}</h5>
+                                <p cCardText class="ltr">{{ support_info?.contactInfo }}</p>
+                                <p cCardText>{{ support_info?.description }}</p>
+                            </c-card-body>
+                        </c-row>
+                    </c-card>
                 </c-col>
-                <c-card-body cCol [xs]="8">
-                    <h5 cCardTitle>{{ "dashboard.support.title" | translate }}</h5>
-                    <p cCardText class="ltr">{{ "dashboard.support.phone-number" | translate }}</p>
-                    <p cCardText>{{ "dashboard.support.description" | translate }}</p>
-                </c-card-body>
-            </c-row>
-        </c-card>
-    </c-col>
+            }
 
-    <c-col lg="6">
-        <c-widget-stat-c [title]="plan_info ? ('dashboard.balance.title' | translate) : ''"
-            [value]="plan_info?.remainsTitle" class="mb-3" [color]="getPlanInfoColor(plan_info?.type)" inverse>
-            <ng-template cTemplateId="widgetIconTemplate">
-                <span *ngIf="plan_info" class="me-1"
-                    cTooltip="{{ 'dashboard.balance.simultaneous' | translate : [plan_info.simultaneousUserCount.toString()] }}">
-                    x{{ plan_info.simultaneousUserCount }}
-                </span>
-                <span [cTooltip]="getPlanInfoTooltip(plan_info?.type)" class="d-inline-block">
-                    <svg [cIcon]="getPlanInfoIcon(plan_info?.type)" height="36"></svg>
-                </span>
-                <c-spinner color="secondary" *ngIf="!plan_info" />
-            </ng-template>
-            <ng-template cTemplateId="widgetProgressTemplate">
-                <div *ngIf="!plan_info" cPlaceholderAnimation="glow">
-                    <span cCol="4" cPlaceholder class="me-1"></span>
-                    <div class="text-secondary">{{ 'dashboard.balance.title' | translate }}</div>
-                </div>
-                <c-progress class="mt-3 mb-0" thin white [value]="plan_info?.remainsPercent ?? 0" />
-                <button cButton routerLink="/renewal" color="dark" class="mt-3" *ngIf="plan_info">
-                    {{ "dashboard.balance.renewal" | translate }}
-                </button>
-            </ng-template>
-        </c-widget-stat-c>
+            <c-col [lg]="showsSupportCard ? 6 : 12">
+                <c-widget-stat-c [title]="plan_info?.remainsTitle ? ('dashboard.balance.title' | translate) : ('dashboard.balance.none' | translate)"
+                    [value]="plan_info?.remainsTitle" class="mb-3" [color]="getPlanInfoColor(plan_info)" inverse>
+                    <ng-template cTemplateId="widgetIconTemplate">
+                        <span *ngIf="plan_info" class="me-1"
+                            cTooltip="{{ 'dashboard.balance.simultaneous' | translate : [plan_info.simultaneousUserCount.toString()] }}">
+                            x{{ plan_info.simultaneousUserCount }}
+                        </span>
+                        <span [cTooltip]="getPlanInfoTooltip(plan_info)" class="d-inline-block">
+                            <svg [cIcon]="getPlanInfoIcon(plan_info)" height="36"></svg>
+                        </span>
+                        <c-spinner color="secondary" *ngIf="hasAccount && !plan_info" />
+                    </ng-template>
+                    <ng-template cTemplateId="widgetProgressTemplate">
+                        <div *ngIf="hasAccount && !plan_info" cPlaceholderAnimation="glow">
+                            <span cCol="4" cPlaceholder class="me-1"></span>
+                            <div class="text-secondary">{{ 'dashboard.balance.title' | translate }}</div>
+                        </div>
+                        <ng-container *ngIf="hasAccount">
+                            <c-progress class="mt-3 mb-0" thin white [value]="plan_info?.remainsTimePercent ?? 0" />
+                            <c-progress class="mt-3 mb-0" thin white [value]="plan_info?.remainsTrafficPercent ?? 0" />
+                            <button cButton routerLink="/renewal" color="dark" class="mt-3" *ngIf="plan_info && offersRenewal">
+                                {{ "dashboard.balance.renewal" | translate }}
+                            </button>
+                        </ng-container>
+                        <button cButton routerLink="/renewal" color="dark" class="mt-3" *ngIf="offersFirstPurchase">
+                            {{ "dashboard.balance.buy" | translate }}
+                        </button>
+                    </ng-template>
+                </c-widget-stat-c>
+            </c-col>
+        </c-row>
     </c-col>
 
     <c-col lg="6">
@@ -82,20 +96,40 @@
             </c-card-body>
             <ul cListGroup [flush]="true" class="ltr">
                 <li cListGroupItem>{{ targetUser.email }}</li>
+                <li cListGroupItem class="vless-link" *ngIf="vlessLink"
+                    [cTooltip]="'dashboard.account.vless-link' | translate">
+                    <code>{{ vlessLink }}</code>
+                    <a (click)="copyVlessLink()" class="icon-btn pointer">
+                        <svg [cIcon]="icons.cilShare" class="text-primary"></svg>
+                    </a>
+                    <c-spinner color="primary" size="sm" *ngIf="copying_vless_link" />
+                </li>
                 <li cListGroupItem class="icon-btn-group">
-                    <a (click)="sendCertificateViaEmail(false)" *ngIf="!sending_cert_email" class="icon-btn pointer"
+                    <a (click)="sendCertificateViaEmail()"
+                        *ngIf="!sending_cert_email && supportsConfigDelivery" class="icon-btn pointer"
                         [cTooltip]="'dashboard.account.send-cert-via-email' | translate">
                         <svg [cIcon]="icons.cilEnvelopeClosed" class="text-primary"></svg>
                     </a>
-                    <a (click)="sendCertificateViaEmail(true)" *ngIf="!sending_cert_email && showTagetInUserPanel()"
+                    <a (click)="sendCertificateViaEmail()"
+                        *ngIf="!sending_cert_email && showTagetInUserPanel() && supportsConfigDelivery"
                         class="icon-btn pointer" [cTooltip]="'dashboard.account.send-cert-via-email-to' | translate">
                         <svg [cIcon]="icons.cilCursor" class="text-primary" cTextColor="warning"></svg>
                     </a>
+                    <a (click)="downloadCertificate()" *ngIf="!downloading_cert && supportsConfigDelivery"
+                        class="icon-btn pointer" [cTooltip]="'dashboard.account.download-cert' | translate">
+                        <svg [cIcon]="icons.cilCloudDownload" class="text-primary"></svg>
+                    </a>
                     <c-spinner color="primary" size="sm" *ngIf="sending_cert_email" />
                     <c-spinner color="warning" size="sm" *ngIf="sending_cert_email && showTagetInUserPanel()" />
+                    <c-spinner color="primary" size="sm" *ngIf="downloading_cert" />
                     <a routerLink="/change-ovpn-password" class="icon-btn"
+                        *ngIf="plan_capabilities?.supportsPasswordChange"
                         [cTooltip]="'dashboard.account.change-open-vpn-password' | translate">
                         <svg [cIcon]="icons.cilLockLocked" class="text-primary"></svg>
+                    </a>
+                    <a routerLink="/rotate-ovpn-id" class="icon-btn" *ngIf="supportsCredentialRotation"
+                        [cTooltip]="'dashboard.account.rotate-connection-id' | translate">
+                        <svg [cIcon]="icons.cilLoopCircular" class="text-warning"></svg>
                     </a>
                     <a routerLink="/edit-user-info" class="icon-btn"
                         [cTooltip]="'dashboard.account.edit-user-info' | translate">
@@ -104,7 +138,7 @@
                 </li>
             </ul>
         </c-card>
-        <c-card *ngIf="!targetUser" class="mb-3 top-panels">
+        <c-card *ngIf="!targetUser" class="mb-3">
             <c-card-body cPlaceholderAnimation="glow">
                 <p cCardText>
                     <span cCol="8" cPlaceholder class="me-1"></span>
@@ -130,7 +164,7 @@
         </c-card>
     </c-col>
 
-    <c-col>
+    <c-col *ngIf="hasAccount">
         <app-traffic-chart></app-traffic-chart>
     </c-col>
 </c-row>

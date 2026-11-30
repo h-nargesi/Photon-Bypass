@@ -1,15 +1,15 @@
-﻿using Microsoft.Extensions.Hosting;
+﻿using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Hosting;
 using PhotonBypass.Application.Account;
 using PhotonBypass.Application.Authentication;
 using PhotonBypass.Application.Basics;
+using PhotonBypass.Application.Billing;
 using PhotonBypass.Application.Connection;
 using PhotonBypass.Application.Management;
+using PhotonBypass.Application.Management.Model;
 using PhotonBypass.Application.Plan;
 using PhotonBypass.Application.Vpn;
 using PhotonBypass.Domain.Management;
-using PhotonBypass.Infra;
-using PhotonBypass.OutSource;
-using PhotonBypass.Radius;
 using PhotonBypass.Tools;
 using Quartz;
 using Quartz.Simpl;
@@ -18,37 +18,49 @@ namespace PhotonBypass.Application;
 
 public static class ServiceFactory
 {
-    public static void AddApplicationServices<Builder>(this Builder builder) where Builder : IHostApplicationBuilder
+    public static void AddApplicationServices<TBuilder>(this TBuilder builder) where TBuilder : IHostApplicationBuilder
     {
-        builder.AddInfrastructureServices();
-        builder.AddRadiuServices();
-        builder.AddOutSourceServices();
+        builder.Services.BindValidateReturn<ManagementOptions>();
 
-        builder.Services.BindValidateReturn<ManagementOptions>(builder.Configuration);
+        builder.Services.AddOptions<ManagementOptions>()
+            .Validate(o => o.WalletDeactivationThreshold is null or <= 0,
+                "WalletDeactivationThreshold must be null (rule off) or a negative-or-zero amount.")
+            .ValidateOnStart();
 
-        builder.Services.AddLazyScoped<IAccountApplication, AccountApplication>();
-        builder.Services.AddLazyScoped<IAuthApplication, AuthApplication>();
-        builder.Services.AddLazyScoped<IBasicsApplication, BasicsApplication>();
-        builder.Services.AddLazyScoped<IConnectionApplication, ConnectionApplication>();
-        builder.Services.AddLazyScoped<IPlanApplication, PlanApplication>();
-        builder.Services.AddLazyScoped<IPaymentAppliocation, PaymentAppliocation>();
-        builder.Services.AddLazyScoped<IVpnApplication, VpnApplication>();
-        builder.Services.AddLazyScoped<IServerManagementService, ServerManagementService>();
-        builder.Services.AddLazyScoped<IAccountMonitoringService, AccountMonitoringService>();
+        builder.Services.AddLazyTransient<IAccountApplication, AccountApplication>();
+        builder.Services.AddLazyTransient<IUserManagementApplication, UserManagementApplication>();
+        builder.Services.AddLazyTransient<ISelfServiceGuard, SelfServiceGuard>();
+        builder.Services.AddLazyTransient<IAuthApplication, AuthApplication>();
+        builder.Services.AddLazyTransient<IBasicsApplication, BasicsApplication>();
+        builder.Services.AddLazyTransient<IConnectionApplication, ConnectionApplication>();
+        builder.Services.AddLazyTransient<IPlanApplication, PlanApplication>();
+        builder.Services.AddLazyTransient<IPlanUsageReader, PlanUsageReader>();
+        builder.Services.AddLazyTransient<IBillingApplication, BillingApplication>();
+        builder.Services.AddLazyTransient<IWalletApplication, WalletApplication>();
+        builder.Services.AddLazySingleton<IAccountSettlementGate, AccountSettlementGate>();
+        builder.Services.AddLazyTransient<IVpnApplication, VpnApplication>();
+        builder.Services.AddLazyTransient<IServerManagementService, ServerManagementService>();
+        builder.Services.AddLazyTransient<IServerCrudApplication, ServerCrudApplication>();
+        // Docs/25 D9: the admin connection test
+        builder.Services.AddLazyTransient<IServerConnectionTester, ServerConnectionTester>();
+        builder.Services.AddLazyTransient<IAccountMonitoringService, AccountMonitoringService>();
+        builder.Services.AddLazyScoped<IWalletThresholdService, WalletThresholdService>();
 
         builder.Services.AddQuartz(quartz =>
         {
             quartz.UseJobFactory<MicrosoftDependencyInjectionJobFactory>();
 
-            var jobKey = new JobKey("AccountMonitoringService");
-            quartz.AddJob<AccountMonitoringService>(opts => opts.WithIdentity(jobKey));
+            var job_key = new JobKey("JobInterval");
+            quartz.AddJob<JobInterval>(opts => opts.WithIdentity(job_key));
 
             quartz.AddTrigger(opts => opts
-                .ForJob(jobKey)
-                .WithIdentity("AccountMonitoringService-trigger")
+                .ForJob(job_key)
+                .WithIdentity("JobInterval-trigger")
+                .StartAt(JobInterval.FirstFireAt(DateTimeOffset.UtcNow))
                 .WithSimpleSchedule(x => x
-                    .WithIntervalInHours(1)
+                    .WithIntervalInMinutes(JobInterval.IntervalInMinutes)
                     .RepeatForever()
+                    .WithMisfireHandlingInstructionFireNow()
                 )
             );
         });

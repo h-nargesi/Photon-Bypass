@@ -1,4 +1,4 @@
-import { HttpClient, HttpResponse } from '@angular/common/http';
+import { HttpClient, HttpParams, HttpResponse } from '@angular/common/http';
 import { Inject, Injectable } from '@angular/core';
 import { Observable, of } from 'rxjs';
 import { catchError, map, tap } from 'rxjs/operators';
@@ -27,8 +27,8 @@ export class HttpClientHandler {
   public call(url: string, params?: ApiParam): Observable<ApiResult> {
     url = this.base_path + url;
     const headers = this.getHeader();
-    return this.fake
-      .get<ApiResult>(url, { params, observe: 'response', headers })
+    return this.api
+      .get<ApiResult>(url, { params: this.toParams(params), observe: 'response', headers })
       .pipe(map(this.processResponse))
       .pipe(catchError(this.errorHandler));
   }
@@ -36,17 +36,37 @@ export class HttpClientHandler {
   public get<M>(url: string, params?: ApiParam): Observable<ApiResultData<M>> {
     url = this.base_path + url;
     const headers = this.getHeader();
-    return this.fake
-      .get<ApiResultData<M>>(url, { params, observe: 'response', headers })
+    return this.api
+      .get<ApiResultData<M>>(url, { params: this.toParams(params), observe: 'response', headers })
       .pipe(map(this.processResponse))
       .pipe(catchError(this.errorHandler));
   }
 
-  public job(url: string, body: any | null): Observable<ApiResult> {
+  public download(url: string, params?: ApiParam): Observable<HttpResponse<Blob>> {
     url = this.base_path + url;
     const headers = this.getHeader();
-    return this.fake
-      .post<ApiResult>(url, body, { observe: 'response', headers })
+    return this.api.get(url, {
+      params: this.toParams(params),
+      observe: 'response',
+      headers,
+      responseType: 'blob',
+    });
+  }
+
+  public job(url: string, body: any | null, headers?: Record<string, string>): Observable<ApiResult> {
+    url = this.base_path + url;
+    const http_headers = this.getHeader(headers);
+    return this.api
+      .post<ApiResult>(url, body, { observe: 'response', headers: http_headers })
+      .pipe(map(this.processResponse))
+      .pipe(catchError(this.errorHandler));
+  }
+
+  public remove(url: string, params?: ApiParam): Observable<ApiResult> {
+    url = this.base_path + url;
+    const headers = this.getHeader();
+    return this.api
+      .delete<ApiResult>(url, { params: this.toParams(params), observe: 'response', headers })
       .pipe(map(this.processResponse))
       .pipe(catchError(this.errorHandler));
   }
@@ -54,16 +74,19 @@ export class HttpClientHandler {
   public post<M>(url: string, body: any | null): Observable<ApiResultData<M>> {
     url = this.base_path + url;
     const headers = this.getHeader();
-    return this.fake
+    return this.api
       .post<ApiResultData<M>>(url, body, { observe: 'response', headers })
       .pipe(map(this.processResponse))
       .pipe(catchError(this.errorHandler));
   }
 
-  public authorization(url: string, body: any | null): Observable<ApiResult> {
+  public authorization(url: string, body: any | null, headers?: Record<string, string>): Observable<ApiResult> {
     url = this.base_path + url;
-    return this.fake
-      .post<string>(url, body, { observe: 'response' })
+    return this.api
+      .post<ApiResultData<string>>(url, body, {
+        observe: 'response',
+        headers: this.getHeader(headers),
+      })
       .pipe(
         tap((response) => {
           if (response.body && response.body.data && response.body.code < 300) {
@@ -80,21 +103,43 @@ export class HttpClientHandler {
       .pipe(catchError(this.errorHandler));
   }
 
-  private getHeader(): Record<string, string | string[]> | undefined {
-    const token = LocalStorageService.get(['user', 'bearer']);
-    if (token)
-      return {
-        authorization: 'Bearer ' + token,
-      };
+  private getHeader(extra?: Record<string, string>): Record<string, string | string[]> | undefined {
+    const headers: Record<string, string | string[]> = { ...(extra ?? {}) };
 
-    return undefined;
+    const token = LocalStorageService.get(['user', 'bearer']);
+    if (token) headers['Authorization'] = 'Bearer ' + token.access_token;
+
+    return Object.keys(headers).length ? headers : undefined;
+  }
+
+  private toParams(params?: ApiParam): HttpParams | undefined {
+    if (!params) return undefined;
+
+    let result = new HttpParams();
+    for (const [key, value] of Object.entries(params)) {
+      if (value === undefined || value === null) continue;
+      if (typeof value === 'object') {
+        for (const item of value) {
+          result = result.append(key, item);
+        }
+      } else {
+        result = result.set(key, value);
+      }
+    }
+
+    return result.keys().length ? result : undefined;
   }
 
   protected errorHandler(error: any): Observable<ApiResult> {
+    const transport_failure =
+      error?.status === 0 || (error?.status == null && !error?.error);
     const error_object: ApiResult = HttpClientHandler.setStatusFunction({
       code: error?.error?.code ?? error.status ?? 600,
       message:
-        error?.error?.message ?? TranslationService.translate('api.error'),
+        error?.error?.message ??
+        TranslationService.translate(
+          transport_failure ? 'api.error-transport' : 'api.error'
+        ),
       developer: error,
       method: MessageMethod.toaster,
     } as ApiResult);
@@ -112,12 +157,12 @@ export class HttpClientHandler {
       result.code = response.status;
     }
 
-    if (!response.ok) {
+    if (!response.ok || result.status() >= ResultStatus.warning) {
       if (!result.message) {
         result.message = TranslationService.translate('api.error');
       }
 
-      if (result.code < 300) {
+      if (!response.ok && result.code < 300) {
         result.code = 600 + (result.code % 100);
       }
     }

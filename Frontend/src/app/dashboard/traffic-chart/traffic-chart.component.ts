@@ -1,5 +1,12 @@
 import { CommonModule, NgStyle } from '@angular/common';
-import { Component, OnInit } from '@angular/core';
+import {
+  Component,
+  DestroyRef,
+  OnInit,
+  inject,
+} from '@angular/core';
+import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
+import { merge } from 'rxjs';
 import { ReactiveFormsModule } from '@angular/forms';
 import {
   ButtonDirective,
@@ -62,16 +69,39 @@ export class TrafficChartComponent implements OnInit {
     this.initOptions();
   }
 
-  ngOnInit() {
-    this.user_service.onTargetChanged.subscribe(() => {
-      if (this.data) this.loadTrafficData();
-    });
+  private readonly destroy_ref = inject(DestroyRef);
+
+  /// Docs/22 D2: no VPN account (until the first purchase, D9) → nothing to chart
+  get hasAccount(): boolean {
+    return this.user_service.accountId !== undefined;
+  }
+
+  async ngOnInit() {
+    // the account id is only known once the user is loaded
+    await this.user_service.user();
+
+    // Docs/22 §3.5: per-account reload on switcher changes too
+    merge(
+      this.user_service.onTargetChanged,
+      this.user_service.onAccountChanged,
+    )
+      .pipe(takeUntilDestroyed(this.destroy_ref))
+      .subscribe(() => this.loadTrafficData());
+
+    this.loadTrafficData();
   }
 
   loadTrafficData() {
+    if (!this.hasAccount) {
+      this.loading = false;
+      this.data = undefined;
+      this.title = undefined;
+      return;
+    }
+
     this.loading = true;
     this.service
-      .fetchTrafficData(this.user_service.targetName)
+      .fetchTrafficData(this.user_service.accountId)
       .subscribe((data) => {
         this.loading = false;
         this.initMainChart(data);
