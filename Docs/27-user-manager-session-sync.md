@@ -6,7 +6,7 @@
 >
 > **Third session (2026-11-30, §11) — code.** Reads keep the per-server token: the dashboard waits at most 5 seconds, the hourly traffic read waits without that cap, and mutations take no token. `JobInterval` starts 5 minutes after process start, and a failed `UpdateTrafficData` no longer aborts the rest of the hour. A mock test pins the API date literal. Still open: the `GetActiveConnections` cache, and the `active=yes` + `ended > watermark` window.
 >
-> **Fourth session (2026-11-30, §6 step 1) — router scheduler armed, not yet run.** On `Mikrotik-Base` (7.20.6) an interactive shell asks `Optimize database? … [y/N]` and `n` cancels, while `/system script run` does not ask and a vacuum after deleting 600 closed rows shrank `db-size` 242416 → 185072 and `um5.sqlite` 118784 → 61440. On VM04 (7.21.4, clock `Asia/Tehran`) the same script plus a scheduler was installed: `next-run=2026-12-01 04:00:00`, `run-count=0`. Read-only counts at 12:36: 160516 sessions, 46 active, 138007 closed and ended before `date - 2d`. Backup `um-before-cleanup-20261130.umb` taken first. The deletion is not observed yet. The script behavior was not re-run on 7.21.4; the vm04 log line records `db-size` before and after so the first night shows whether vacuum ran.
+> **Fourth session (2026-11-30, §6 step 1) — router scheduler armed, not yet run.** On `Mikrotik-Base` (7.20.6) an interactive shell asks `Optimize database? … [y/N]` and `n` cancels, while `/system script run` does not ask and a vacuum after deleting 600 closed rows shrank `db-size` 242416 → 185072 and `um5.sqlite` 118784 → 61440. On VM04 (7.21.4, clock `Asia/Tehran`) the same script plus a scheduler was installed: `next-run=2026-12-01 04:00:00`, `run-count=0`. Read-only counts at 12:36: 160516 sessions, 46 active, 138007 closed and ended before `date - 2d`. Backup `um-before-cleanup-20261130.umb` taken first. The deletion is not observed yet. The script behavior was not re-run on 7.21.4; the vm04 log line records `db-size` before and after so the first night shows whether vacuum ran. The installed form (three differences from the draft), the read-only counts, the backup's rollback scope, and the three-user `user monitor` baseline for the after-check are in §6 step 1; the full command record is kept on the infrastructure side (Docs/23 D2).
 
 **وضعیت:** ثبت تصمیم، ۲۰۲۶-۱۱-۲۹. **جلسه‌ی دوم (۲۰۲۶-۱۱-۲۹، عصر):** سه probe روی `Mikrotik-Base` اجرا شد (§۹ و §۱۰)؛ فقط کد تست و مستندات تغییر کرد. **جلسه‌ی سوم (۲۰۲۶-۱۱-۳۰):** سقف توکن خواندن، جدابودن اعمال تغییر از توکن، تأخیر و try/catch در `JobInterval`، و تست pin فرمت literal در کد نشست (§۱۱). **جلسه‌ی چهارم (۲۰۲۶-۱۱-۳۰، ظهر):** پاک‌سازی شبانه روی VM04 مسلح شد و هنوز اجرا نشده — scheduler `um-session-cleanup`، `next-run=2026-12-01 04:00:00`، `run-count=0`؛ cutoff همان `date - 2d`. کش `GetActiveConnections` و پنجرهٔ `active=yes` + `ended > watermark` هنوز بازند.
 
@@ -91,9 +91,9 @@
 
 ## ۶. طرح اجرا (جلسه‌ی بعد، به ترتیب)
 
-### گام ۱ — حذف شبانه روی روتر (D2؛ بدون کد)
+### گام ۱ — حذف شبانه روی روتر (D2؛ بدون کد) — نصب شد ۲۰۲۶-۱۱-۳۰؛ اولین اجرا ۲۰۲۶-۱۲-۰۱ ۰۴:۰۰، هنوز دیده نشده
 
-اجرا روی VM04 با `/system scheduler` + `/system script`. مستقل از پنل است و به تانل وابسته نیست. پیش‌نویس (روی روتر باید تأیید شود):
+اجرا روی VM04 با `/system scheduler` + `/system script`. مستقل از پنل است و به تانل وابسته نیست. پیش‌نویس جلسه‌ی اول — شکل نصب‌شده روی VM04 با سه تفاوت در «اجرا روی VM04» پایین آمده است:
 
 ```
 /system script add name=um-session-cleanup policy=read,write,policy,test source={
@@ -108,16 +108,71 @@
 
 policyهای اسکریپت و scheduler را روی روتر تنظیم کنید (`remove` و `optimize-db` به `write` نیاز دارند).
 
-**تمرین روی VM تست (۲۰۲۶-۱۱-۲۹، §۹.۲):** همین بدنه با `([/system clock get date] + 1d)` به‌جای cutoff همه‌ی ۱۰ هزار ردیف بسته را برداشت (`remove` ۳٫۸ ثانیه، `optimize-db` ۰٫۰۰۱ ثانیه، کل `run` ۵٫۵ ثانیه)، ۸ session باز دست‌نخورده ماند و `user monitor` قبل و بعد یکسان بود (F2). عبارت واقعی `([/system clock get date] - 2d)` بدون خطا اجرا شد و صفر ردیف برداشت. روی VM04 فقط بازبینی فقط‌خواندنی `count-only` باقی می‌ماند.
+**تمرین روی VM تست (۲۰۲۶-۱۱-۲۹، §۹.۲):** همین بدنه با `([/system clock get date] + 1d)` به‌جای cutoff همه‌ی ۱۰ هزار ردیف بسته را برداشت (`remove` ۳٫۸ ثانیه، `optimize-db` ۰٫۰۰۱ ثانیه، کل `run` ۵٫۵ ثانیه)، ۸ session باز دست‌نخورده ماند و `user monitor` قبل و بعد یکسان بود (F2). عبارت واقعی `([/system clock get date] - 2d)` بدون خطا اجرا شد و صفر ردیف برداشت. بازبینی فقط‌خواندنی `count-only` روی VM04 در ۲۰۲۶-۱۱-۳۰ انجام شد (اجرا روی VM04، پایین).
 
-ترتیب اولین اجرا:
+ترتیب پیش‌بینی‌شده‌ی اولین اجرا و وضعیت هر گام:
 
-1. backup: `/user-manager/database/save <name>`
-2. فقط `count-only` با همان شرط؛ عدد را با انتظار مقایسه کنید (حدود ۱۵۰ هزار برای بار اول).
-3. اجرای دستوری اسکریپت در ساعت کم‌بار.
-4. تأیید: `/user-manager/session print count-only` (انتظار ۲۰ تا ۲۵ هزار) و `user monitor` دو سه کاربر قبل/بعد.
+| # | گام | وضعیت (۲۰۲۶-۱۱-۳۰) |
+|---|---|---|
+| ۱ | backup: `/user-manager/database/save <name>` | انجام شد، ۱۲:۳۹ — `um-before-cleanup-20261130.umb` |
+| ۲ | فقط `count-only` با همان شرط؛ انتظار حدود ۱۵۰ هزار | انجام شد، ۱۲:۳۶ — **۱۳۸٬۰۰۷** ردیف (کمتر از انتظار؛ ≈۲۲٬۵۰۰ ردیف می‌ماند) |
+| ۳ | اجرای دستوری اسکریپت در ساعت کم‌بار | **جایگزین شد** با scheduler روزانه؛ اجرای دستوری انجام نشد. اولین اجرا ۲۰۲۶-۱۲-۰۱ ۰۴:۰۰ به ساعت روتر |
+| ۴ | تأیید: `count-only` (انتظار ۲۰ تا ۲۵ هزار) و `user monitor` دو سه کاربر قبل/بعد | **باز.** «قبل» برای سه کاربر در ۱۲:۳۷ ثبت شد (جدول پایین)؛ «بعد» پس از اولین اجرا (§۷) |
 
-اثر تخمینی با retention ۴۸ ساعت: جدول ۲۰ تا ۲۵ هزار ردیف؛ dashboard حدود 1.4 ثانیه؛ job حدود ۳۰ ثانیه (پنجره فقط همان دو روز را برمی‌گرداند). پنجره‌ی R1 با این گام کوچک می‌شود ولی از بین نمی‌رود؛ برای ثانیه‌ای‌شدن job گام ۳ (و در انتقال، گام ۴) لازم است.
+**اجرا روی VM04 (۲۰۲۶-۱۱-۳۰، ۱۲:۳۶ تا ۱۲:۴۰ +0330) — نصب شد، هنوز اجرا نشده.**
+
+**English summary:** Installed on VM04 (7.21.4, clock `Asia/Tehran`) on 2026-11-30 between 12:36 and 12:40 +0330 — read-only steps first, backup second, install last. Script `um-session-cleanup` (`policy=read,write,test`) and the scheduler of the same name (`start-date=2026-12-01 start-time=04:00:00 interval=1d`) are enabled with `run-count=0`; the first run is 2026-12-01 04:00:00 router time, and nothing has been deleted yet. At 12:36 the table held 160516 sessions, 46 active and 138007 closed and ended before `date - 2d`, so about 22.5k rows would remain — inside the 20–25k estimate; `db-size` was 33.7MiB. Backup `um-before-cleanup-20261130.umb` (4062.5KiB) was taken first; loading it rolls the whole User Manager back to 12:39, so it is a short-term rollback point only. `user monitor … once` baselines for three users were recorded at 12:37 for the after-check. The installed form differs from the draft in three points: the policy typo is fixed, the script logs `db-size` before and after `optimize-db`, and the scheduler carries `start-date` and `policy`. The panel's hourly traffic read near 04:00 may fail once while the job holds the database; the 05:00 read covers the same window.
+
+**شکل نصب‌شده — سه تفاوت با پیش‌نویس بالا:**
+
+1. policy اسکریپت `read,write,test` است (`/system script add name=um-session-cleanup policy=read,write,test`)؛ `policy=read,write,policy,test` پیش‌نویس اشتباه تایپی بود.
+2. اسکریپت `db-size` را قبل و بعد از `optimize-db` ثبت و در همان خط لاگ می‌آورد. بدنه: `cutoff = [/system clock get date] - 2d`؛ شمارش `active=no && ended < $cutoff`؛ ثبت `db-size`؛ `remove` همان ردیف‌ها؛ `/user-manager/database/optimize-db`؛ ثبت دوباره‌ی `db-size`؛ `:log warning` با پیشوند `um-session-cleanup: removed …` و تعداد حذف‌شده. منبع از یک فایل `.rsc` ایمپورت شد (`Script file loaded and executed successfully`) و آن فایل از روتر حذف شد؛ متن نصب‌شده را با `/system script print where name=um-session-cleanup` بخوانید.
+3. scheduler `start-date` و `policy` دارد:
+
+```
+/system scheduler add name=um-session-cleanup start-date=2026-12-01 start-time=04:00:00 interval=1d on-event="/system script run um-session-cleanup" policy=read,write,test
+```
+
+**`optimize-db` روی VM تست، همان روز (7.20.6، ۶۰۰ ردیف probe):** در shell تعاملی `Optimize database? This can take a while depending on database size [y/N]:` پرسیده می‌شود و `n` جواب `action cancelled` می‌گیرد؛ همان دستور داخل `/system script run` بدون پرسش اجرا شد (پاسخ `Database optimized successfully`، `optimize-db=00:00:00.005756729`) و `db-size` از 242416 به 185072 بایت و `um5.sqlite` از 118784 به 61440 بایت رسید. probeها پاک شدند و User Manager روی VM تست به `enabled: no` برگشت. VM04 نسخه‌ی 7.21.4 است؛ این نتیجه‌ی 7.20.6 است و اولین اجرای VM04 نشان می‌دهد vacuum آنجا هم از اسکریپت انجام می‌شود یا نه.
+
+**اندازه‌گیری‌های فقط‌خواندنی روی VM04 (۱۲:۳۶، قبل از backup؛ exit `0`):**
+
+| اندازه | مقدار |
+|---|---|
+| ساعت روتر | `Asia/Tehran`، `gmt-offset: +03:30`، `12:36:18` `2026-11-30` |
+| `[:typeof ([/system clock get date] - 2d)]` | `time`؛ مقدار `2969w2d00:00:00` (عبارت cutoff روی 7.21.4 هم time-typed است — F6) |
+| کل sessionها | `160516` |
+| `active=yes` | `46` |
+| `active=no && ended < ([/system clock get date] - 2d)` | `138007` |
+| باقی‌مانده بعد از اولین اجرا | ≈۲۲٬۵۰۰ (۱۶۰٬۵۱۶ − ۱۳۸٬۰۰۷) — داخل بازه‌ی ۲۰ تا ۲۵ هزار |
+| `db-size` (User Manager) | `33.7MiB` |
+| دیسک آزاد | `1916.4MiB` از `1998.1MiB` |
+| `/ppp active` | `49` |
+| RouterOS | `7.21.4` |
+
+قدیمی‌ترین session فعال همان `shahrokhm-45` با `started=2026-11-22 13:01:42` است و هنوز به‌روز می‌شود (R1، F3). کاندید حذف نه خالی است نه کل جدول؛ sessionهای بسته‌شده در ۴۸ ساعت اخیر در فیلتر نیستند.
+
+**خط پایه‌ی `user monitor` (۱۲:۳۷؛ `/user-manager/user monitor [find where name=<user>] once`) — مجموع‌های مصرف برای مقایسه‌ی بعد از اجرا؛ نباید کم شوند (F2):**
+
+| کاربر | uptime | download | upload | active-sessions |
+|---|---|---|---|---|
+| `shahrokhm-45` | `15w3d10h24m34s` | `773.3GiB` | `67.6GiB` | `1` |
+| `hamedna` | `36w1d20h48m5s` | `215.4GiB` | `20.0GiB` | `1` |
+| `us-sohrab` | `18w3d16h32m9s` | `454.0GiB` | `29.8GiB` | `1` |
+
+**backup (۱۲:۳۹):** `/user-manager/database/save name=um-before-cleanup-20261130` → `Database backup saved`؛ روی روتر `um-before-cleanup-20261130.umb` (`4062.5KiB`، `2026-11-30 12:39:15`) و یک کپی محلی (`4160047` بایت) بیرون از git — فایل اطلاعات کاربران را دارد. **محدودیت:** `load` این فایل کل User Manager را به ۱۲:۳۹ برمی‌گرداند، از جمله تغییر بعدی کاربران و counterها؛ پس فقط rollback point کوتاه‌مدت است.
+
+**نتیجه‌ی نصب (۱۲:۴۰):** `/system scheduler print detail where name=um-session-cleanup` → `start-date=2026-12-01 start-time=04:00:00 interval=1d run-count=0 next-run=2026-12-01 04:00:00`، بدون `X` (فعال)؛ شمارش sessionها `160550` — بیشتر از `160516`، یعنی رشد، نه حذف؛ فایل import حذف شده (`0`)؛ اسکریپت `1` با `run-count=0`.
+
+**جانب‌ها و آنچه بعد از اولین اجرا باید دیده شود:**
+
+- خواندن ترافیک ساعتی پنل نزدیک ۰۴:۰۰ (`UpdateTrafficData` در `JobInterval`) ممکن است یک‌بار شکست بخورد، چون job دیتابیس را نگه داشته است؛ خواندن ۰۵:۰۰ همان پنجره را می‌پوشاند و try/catch §۱۱ بقیه‌ی ساعت را ادامه می‌دهد. حذف به `TrafficData` محلی دست نمی‌زند (F4).
+- لاگ روتر (`/log print where message~"um-session-cleanup"`): تعداد حذف‌شده و `db-size` قبل/بعد — اولین شاهد اینکه vacuum روی 7.21.4 از اسکریپت انجام شد یا نه.
+- تأیید §۷: `/user-manager/session print count-only` ≈۲۲ تا ۲۳ هزار (به‌علاوه‌ی رشد) و `user monitor … once` سه کاربر جدول بالا بدون افت.
+
+رکورد کامل دستورها و خروجی‌ها سمت زیرساخت نگه داشته می‌شود (ارجاع حذف شد — Docs/23 D2).
+
+اثر تخمینی با retention ۴۸ ساعت: جدول ۲۰ تا ۲۵ هزار ردیف (اندازه‌گیری ۲۰۲۶-۱۱-۳۰: ۱۳۸٬۰۰۷ کاندید، ≈۲۲٬۵۰۰ باقی‌مانده — داخل همین بازه)؛ dashboard حدود 1.4 ثانیه؛ job حدود ۳۰ ثانیه (پنجره فقط همان دو روز را برمی‌گرداند). پنجره‌ی R1 با این گام کوچک می‌شود ولی از بین نمی‌رود؛ برای ثانیه‌ای‌شدن job گام ۳ (و در انتقال، گام ۴) لازم است.
 
 جایگزین: job ساعت ۴ در پنل با کانال دستور SSH (`ISshHandler.ConnectTo(server)` و `Execute`). وابسته به بالا بودن پنل و تانل است؛ فقط اگر شرط «آخرین sync موفق» لازم باشد انتخاب شود.
 
@@ -164,7 +219,7 @@ policyهای اسکریپت و scheduler را روی روتر تنظیم کنی�
 - بیرون از پنجره‌ی job: `Request finished ... current-con-state` بدون 400/500 و در حدود چند ثانیه.
 - `count=` در `LoadList` job از مرتبه‌ی پنجره‌ی retention (بعد از گام ۳: صدها ردیف).
 - هیچ `ssh-tunnel disconnected ... reason=User Manager API open timeout` و هیچ `JobInterval threw`.
-- روی روتر: `/user-manager/session print count-only` در بازه‌ی مورد انتظار و `user monitor` بدون تغییر بعد از cleanup.
+- روی روتر: `/user-manager/session print count-only` در بازه‌ی مورد انتظار (بعد از اولین اجرا: ≈۲۲ تا ۲۳ هزار) و `user monitor` سه کاربرِ خط پایه (§۶ گام ۱) بدون افت در برابر ۱۲:۳۷ بعد از cleanup.
 
 ---
 
@@ -250,7 +305,7 @@ policyهای اسکریپت و scheduler را روی روتر تنظیم کنی�
 
 ### ۹.۳ نتیجه برای طرح §۶
 
-- **گام ۱ (cleanup)** — روی VM تست تمرین شد و درست است؛ `optimize-db` بعد از حذف ناچیز است. روی VM04 فقط `count-only` پیش از اجرا.
+- **گام ۱ (cleanup)** — روی VM تست تمرین شد و درست است؛ `optimize-db` بعد از حذف ناچیز است. `count-only` روی VM04 در ۲۰۲۶-۱۱-۳۰ گرفته شد (۱۳۸٬۰۰۷ ردیف؛ §۶ گام ۱) و scheduler نصب شد؛ اولین اجرا هنوز دیده نشده.
 - **گام ۳ (پنجره‌ی sync)** — `?active=yes` مطمئن است (یک scan، توافق API/کنسول). کوئری دوم (`?>ended=<watermark>`) روی 7.20.6 صفر ردیف می‌دهد: پیش از کدنویسی روی VM04 تأیید شود (F5) و VM تست به نسخه‌ی RouterOS تولید ارتقا یابد تا لایه‌ی VM همان رفتار را ببیند.
 - **R4** — روی این CHR از تانل ۳٫۲ms به‌ازای هر ردیف (کندتر از VM04)؛ گام ۴ طبق تصمیم مالک کنار گذاشته شد.
 
