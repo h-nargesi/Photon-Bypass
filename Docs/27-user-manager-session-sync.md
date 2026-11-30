@@ -1,8 +1,10 @@
 # ۲۷ — User Manager: کندی sync ساعتی و درخواست وضعیت اتصال
 
-> **English summary**: Incident and decision record of 2026-11-29 for the `UserManager` data-plane on VM04. Two symptoms — `GET /api/connection/current-con-state` failing (400/500) or taking 35–60 s, and the hourly `JobInterval` spending ~75 s in `UpdateTrafficData` while holding the per-server API token — trace to (1) the User Manager session table (155k rows) that every filtered `print` scans server-side, (2) a sync window that reaches back to the oldest open session (7 days = 56k rows every hour), and (3) the per-server API token added in `4fbb31b`. Facts verified on the router: the API evaluates the ISO `T` date literal correctly while the console `where` needs a quoted space literal; User Manager keeps its usage counters separately from the session list (deleting a user's closed sessions leaves `user monitor` unchanged). Decisions: keep the API literal, delete closed sessions nightly on the router followed by `optimize-db`, and an ordered implementation plan for the next session. **No code changed in this session.**
+> **English summary**: Incident and decision record of 2026-11-29 for the `UserManager` data-plane on VM04. Two symptoms — `GET /api/connection/current-con-state` failing (400/500) or taking 35–60 s, and the hourly `JobInterval` spending ~75 s in `UpdateTrafficData` while holding the per-server API token — trace to (1) the User Manager session table (155k rows) that every filtered `print` scans server-side, (2) a sync window that reaches back to the oldest open session (7 days = 56k rows every hour), and (3) the per-server API token added in `4fbb31b`. Facts verified on the router: the API evaluates the ISO `T` date literal correctly while the console `where` needs a quoted space literal; User Manager keeps its usage counters separately from the session list (deleting a user's closed sessions leaves `user monitor` unchanged). Decisions: keep the API literal, delete closed sessions nightly on the router followed by `optimize-db`, and an ordered implementation plan for the next session. **No production code changed in this record.**
+>
+> **Second session (2026-11-29, §9–§10) — measured, not assumed.** Three VM-tier probes on `Mikrotik-Base` (RouterOS 7.20.6) with a fake RADIUS NAS (`FakeNas`, test code only). **A:** User Manager builds a session from an Accounting-Start alone — no Access-Request needed — so the fake NAS is viable and the PPP client is no longer a prerequisite for session tests; `download` = `Acct-Output-Octets`, `upload` = `Acct-Input-Octets`; closed rows stay in the table. Two RouterOS rules are built into the client: an Accounting-Request that carries a `Message-Authenticator` is dropped silently, an Access-Request without one is. **B** (10,000 closed + 8 open rows): the cleanup script of §6 step 1 works as drafted — typed cutoff, 10,000 rows removed in 3.8 s, `optimize-db` negligible, `user monitor` unchanged (F2 confirmed on the test VM); `?active=yes` in the API agrees with the console and costs one scan (~0.2 s for 10k rows); **but on 7.20.6 no date literal selects anything in the API `>`/`<` filter (`?>ended=`/`?>started=` → 0 rows) while the console's quoted space literal and `[:totime "..."]` select exactly the right rows** — the opposite of what VM04 (7.21.4) shows for the API. D1 therefore holds on VM04 but is version-dependent: re-check it read-only on VM04 before step 3 relies on an API date filter, and bring the test VM to the production RouterOS version. **C** (tunnel capacity, Docs/27 §1): the stall of a second API connection during a bulk read does **not** reproduce on the test VM — not on the pooled forward, a second forward of the same SSH.NET session, a second session, or through OpenSSH, with the second connection 0.3 s or 10 s into a 31 s read; it always gets through (open ≤ 4.5 s, reply ≤ 9.2 s, first read unchanged). What remains open is VM04-specific.
 
-**وضعیت:** ثبت تصمیم، ۲۰۲۶-۱۱-۲۹. همه‌ی اقلام اجرایی برای جلسه‌ی بعد هستند. این فایل handoff آن جلسه است.
+**وضعیت:** ثبت تصمیم، ۲۰۲۶-۱۱-۲۹. همه‌ی اقلام اجرایی برای جلسه‌ی بعد هستند. این فایل handoff آن جلسه است. **جلسه‌ی دوم (۲۰۲۶-۱۱-۲۹، عصر):** سه probe روی `Mikrotik-Base` اجرا شد (§۹ و §۱۰)؛ فقط کد تست (`Backend/Tests/`) و مستندات تغییر کرد، هیچ کد تولیدی، DB، کانفیگ یا fixture اسکریپت عوض نشد.
 
 ---
 
@@ -64,13 +66,17 @@
 
 **F4 — پنل به جدول session روتر وابسته نیست.** منبع حقیقت مصرف `TrafficData` محلی است؛ `Merge` فقط ردیف‌هایی را به‌روز یا درج می‌کند که روتر برمی‌گرداند و به ردیف محلیِ غایب دست نمی‌زند. نمودار ۳۰ روزه، `TotalPlanState` و ظرفیت همه محلی‌اند.
 
+**F5 — فیلتر تاریخ در API به نسخه‌ی RouterOS بستگی دارد (§۹.۲؛ ۲۰۲۶-۱۱-۲۹، `Mikrotik-Base`، 7.20.6).** روی 7.20.6 **هیچ** literal تاریخ/زمانی در فیلتر `>`/`<`‌ی API ردیفی برنمی‌گرداند: `?>ended=2026-11-29T20:30:27` و `?>started=…` صفر ردیف، با فرمت فاصله‌دار و فقط-تاریخ هم صفر؛ `?ended=2026-11-29 20:30:27` (برابری) کار می‌کند. همان مقایسه در کنسول با quote درست است: `ended>"2026-11-29 20:30:27"` → 7,490 ردیف (دقیقاً ردیف‌های بعد از watermark) و `ended>[:totime "…"]` هم 7,490. VM04 (7.21.4) برعکس است (§۳): همان literal `T` در API ۵۶ هزار ردیف برگرداند. پس D1 روی VM04 درست است ولی قابل تعمیم به هر روتر نیست: پیش از گام ۳ روی VM04 فقط‌خواندنی بازبینی شود، و VM تست به نسخه‌ی RouterOS تولید ارتقا یابد تا لایه‌ی VM همان رفتار را ببیند.
+
+**F6 — `[/system clock get date]` روی 7.20.6 از نوع `str` است** (`:put [:typeof [/system clock get date]]` → `str`). `date - 2d` و `date + 1d` time-typed می‌شوند (`2969w1d00:00:00` = نیمه‌شب دو روز قبل). شرط پیش‌نویس اسکریپت پاک‌سازی (`ended < $cutoff` با `cutoff = date - 2d`) درست کار می‌کند؛ ولی `[/system clock get date]` تنها (string) هیچ ردیفی را انتخاب نمی‌کند، چون فیلد time با string بر اساس رتبه‌ی نوع مقایسه می‌شود.
+
 ---
 
 ## ۵. تصمیمات
 
 | # | تصمیم | وضعیت |
 |---|---|---|
-| D1 | **فرمت literal در API همان `ToString("s")` با `T` می‌ماند.** عوض‌کردن آن به فرمت کنسول ریسک دارد (اگر پارسر API quote را بخشی از مقدار بداند، همه‌ی ۱۵۵ هزار ردیف برمی‌گردد). قاعده‌ی فاصله فقط برای کنسول است. | تأییدشده با اندازه‌گیری |
+| D1 | **فرمت literal در API همان `ToString("s")` با `T` می‌ماند.** عوض‌کردن آن به فرمت کنسول ریسک دارد (اگر پارسر API quote را بخشی از مقدار بداند، همه‌ی ۱۵۵ هزار ردیف برمی‌گردد). قاعده‌ی فاصله فقط برای کنسول است. | تأییدشده با اندازه‌گیری روی VM04 (7.21.4). **روی 7.20.6 فیلتر تاریخ API هیچ ردیفی برنمی‌گرداند (F5)** — پیش از گام ۳ روی VM04 بازبینی شود |
 | D2 | **حذف شبانه‌ی sessionهای بسته روی VM04 و بعد از آن `optimize-db`.** فقط `active=no`؛ فقط `ended` قدیمی‌تر از cutoff؛ هرگز session فعال؛ اجرا خارج از اوج. cutoff پیشنهادی **۴۸ ساعت** (باید تأیید شود). | تصمیم کاربر؛ اجرا در جلسه‌ی بعد |
 | D3 | مابقی اقلام در جلسه‌ی بعد پیاده‌سازی می‌شود. در این جلسه کد تغییر نکرد و لاگ‌های تشخیصی موقت از working tree حذف شدند. | تصمیم کاربر |
 
@@ -96,6 +102,8 @@
 ```
 
 policyهای اسکریپت و scheduler را روی روتر تنظیم کنید (`remove` و `optimize-db` به `write` نیاز دارند).
+
+**تمرین روی VM تست (۲۰۲۶-۱۱-۲۹، §۹.۲):** همین بدنه با `([/system clock get date] + 1d)` به‌جای cutoff همه‌ی ۱۰ هزار ردیف بسته را برداشت (`remove` ۳٫۸ ثانیه، `optimize-db` ۰٫۰۰۱ ثانیه، کل `run` ۵٫۵ ثانیه)، ۸ session باز دست‌نخورده ماند و `user monitor` قبل و بعد یکسان بود (F2). عبارت واقعی `([/system clock get date] - 2d)` بدون خطا اجرا شد و صفر ردیف برداشت. روی VM04 فقط بازبینی فقط‌خواندنی `count-only` باقی می‌ماند.
 
 ترتیب اولین اجرا:
 
@@ -123,15 +131,17 @@ policyهای اسکریپت و scheduler را روی روتر تنظیم کنی�
 
 پوشش: new+closed در کوئری دوم، open در کوئری اول، previously-open-now-closed در کوئری دوم. watermark فقط بعد از `Save` موفق جلو می‌رود (crash-safe). هر کوئری یک scan سمت روتر است (با جدول ۲۰ هزار ردیف ≈1.3 ثانیه).
 
+**تصمیم مالک (۲۰۲۶-۱۱-۲۹):** watermark به‌جای `LastStart`/`MinOpenStart` از خود داده استخراج می‌شود — `max(EndSession)` به‌ازای هر realm منهای حدود ۲ ساعت هم‌پوشانی. با این تعریف، fetch محلی (`StartSession >= from` در `TrafficDataRepository`) هم باید به همان پنجره تغییر کند، وگرنه session دیرپای که بعد از watermark بسته شده با کلید یکتای `UK_TrafficData_NasId_SessionId` (`Database/LocalDatabase/TrafficData.sql`) برخورد می‌کند.
+
+**پیش‌نیاز (F5):** کوئری دوم روی فیلتر تاریخ API تکیه دارد. روی 7.20.6 چنین فیلتری صفر ردیف می‌دهد؛ روی VM04 (7.21.4) در §۳ کار کرد. پیش از کدنویسی این گام، `?>started=<s literal>` و `?>ended=<s literal>` روی VM04 فقط‌خواندنی (count-only با همان literal از کنسول و همان فیلتر از API، مقایسه‌ی دو عدد) تأیید شود.
+
 جای‌های تغییر: `SessionRadiusSyncUserManagerService.GetTrafficData`، `TrafficDataRepository.LastUpdateTime`، `ServerManagementService.UpdateTrafficData`، رفتار فیلتر در `Tik4NetHandlerMoq`، تست‌های `SessionRadiusTest.GetTrafficData_*` و `ServerManagementServiceTest.UpdateTrafficData*`، و ردیف‌های مربوط در Docs/18.
 
-### گام ۴ — آزمایش `BufferedStream` (R4)
-
-در `ApiConnection.Open/OpenAsync` مسیر non-SSL: `_tcpConnectionStream = new BufferedStream(tcpStream, 64 * 1024)`. `BufferedStream` قبل از read بافر write را flush می‌کند؛ پروتکل request/response است. اثرش را با همان نقاط timing موقت اندازه بگیرید (job `LoadList` با همان تعداد ردیف). فقط اگر کاهش محسوس بود نگه داشته شود.
+### ~~گام ۴ — آزمایش `BufferedStream` (R4)~~ — به تصمیم مالک کنار گذاشته شد (۲۰۲۶-۱۱-۲۹)
 
 ### گام ۵ — تست pin برای D1
 
-تستی که `GetTrafficData(server, index)` را صدا می‌زند و روی mock، پارامتر `>started` با مقدار `index.AddSeconds(-1).ToString("s")` را assert می‌کند؛ تا کسی فرمت API را به فرمت کنسول «اصلاح» نکند. ردیف Docs/18 هم‌زمان.
+تستی که `GetTrafficData(server, index)` را صدا می‌زند و روی mock، پارامتر `>started` با مقدار `index.AddSeconds(-1).ToString("s")` را assert می‌کند؛ تا کسی فرمت API را به فرمت کنسول «اصلاح» نکند. ردیف Docs/18 هم‌زمان. **یادداشت (F5):** این تست فقط شکل کوئری را pin می‌کند، نه اینکه RouterOS آن را درست ارزیابی کند؛ ارزیابی روی VM04 باید جدا تأیید شود.
 
 ### گام ۶ — اختیاری/بعداً
 
@@ -156,3 +166,109 @@ policyهای اسکریپت و scheduler را روی روتر تنظیم کنی�
 - **«تأخیر به‌ازای هر word از داخل تانل»** رد شد: `ConnectTo` فقط 0.18 ثانیه است؛ ۹٫۶ ثانیه‌ی درخواست scan سمت روتر است.
 - **«فیلتر تاریخ کار نمی‌کند و همه را برمی‌گرداند»** فقط در کنسول درست است؛ در API با همان literal `T` پنجره درست برمی‌گردد (§۳).
 - **stack trace خطوط 25/89** یعنی build قبل از `4fbb31b`؛ بعد از آن 34/101. هنگام مقایسه‌ی لاگ و سورس به این توجه شود.
+
+جلسه‌ی دوم (probeها، §۹ و §۱۰):
+
+- **«UM به پکت accounting جواب می‌دهد، هر شکلش که باشد»** — Accounting-Request با `Message-Authenticator` بی‌صدا drop می‌شود (هیچ جوابی، هیچ ردیفی؛ سه محاسبه‌ی متفاوت امتحان شد) و Access-Request بدون آن drop می‌شود (`require-message-auth: yes-access-request`). NAS ساختگی در accounting **بدون** MA و در access **با** MA می‌فرستد.
+- **«`[/system clock get date]` یعنی الان»** در شرط cleanup — روی 7.20.6 string است و هیچ ردیفی نمی‌گیرد (F6)؛ cutoff باید `±Nd` داشته باشد.
+- **«literal تاریخ در API همیشه کار می‌کند»** — روی 7.20.6 صفر ردیف (F5)؛ به D1 در VM04 دست نزده شد، ولی تعمیمش نادرست است.
+- **«sessionهای آزمایش را می‌شود بعد از حذف کاربر پاک کرد»** — نه: بعد از `RemoveUsers`، `user` ردیف‌ها `*1`/`*2` می‌شود و هیچ فیلتر نامی آن‌ها را نمی‌یابد. پاک‌سازی probeها sessionها را **قبل** از حذف کاربر و بر اساس `nas-ip-address` (که ردیف همیشه دارد) برمی‌دارد.
+- **`user monitor` بدون `once`** در exec پیوسته اجرا می‌شود و exec SSH را تا timeout نگه می‌دارد؛ شکل یک‌باره `monitor <number> once` است.
+- **`[find name~"…"]` بدون `where`** خطای syntax است؛ `[find where name~"^it\\.nas\\."]` درست است.
+- **index روی دیتابیس SQLite روتر** — به تصمیم مالک رد شد؛ گام ۱ با `remove` + `optimize-db` ادامه می‌یابد (روی VM تست `optimize-db` بعد از حذف ۱۰ هزار ردیف ۰٫۰۰۱ ثانیه بود).
+- **گام ۴ (`BufferedStream`)** — به تصمیم مالک کنار گذاشته شد.
+
+---
+
+## ۹. probeهای A و B روی VM تست با NAS ساختگی (۲۰۲۶-۱۱-۲۹)
+
+**English summary:** Probes A and B on `Mikrotik-Base` (RouterOS 7.20.6) with a fake RADIUS NAS that lives in the test project. A: User Manager builds a session from an Accounting-Start alone; counters map `download` ← `Acct-Output-Octets`, `upload` ← `Acct-Input-Octets`; closed rows persist. B: on 10,000 closed + 8 open rows — a console scan costs ~35 µs/row, an unfiltered API read ~3.2 ms/row through the tunnel, `?active=yes` is one scan; the cleanup script works and leaves `user monitor` unchanged; **the API date filter selects nothing on 7.20.6 while the console's quoted literal selects exactly the right rows** (F5).
+
+هدف: «اول روی VM تست اندازه بگیر» (تصمیم مالک). هیچ کدی بیرون از `Backend/Tests/` عوض نشد. ابزارها در `Backend/Tests/Initializer/`: `FakeNas` (کلاینت RADIUS: Access-Request با PAP و Message-Authenticator، Accounting-Request بدون آن)، `FakeNasRouter` (فعال‌کردن UM، مدخل `/user-manager router`، ساخت/حذف کاربر از مسیر خود پنل)، `FakeNasSessions` (کاشتن ردیف بسته/باز با ۴ سوکت موازی؛ حالت «جواب می‌دهد/نمی‌دهد» را از یک پکت پیش‌آزمایش می‌آموزد). probeها در `Backend/Tests/Facts/Mikrotik/`: `MikrotikSessionProbeTest` (A و B)، `MikrotikTunnelCapacityProbeTest` (C، §۱۰) و اشتراک‌هایشان در `FakeNasProbe`. هر خط خروجی با `PROBE-A |`، `PROBE-B |`، `PROBE-C |` شروع می‌شود و همان‌طور در جدول‌های زیر آمده. هر probe در `finally` روتر را به حالت اول برمی‌گرداند (sessionها با `nas-ip-address`، مدخل router، کاربران، اسکریپت‌ها) و تعداد باقی‌مانده‌ها را چاپ می‌کند؛ گروه `Mikrotik` با ۴۶ تست دو بار پیاپی سبز شد (`cleanup_leftovers=sessions=0 users=0 routers=0`).
+
+پیش‌نیازهای کشف‌شده برای fixture (روی اسنپ‌شات نیستند و probeها خودشان می‌سازند/برمی‌دارند):
+
+| مورد | واقعیت روی 7.20.6 |
+|---|---|
+| سرویس RADIUS‌ی UM | پیش‌فرض `enabled: no` → `/user-manager set enabled=yes` لازم است (`authentication-port: 1812`، `accounting-port: 1813`، `require-message-auth: yes-access-request`) |
+| مدخل NAS | `/user-manager router add name=… address=192.168.56.1 shared-secret=…` — پارامتر `address=` است، نه `ip-address=` (`expected end of command`) |
+| نشانی NAS | میزبان روی `192.168.56.1` (آخرین اکتت IP روتر = ۱؛ فیلد اختیاری `NasAddress` در `TestVmOptions` برای هاست‌های WSL). روتر به درخواستِ ارسالی به `.11` از نشانی اصلی interface خود (`192.168.56.101`، DHCP) جواب می‌دهد، نه از `.11` (که `/32` است) — کلاینت فرستنده را با مقصد مقایسه نمی‌کند |
+| پورت‌ها | پکت accounting به ۱۸۱۳ یا ۱۸۱۲ → جواب از **۱۸۱۳**؛ Access-Request به ۱۸۱۲ یا ۱۸۱۳ → جواب از **۱۸۱۲** |
+
+### ۹.۱ probe A — UM از پکت‌های accounting session می‌سازد؟ **بله.**
+
+| گام | نتیجه (`PROBE-A`) |
+|---|---|
+| Start (input 1234، output 5678) به ۱۸۱۳ | `code=5 from=192.168.56.101:1813 rtt_ms=0.6 authenticator=valid` |
+| خواندن از API (مسیر پنل) | ۱ ردیف: `active=true nas-ip-address=192.168.56.1 acct-session-id=0bc40e9385b7 started=2026-11-29 20:30:08 ended=none download=0 upload=0` — شمارنده‌های Start نادیده گرفته می‌شوند |
+| کنسول `print detail where user=…` | `status=start started=… uptime=0s download=0 upload=0 last-accounting-packet=…` |
+| `needed_access` | `False` — Access-Request لازم نیست |
+| Interim-Update (9,000,000 / 18,000,000 / ۳۶۰۰ ثانیه) | `download=18000000 upload=9000000` → **download = `Acct-Output-Octets`، upload = `Acct-Input-Octets`** |
+| Stop (12,000,000 / 24,000,000 / ۷۲۰۰ ثانیه) | `active=false ended=2026-11-29 20:30:08 download=24000000 upload=12000000`؛ کنسول: `status=start,stop,interim,close-acked terminate-cause=um-unknown uptime=2h download=22.9MiB upload=11.4MiB` — ردیف بسته **می‌ماند**؛ `uptime` همان `Acct-Session-Time` است |
+| secret غلط | هیچ جوابی از هیچ پورت، هیچ ردیفی؛ شاهد با secret درست: `code=5` از ۱۸۱۳ |
+| کاربر ناموجود | هیچ جوابی، هیچ ردیفی |
+| شکل فیلتر `active` در API | مقدار `true`/`false`؛ فیلتر `?active=yes` و `?active=true` هر دو match می‌شوند |
+
+نکاتی که در جریان کشف شدند (با کلاینت مستقل در پایتون تأیید شدند): UM Accounting-Request را با `Message-Authenticator` بی‌صدا drop می‌کند؛ Access-Request با MA (RFC 2869، authenticator تصادفی) → `code=2` (Accept) از ۱۸۱۲، بدون MA → بی‌صدا. یک Access-Accept برای کاربری که session فعالی دارد، session قبلی را با `um-simultaneous-sessions` می‌بندد (`shared-users=1`)؛ چند Start هم‌زمان accounting یکدیگر را نمی‌بندند. `RemoveUsers` پنل ردیف `user-manager user-profile` را باقی می‌گذارد (`user=*1`) — رفتار از‌قبل‌موجود، فقط ثبت شد.
+
+**نتیجه:** NAS ساختگی viable است؛ برای تست‌های session دیگر نیازی به برپاکردن کلاینت PPP (Docs/25 §۶) نیست.
+
+### ۹.۲ probe B — جدول session: scan، فیلتر، پاک‌سازی
+
+۱۰٬۰۰۰ ردیف بسته (Start+Stop) روی ۲۰ کاربر + ۸ ردیف باز؛ N با یک خواندن کالیبراسیون تعیین شد: ۱٬۰۰۰ ردیف در ۲٫۹ ثانیه = ۲٫۹ms به‌ازای هر ردیف → برای خواندن ۲۰ ثانیه‌ای فقط ۶٬۷۰۰ ردیف لازم بود → کفِ ۱۰٬۰۰۰ اعمال شد.
+
+| اندازه | مقدار | نتیجه |
+|---|---|---|
+| کاشتن ۱٬۰۰۰ ردیف اول | ۲٬۰۰۰ پکت در ۰٫۹۴s (۲٬۱۲۰ پکت/ثانیه) | همه‌ی پکت‌ها جواب گرفتند (ack mode) |
+| کاشتن ۹٬۰۰۰ ردیف بعدی | ۱۸٬۰۰۰ پکت در ۲۰٫۰s (۹۰۰ پکت/ثانیه) | نوشتن accounting روتر با بزرگ‌شدن جدول کند می‌شود |
+| B1 کنسول `count-only where user="X"` | ۳۵۲ms (منهای baseline ۱ms) | **≈۳۵µs به‌ازای هر ردیف** — scan سمت روتر بدون انتقال (VM04: ≈۶۲µs) |
+| B2 API بدون فیلتر (از تانل) | ۱۰٬۰۰۸ ردیف در ۳۲٫۰s | **≈۳,۲۰۰µs به‌ازای هر ردیف** (VM04: ≈۱,۳۰۰µs) |
+| B3 API `?user=X` | ۵۰۱ ردیف در ۱,۶۰۵ms | هزینه‌ی انتقال است، نه scan |
+| B3 API `?user=nobody` | ۰ ردیف در ۲۲۱ms | یک scan کامل، بدون انتقال |
+| B4 API `?user=X&active=yes` | ۱ ردیف در ۲۲۲ms | شکل `GetActiveConnections` = یک scan |
+| B5 API `?active=yes` / `?active=true` | ۸ ردیف در ۲۱۲ / ۲۱۱ms | **assert:** برابر با کنسول `count-only where active=yes` (۸ ردیف، ۳۵۷ms) ✓ |
+| B6 watermark (`ended` ردیف ۲٬۵۰۰ مرتب‌شده) | انتظار ۷٬۴۹۰ ردیف بعد از آن | `2026-11-29 20:30:27` |
+| B6 API `?>ended=<T literal>` | **۰ ردیف** (۲۱۵ms) | **F5: فیلتر تاریخ API روی 7.20.6 کار نمی‌کند** |
+| B6 کنسول `ended>"2026-11-29 20:30:27"` | **۷٬۴۹۰** (۵۴۶ms) | **assert:** برابر انتظار ✓ |
+| B6 کنسول `ended>2026-11-29T20:30:27` (بدون quote) | ۱۰٬۰۰۰ (همه‌ی ردیف‌های بسته) | F1 تأیید شد |
+| B6 کنسول `ended>[:totime "…"]` | ۷٬۴۹۰ (۵۸۸ms) | متغیر time-typed هم درست است |
+| B6 `started` (هر چهار شکل) | همین اعداد (۷٬۴۹۵) | |
+| cleanup با `[/system clock get date]` تنها | removed **۰** | F6: string است |
+| cleanup با `([/system clock get date] + 1d)` | removed **۱۰٬۰۰۰**: `remove=3.8s optimize-db=0.001s`، کل `run` ۵٫۵s | ۸ session باز ماند (**assert**) |
+| `user monitor <n> once` قبل / بعد | `total-uptime: 3d11h20m total-download: 11.2GiB total-upload: 5.6GiB active-sessions: 0` / عیناً همان | **assert: F2 روی VM تست هم درست است** ✓ |
+| cleanup با `([/system clock get date] - 2d)` (عبارت واقعی) | removed ۰، بدون خطا | syntax پیش‌نویس تأیید شد |
+| B7 روی جدول ۸ ردیفی | کنسول `count-only where user="X"` ۴ms؛ API بدون فیلتر ۵۱ms؛ `?active=yes` ۵۱ms | سود پاک‌سازی: scan سمت روتر از ۳۵۲ms به ۴ms |
+
+مشاهدات جانبی: `print count-only` روی جدول خالی فقط `0` چاپ می‌کند (نه `Rows: 0`)؛ نرخ پردازش accounting روتر با بزرگ‌شدن جدول پایین می‌آید (۲٬۱۲۰ → ۹۰۰ پکت/ثانیه).
+
+### ۹.۳ نتیجه برای طرح §۶
+
+- **گام ۱ (cleanup)** — روی VM تست تمرین شد و درست است؛ `optimize-db` بعد از حذف ناچیز است. روی VM04 فقط `count-only` پیش از اجرا.
+- **گام ۳ (پنجره‌ی sync)** — `?active=yes` مطمئن است (یک scan، توافق API/کنسول). کوئری دوم (`?>ended=<watermark>`) روی 7.20.6 صفر ردیف می‌دهد: پیش از کدنویسی روی VM04 تأیید شود (F5) و VM تست به نسخه‌ی RouterOS تولید ارتقا یابد تا لایه‌ی VM همان رفتار را ببیند.
+- **R4** — روی این CHR از تانل ۳٫۲ms به‌ازای هر ردیف (کندتر از VM04)؛ گام ۴ طبق تصمیم مالک کنار گذاشته شد.
+
+---
+
+## ۱۰. probe C — ظرفیت تانل: اتصال API دوم در حین خواندن bulk
+
+**English summary:** Probe C on `Mikrotik-Base` (RouterOS 7.20.6, SSH.NET 2026.0.0): a first tik4net connection reads all 10,000 session rows (31–32 s) over the tunnel while a second one logs in and reads the identity. **In every variant the second connection got through while the first was still reading** — pooled `ForwardedPortLocal` (B 0.3 s and 10 s into the read), a second forward on the same raw SSH.NET session, a second pooled SSH session, and OpenSSH (same forward, two forwards, two sessions). Open ≤ 4.5 s, reply ≤ 8.4 s, the first read unchanged (31–32 s), the pooled session healthy after each variant. The stall of §1 does not reproduce here; it stays a VM04-specific open item.
+
+پرسش §۱: «اتصال tik4net دوم روی همان `ForwardedPortLocal` در حین خواندن bulk stall می‌شود» — در VM04 سه بار دیده شد؛ علت (SSH.NET 2026.0.0 در برابر sshd RouterOS، hard-limit یا serialization، forward دوم روی همان session، session دوم) ناشناخته بود. probe روی همان جدول ۱۰٬۰۰۰ ردیفی §۹.۲: اتصال A لاگین می‌کند و کل جدول را روی یک thread می‌خواند (۳۱ تا ۳۲ ثانیه)، به‌محض شروع خواندن (یا ۱۰ ثانیه بعد) اتصال B لاگین می‌کند و identity می‌خواند (timeout خام ۶۰ ثانیه تا «serialized» از «dead» جدا شود؛ به A دست زده نمی‌شود). بعد از هر variant یک اتصال تازه از مسیر پنل (`ITik4NetHandler.ConnectTo`) بررسی می‌شود؛ اگر نگذرد `pool.Fault(...)` جلسه را می‌اندازد (در هیچ اجرایی لازم نشد).
+
+| variant | B شروع | open | reply | در حین خواندن A جواب داد | A |
+|---|---|---|---|---|---|
+| C0: A بیکار، همان forward (شاهد) | — | ۲ms | ۴۷ms | — | — |
+| C1: هر دو روی forward استخر (شکل §۱) | ۰٫۳s | ۱,۴۲۴ms | ۳,۳۶۵ms | بله | ۳۱٫۱s |
+| C1b: همان، B ۱۰ ثانیه بعد | ۱۰٫۳s | ۴,۳۹۰ms | ۶,۵۷۰ms | بله | ۳۲٫۰s |
+| C2: دو forward روی یک session خام SSH.NET | ۰٫۳s | ۲,۸۳۴ms | ۶,۳۸۴ms | بله | ۳۱٫۸s |
+| C2b: هر دو روی forward اول همان session | ۰٫۳s | ۲,۹۵۹ms | ۵,۱۵۹ms | بله | ۳۲٫۰s |
+| C3: session دوم (کلید +2 در استخر) | ۰٫۳s | ۲,۴۰۰ms | ۵,۵۶۱ms | بله | ۳۱٫۹s |
+| C4a: OpenSSH، همان forward | ۰٫۳s | ۲,۷۶۲ms | ۶,۳۰۲ms | بله | ۳۱٫۸s |
+| C4b: OpenSSH، دو forward یک session | ۰٫۳s | ۲,۹۷۴ms | ۵,۱۳۴ms | بله | ۳۲٫۱s |
+| C4c: OpenSSH، دو session | ۰٫۳s | ۱,۳۹۴ms | ۲,۷۰۴ms | بله | ۳۱٫۸s |
+
+(اعداد اجرای اول؛ در هفت اجرای کامل probe، بیشینه‌ی open ۴٫۵s و بیشینه‌ی reply ۹٫۲s بود، و در هیچ variantی A کند یا قطع نشد؛ health بعد از هر variant `ok` در ≈۴۶ms.)
+
+**نتیجه.** روی VM تست، با هر دو کلاینت و در هر سه توپولوژی، اتصال دوم در حین خواندن bulk **همیشه** از تانل می‌گذرد. آنچه دیده می‌شود کندشدن است، نه stall: open از ۲ms به ۱ تا ۴٫۵ ثانیه و reply از ۴۷ms تا ۲٫۵ تا ۹٫۲ ثانیه — و چون OpenSSH همین را نشان می‌دهد، محل کندی سمت روتر است (زیر بار خواندن bulk)، نه SSH.NET. `Tik4NetOpenTimeoutSeconds` (۱۵s) در هیچ variantی به خطر نیفتاد. پس stall §۱ روی VM04 بازتولید نشد و به‌جای «SSH.NET مقصر است»، «مخصوص VM04» باقی می‌ماند.
+
+**آنچه هنوز ناشناخته است:** تفاوت نسخه (7.21.4 در برابر 7.20.6)، سخت‌افزار/بار VM04 در برابر CHRِ VirtualBox، خواندن ۷۵ ثانیه‌ای ۱۵۵ هزار ردیف در برابر ۳۱ ثانیه/۱۰ هزار ردیف، و اینکه درخواست dashboard در VM04 در کدام نقطه‌ی خواندن job می‌رسد. پیشنهاد: (۱) VM تست به 7.21.4 ارتقا یابد و probe C روی آن تکرار شود؛ (۲) روی VM04، وقتی job در حال خواندن است، یک خواندن فقط‌خواندنی کوچک از API با زمان‌سنجی انجام شود (مالک، دستی) — اگر آنجا stall شد، نسخه/بار مقصر است؛ (۳) تا آن موقع سقف انتظار در `GetToken` و کش کوتاه `GetActiveConnections` (گام ۲ بند ۳) به‌عنوان درمان مستقل از علت باقی بماند.

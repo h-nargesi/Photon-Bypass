@@ -39,6 +39,15 @@ internal sealed record TestVmEndpoint
     public string? AdminUser { get; init; }
 
     public string? AdminKeyFile { get; init; }
+
+    /// <summary>
+    /// Address the packets of the fake NAS fixture (<c>FakeNas</c>, Docs/27 §9) must
+    /// come from on this VM: the address of the router's <c>/user-manager/router</c>
+    /// entry. Null on a host that sits at the VM's address with the last octet
+    /// replaced by 1 (a VirtualBox host-only network); a WSL host sets the address
+    /// its packets are NATed from.
+    /// </summary>
+    public string? NasAddress { get; init; }
 }
 
 /// <summary>
@@ -91,12 +100,37 @@ internal static class TestVmOptions
             HostKeyFile = section["HostKeyFile"] ?? endpoint.HostKeyFile,
             AdminUser = section["AdminUser"] ?? endpoint.AdminUser,
             AdminKeyFile = section["AdminKeyFile"] ?? endpoint.AdminKeyFile,
+            NasAddress = section["NasAddress"] ?? endpoint.NasAddress,
         };
 
         return string.IsNullOrWhiteSpace(endpoint.Ip)
             ? throw new Exception(
                 $"No IP is configured for test VM '{key}' — add it to the TestVmOptions section of Backend/Tests/appsettings.json.")
             : endpoint;
+    }
+
+    /// <summary>
+    /// The source address of the fake NAS packets for a router VM: its configured
+    /// <see cref="TestVmEndpoint.NasAddress"/>, else the VM's own address with the last
+    /// octet replaced by 1 — the host's place on a VirtualBox host-only network.
+    /// </summary>
+    public static string NasAddress(string key)
+    {
+        var vm = Get(key);
+
+        if (!string.IsNullOrWhiteSpace(vm.NasAddress)) return vm.NasAddress;
+
+        var octets = vm.Ip.Split('.');
+
+        if (octets.Length != 4)
+        {
+            throw new Exception(
+                $"The fake NAS address of test VM '{key}' cannot be derived from '{vm.Ip}' — set NasAddress in the TestVmOptions section of Backend/Tests/appsettings.json.");
+        }
+
+        octets[3] = "1";
+
+        return string.Join('.', octets);
     }
 
     /// <summary>Resolves a key or pin file of the configured directory: absolute paths are taken as they are.</summary>

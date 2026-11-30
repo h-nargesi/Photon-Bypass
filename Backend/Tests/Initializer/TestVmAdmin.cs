@@ -16,13 +16,33 @@ internal static class TestVmAdmin
 
     public static async Task<SshCommandResult> Run(string vmKey, string command, CancellationToken ct = default)
     {
+        using var channel = await Open(vmKey, ct);
+
+        return channel.Execute(command, TimeSpan.FromSeconds(Defaults.SshCommandTimeoutSeconds));
+    }
+
+    /// <summary>
+    /// A connected command channel for a series of commands that share one session:
+    /// the connect stays outside a measurement, and one command may run longer than
+    /// the panel's command timeout. One command per call, as with <see cref="Run"/>.
+    /// </summary>
+    public static async Task<ISshCommandChannel> Open(string vmKey, CancellationToken ct = default)
+    {
         var vm = TestVmOptions.Get(vmKey);
 
         // the VM is a local throw-away: its host key is pinned where the panel code is under test, not here
-        using var channel = await new SshConnector().ConnectAsync(Endpoint(vmKey, vm), ct);
-        using var commands = await channel.OpenCommandChannelAsync(ct);
+        var session = await new SshConnector().ConnectAsync(Endpoint(vmKey, vm), ct);
 
-        return commands.Execute(command, TimeSpan.FromSeconds(Defaults.SshCommandTimeoutSeconds));
+        try
+        {
+            return new Session(session, await session.OpenCommandChannelAsync(ct));
+        }
+        catch
+        {
+            session.Dispose();
+
+            throw;
+        }
     }
 
     private static SshEndpoint Endpoint(string vmKey, TestVmEndpoint vm)
@@ -44,4 +64,20 @@ internal static class TestVmAdmin
 
     private static Exception NoAdminUser(string vmKey) =>
         new($"The provisioning user of test VM '{vmKey}' is not configured — add AdminUser next to AdminKeyFile in Backend/Tests/appsettings.json.");
+
+    /// <summary>The command channel of one connected session; disposing it closes both.</summary>
+    private sealed class Session(ISshChannel session, ISshCommandChannel commands) : ISshCommandChannel
+    {
+        public string Host => commands.Host;
+
+        public SshCommandResult Execute(string command, TimeSpan timeout) => commands.Execute(command, timeout);
+
+        public void Cancel() => commands.Cancel();
+
+        public void Dispose()
+        {
+            commands.Dispose();
+            session.Dispose();
+        }
+    }
 }
