@@ -106,10 +106,16 @@ server goes live in the panel.
 3. **User Manager credential import.** The OpenVPN server's User Manager users
    exist only on the router. Importing them into the panel needs a policy on
    passwords (they are visible only through `print show-sensitive`; storing or
-   rotating them is a decision) and on the quota/expiry mapping.
+   rotating them is a decision) and on the quota/expiry mapping. **Closed
+   (2026-11-30, confirmed by the owner):** the existing customers were brought
+   into the panel with the first release; the password and quota/expiry
+   questions above were settled during that move and are not recorded here.
 4. **x-ui first poll.** The first x-ui poll with `LastSeenCounter` NULL charges
    the whole panel counter (`XuiTrafficAccounting.Compute`). Imported customers
-   need a per-account counter baseline before the collector sees them.
+   need a per-account counter baseline before the collector sees them. **Closed
+   for the first release (2026-11-30, confirmed by the owner):** the existing
+   customers were brought into the panel with it. The code behaviour is
+   unchanged — a later import still needs the per-account baseline.
 5. **Sweep safety on import.** Until 2026-11-28 `DeactivateInvalidRadiusUsers`
    ran in the hourly `JobInterval` once at least one plan row existed and
    disabled every enabled, pattern-matching client of the managed inbound that

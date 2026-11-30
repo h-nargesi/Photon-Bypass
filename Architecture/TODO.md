@@ -31,7 +31,7 @@
 [ ] بهتر کردن دیزاین فرانت - مخصوصا صفحه پیش پرداخت
 [x] logo/link in email bodies (شاهد: برندینگ CID + `{title}`/`{site_url}`/`{guide_url}`/`{ovpn_installer_url}` در هر ۵ جفت قالب — `EmailService.ApplyBranding` + `EmailHandler.Build`)
 [x] امکان غیرفعال کردن ثبت نام (Docs/20 فاز ۱ — `ManagementOptions:AllowRegistration` پیش‌فرض خاموش؛ گیت تک‌نقطه در `AuthApplication.Register` + endpoint عمومی `app-config` برای پنهان‌سازی UI؛ آیتم باز مانده: خط «فعال کردن ثبت نام» یعنی روشن‌کردن فلگ در زمان انتشار)
-[ ] امکان انتقال از سرور قدیمی
+[x] امکان انتقال از سرور قدیمی (انجام شد ۲۰۲۶-۱۱-۳۰ همراه با اولین انتشار، تأیید مالک — بستن §5.3 و §5.4 در Docs/24)
 [ ] غیرفعال کردن کیف پول
 
 # مشاهده وضعیت توسط کاربر
