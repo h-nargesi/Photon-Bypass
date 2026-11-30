@@ -59,4 +59,30 @@ public class ResourceSynchronizationTest
         using var second = await synchronization.GetToken("realm-1").WaitAsync(TimeSpan.FromSeconds(5));
         second.Should().NotBeNull();
     }
+
+    [Fact]
+    public async Task GetToken_SameName_WaitCeiling_DoesNotAcquireAndTheNextCallerStillCan()
+    {
+        var synchronization = new ResourceSynchronization();
+        var first_entered = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var release_first = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+
+        var first_holder = Task.Run(async () =>
+        {
+            using var token = await synchronization.GetToken("realm-1");
+            first_entered.SetResult();
+            await release_first.Task;
+        });
+
+        await first_entered.Task.WaitAsync(TimeSpan.FromSeconds(5));
+
+        var act = async () => await synchronization.GetToken("realm-1", TimeSpan.FromMilliseconds(50));
+        await act.Should().ThrowAsync<ResourceSynchronization.WaitExpiredException>();
+
+        release_first.SetResult();
+        await first_holder.WaitAsync(TimeSpan.FromSeconds(5));
+
+        using var next = await synchronization.GetToken("realm-1").WaitAsync(TimeSpan.FromSeconds(5));
+        next.Should().NotBeNull();
+    }
 }

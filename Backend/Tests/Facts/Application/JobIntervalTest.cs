@@ -113,11 +113,46 @@ public class JobIntervalTest : UnitLevelServiceInitializer
     }
 
     [Fact]
+    public async Task Execute_WhenTrafficUpdateThrows_ContinuesTheRestOfTheJob()
+    {
+        var plan_states = new List<PlanStateEntity> { new() };
+        _planStateRepoMoq.Setup(repo => repo.GetAll()).ReturnsAsync(plan_states);
+        _serverManagementMoq.Setup(srv => srv.UpdateTrafficData())
+            .ThrowsAsync(new InvalidOperationException("tunnel"));
+
+        _accountMonitoringMoq.Setup(srv => srv.NotifSendServices(It.IsAny<IEnumerable<PlanStateEntity>>()))
+            .Returns(Task.CompletedTask);
+        _accountRadiusMoq.Setup(srv => srv.DeactivateInvalidRadiusUsers(It.IsAny<IEnumerable<PlanStateEntity>>()))
+            .Returns(Task.CompletedTask);
+        _accountMonitoringMoq.Setup(srv => srv.InactiveAbandonedUsers(It.IsAny<IEnumerable<PlanStateEntity>>()))
+            .Returns(Task.CompletedTask);
+        _serverManagementMoq.Setup(srv => srv.CheckUserServerBalance())
+            .Returns(Task.CompletedTask);
+        _walletThresholdMoq.Setup(srv => srv.CheckAndApply()).Returns(Task.CompletedTask);
+
+        var job = new JobInterval(App.Services);
+        var act = async () => await job.Execute(Moq.Mock.Of<IJobExecutionContext>());
+
+        await act.Should().NotThrowAsync();
+
+        _serverManagementMoq.Verify(srv => srv.UpdateTrafficData(), Times.Once);
+        _accountMonitoringMoq.Verify(srv => srv.NotifSendServices(It.IsAny<IEnumerable<PlanStateEntity>>()), Times.Once);
+        _accountMonitoringMoq.Verify(srv => srv.InactiveAbandonedUsers(It.IsAny<IEnumerable<PlanStateEntity>>()), Times.Once);
+        _accountRadiusMoq.Verify(srv => srv.DeactivateInvalidRadiusUsers(It.IsAny<IEnumerable<PlanStateEntity>>()), Times.Once);
+        _serverManagementMoq.Verify(srv => srv.CheckUserServerBalance(), Times.Once);
+        _walletThresholdMoq.Verify(srv => srv.CheckAndApply(), Times.Once);
+    }
+
+    [Fact]
     public void JobInterval_IsRegisteredAsNonConcurrentSixtyMinuteQuartzJob()
     {
         typeof(JobInterval).GetCustomAttribute<DisallowConcurrentExecutionAttribute>()
             .Should().NotBeNull("the hourly job must never overlap with itself");
 
         JobInterval.IntervalInMinutes.Should().Be(60);
+        JobInterval.StartDelayMinutes.Should().Be(5);
+
+        var now = new DateTimeOffset(2026, 11, 30, 6, 0, 0, TimeSpan.Zero);
+        JobInterval.FirstFireAt(now).Should().Be(now.AddMinutes(5));
     }
 }

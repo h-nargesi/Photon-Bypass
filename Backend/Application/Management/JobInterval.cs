@@ -4,6 +4,7 @@ using PhotonBypass.Domain.Account.Model;
 using PhotonBypass.Domain.Management;
 using PhotonBypass.Domain.Plan;
 using Quartz;
+using Serilog;
 
 namespace PhotonBypass.Application.Management;
 
@@ -12,12 +13,24 @@ public class JobInterval(IServiceProvider service_provider) : IJob
 {
     public const int IntervalInMinutes = 60;
 
+    /// <summary>How long after process start the first hourly run waits.</summary>
+    public const int StartDelayMinutes = 5;
+
+    public static DateTimeOffset FirstFireAt(DateTimeOffset now) => now.AddMinutes(StartDelayMinutes);
+
     public async Task Execute(IJobExecutionContext context)
     {
         using var scope_main = service_provider.CreateScope();
         var server_mng_srv = scope_main.ServiceProvider.GetRequiredService<IServerManagementService>();
 
-        await server_mng_srv.UpdateTrafficData();
+        try
+        {
+            await server_mng_srv.UpdateTrafficData();
+        }
+        catch (Exception error)
+        {
+            Log.Error(error, "UpdateTrafficData failed; the rest of JobInterval continues.");
+        }
 
         var plan_state_repo = scope_main.ServiceProvider.GetRequiredService<IPlanStateRepository>();
 

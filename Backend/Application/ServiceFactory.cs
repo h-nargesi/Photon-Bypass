@@ -56,6 +56,7 @@ public static class ServiceFactory
             quartz.AddTrigger(opts => opts
                 .ForJob(job_key)
                 .WithIdentity("JobInterval-trigger")
+                .StartAt(JobInterval.FirstFireAt(DateTimeOffset.UtcNow))
                 .WithSimpleSchedule(x => x
                     .WithIntervalInMinutes(JobInterval.IntervalInMinutes)
                     .RepeatForever()

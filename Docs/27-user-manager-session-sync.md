@@ -3,8 +3,10 @@
 > **English summary**: Incident and decision record of 2026-11-29 for the `UserManager` data-plane on VM04. Two symptoms — `GET /api/connection/current-con-state` failing (400/500) or taking 35–60 s, and the hourly `JobInterval` spending ~75 s in `UpdateTrafficData` while holding the per-server API token — trace to (1) the User Manager session table (155k rows) that every filtered `print` scans server-side, (2) a sync window that reaches back to the oldest open session (7 days = 56k rows every hour), and (3) the per-server API token added in `4fbb31b`. Facts verified on the router: the API evaluates the ISO `T` date literal correctly while the console `where` needs a quoted space literal; User Manager keeps its usage counters separately from the session list (deleting a user's closed sessions leaves `user monitor` unchanged). Decisions: keep the API literal, delete closed sessions nightly on the router followed by `optimize-db`, and an ordered implementation plan for the next session. **No production code changed in this record.**
 >
 > **Second session (2026-11-29, §9–§10) — measured, not assumed.** Three VM-tier probes on `Mikrotik-Base` (RouterOS 7.20.6) with a fake RADIUS NAS (`FakeNas`, test code only). **A:** User Manager builds a session from an Accounting-Start alone — no Access-Request needed — so the fake NAS is viable and the PPP client is no longer a prerequisite for session tests; `download` = `Acct-Output-Octets`, `upload` = `Acct-Input-Octets`; closed rows stay in the table. Two RouterOS rules are built into the client: an Accounting-Request that carries a `Message-Authenticator` is dropped silently, an Access-Request without one is. **B** (10,000 closed + 8 open rows): the cleanup script of §6 step 1 works as drafted — typed cutoff, 10,000 rows removed in 3.8 s, `optimize-db` negligible, `user monitor` unchanged (F2 confirmed on the test VM); `?active=yes` in the API agrees with the console and costs one scan (~0.2 s for 10k rows); **but on 7.20.6 no date literal selects anything in the API `>`/`<` filter (`?>ended=`/`?>started=` → 0 rows) while the console's quoted space literal and `[:totime "..."]` select exactly the right rows** — the opposite of what VM04 (7.21.4) shows for the API. D1 therefore holds on VM04 but is version-dependent: re-check it read-only on VM04 before step 3 relies on an API date filter, and bring the test VM to the production RouterOS version. **C** (tunnel capacity, Docs/27 §1): the stall of a second API connection during a bulk read does **not** reproduce on the test VM — not on the pooled forward, a second forward of the same SSH.NET session, a second session, or through OpenSSH, with the second connection 0.3 s or 10 s into a 31 s read; it always gets through (open ≤ 4.5 s, reply ≤ 9.2 s, first read unchanged). What remains open is VM04-specific.
+>
+> **Third session (2026-11-30, §11) — code.** Reads keep the per-server token: the dashboard waits at most 5 seconds, the hourly traffic read waits without that cap, and mutations take no token. `JobInterval` starts 5 minutes after process start, and a failed `UpdateTrafficData` no longer aborts the rest of the hour. A mock test pins the API date literal. Still open: the nightly router cleanup, the `GetActiveConnections` cache, and the `active=yes` + `ended > watermark` window.
 
-**وضعیت:** ثبت تصمیم، ۲۰۲۶-۱۱-۲۹. همه‌ی اقلام اجرایی برای جلسه‌ی بعد هستند. این فایل handoff آن جلسه است. **جلسه‌ی دوم (۲۰۲۶-۱۱-۲۹، عصر):** سه probe روی `Mikrotik-Base` اجرا شد (§۹ و §۱۰)؛ فقط کد تست (`Backend/Tests/`) و مستندات تغییر کرد، هیچ کد تولیدی، DB، کانفیگ یا fixture اسکریپت عوض نشد.
+**وضعیت:** ثبت تصمیم، ۲۰۲۶-۱۱-۲۹. **جلسه‌ی دوم (۲۰۲۶-۱۱-۲۹، عصر):** سه probe روی `Mikrotik-Base` اجرا شد (§۹ و §۱۰)؛ فقط کد تست و مستندات تغییر کرد. **جلسه‌ی سوم (۲۰۲۶-۱۱-۳۰):** سقف توکن خواندن، جدابودن اعمال تغییر از توکن، تأخیر و try/catch در `JobInterval`، و تست pin فرمت literal در کد نشست (§۱۱). پاک‌سازی شبانهٔ روتر، کش `GetActiveConnections`، و پنجرهٔ `active=yes` + `ended > watermark` هنوز بازند.
 
 ---
 
@@ -78,7 +80,8 @@
 |---|---|---|
 | D1 | **فرمت literal در API همان `ToString("s")` با `T` می‌ماند.** عوض‌کردن آن به فرمت کنسول ریسک دارد (اگر پارسر API quote را بخشی از مقدار بداند، همه‌ی ۱۵۵ هزار ردیف برمی‌گردد). قاعده‌ی فاصله فقط برای کنسول است. | تأییدشده با اندازه‌گیری روی VM04 (7.21.4). **روی 7.20.6 فیلتر تاریخ API هیچ ردیفی برنمی‌گرداند (F5)** — پیش از گام ۳ روی VM04 بازبینی شود |
 | D2 | **حذف شبانه‌ی sessionهای بسته روی VM04 و بعد از آن `optimize-db`.** فقط `active=no`؛ فقط `ended` قدیمی‌تر از cutoff؛ هرگز session فعال؛ اجرا خارج از اوج. cutoff پیشنهادی **۴۸ ساعت** (باید تأیید شود). | تصمیم کاربر؛ اجرا در جلسه‌ی بعد |
-| D3 | مابقی اقلام در جلسه‌ی بعد پیاده‌سازی می‌شود. در این جلسه کد تغییر نکرد و لاگ‌های تشخیصی موقت از working tree حذف شدند. | تصمیم کاربر |
+| D3 | مابقی اقلام در جلسه‌ی بعد پیاده‌سازی می‌شود. در جلسه‌ی ثبت تصمیم کد تغییر نکرد و لاگ‌های تشخیصی موقت از working tree حذف شدند. | تصمیم کاربر؛ بخشی در ۲۰۲۶-۱۱-۳۰ اجرا شد (§۱۱) |
+| D4 | **توکن فقط برای خواندن.** `GetActiveConnections` حداکثر ۵ ثانیه منتظر توکن می‌ماند و بعد `UserException` «چند ثانیه بعد دوباره تلاش کنید.» می‌دهد. `GetTrafficData` همان توکن را بدون سقف کوتاه می‌گیرد. اعمال تغییر (رمز، فعال‌سازی، حذف، sweep، بستن session) توکن نمی‌گیرد؛ `ChangeVpnPassword` هم توکن نمی‌گیرد. | تصمیم کاربر، ۲۰۲۶-۱۱-۳۰، بر اساس probe C (§۱۰)؛ اجرا شد (§۱۱) |
 
 اقلام پیشنهادی برای اجرا (اولویت‌بندی‌شده در §۶): توکن برای `ChangeVpnPassword`؛ تأخیر اولیه و try/catch در `JobInterval`؛ سقف انتظار در `GetToken` + کش کوتاه برای `GetActiveConnections`؛ تغییر کوئری sync به `active=yes` + `ended > watermark`؛ آزمایش `BufferedStream`؛ تست pin برای فرمت literal.
 
@@ -116,7 +119,9 @@ policyهای اسکریپت و scheduler را روی روتر تنظیم کنی�
 
 جایگزین: job ساعت ۴ در پنل با کانال دستور SSH (`ISshHandler.ConnectTo(server)` و `Execute`). وابسته به بالا بودن پنل و تانل است؛ فقط اگر شرط «آخرین sync موفق» لازم باشد انتخاب شود.
 
-### گام ۲ — تغییرات کوچک و کم‌ریسک
+### گام ۲ — تغییرات کوچک و کم‌ریسک — اجرا شد ۲۰۲۶-۱۱-۳۰، با D4 به‌جای بند ۱
+
+بند ۱ (توکن برای `ChangeVpnPassword`) اجرا نشد: D4 اعمال تغییر را از توکن خارج کرد. بند ۲ و سقف انتظار بند ۳ اجرا شد. کش `GetActiveConnections` و کم‌کردن درخواست‌های موازی فرانت هنوز باز است.
 
 1. `AccountRadiusSyncUserManagerService.ChangeVpnPassword`: `using var token = await synchronization.GetToken(radius.Name);` قبل از `ConnectTo` (همان الگوی بقیه‌ی متدها) + تست هم‌شکل `SessionRadiusSyncUserManagerServiceTest`.
 2. `JobInterval`: `StartAt` با تأخیر چند دقیقه بعد از start (پنجره‌ی بلاک بعد از هر deploy/publish برود) + try/catch دور `UpdateTrafficData` با لاگ خطا و ادامه‌ی job + به‌روزرسانی `JobIntervalTest`.
@@ -139,7 +144,7 @@ policyهای اسکریپت و scheduler را روی روتر تنظیم کنی�
 
 ### ~~گام ۴ — آزمایش `BufferedStream` (R4)~~ — به تصمیم مالک کنار گذاشته شد (۲۰۲۶-۱۱-۲۹)
 
-### گام ۵ — تست pin برای D1
+### گام ۵ — تست pin برای D1 — اجرا شد ۲۰۲۶-۱۱-۳۰
 
 تستی که `GetTrafficData(server, index)` را صدا می‌زند و روی mock، پارامتر `>started` با مقدار `index.AddSeconds(-1).ToString("s")` را assert می‌کند؛ تا کسی فرمت API را به فرمت کنسول «اصلاح» نکند. ردیف Docs/18 هم‌زمان. **یادداشت (F5):** این تست فقط شکل کوئری را pin می‌کند، نه اینکه RouterOS آن را درست ارزیابی کند؛ ارزیابی روی VM04 باید جدا تأیید شود.
 
@@ -271,4 +276,16 @@ policyهای اسکریپت و scheduler را روی روتر تنظیم کنی�
 
 **نتیجه.** روی VM تست، با هر دو کلاینت و در هر سه توپولوژی، اتصال دوم در حین خواندن bulk **همیشه** از تانل می‌گذرد. آنچه دیده می‌شود کندشدن است، نه stall: open از ۲ms به ۱ تا ۴٫۵ ثانیه و reply از ۴۷ms تا ۲٫۵ تا ۹٫۲ ثانیه — و چون OpenSSH همین را نشان می‌دهد، محل کندی سمت روتر است (زیر بار خواندن bulk)، نه SSH.NET. `Tik4NetOpenTimeoutSeconds` (۱۵s) در هیچ variantی به خطر نیفتاد. پس stall §۱ روی VM04 بازتولید نشد و به‌جای «SSH.NET مقصر است»، «مخصوص VM04» باقی می‌ماند.
 
-**آنچه هنوز ناشناخته است:** تفاوت نسخه (7.21.4 در برابر 7.20.6)، سخت‌افزار/بار VM04 در برابر CHRِ VirtualBox، خواندن ۷۵ ثانیه‌ای ۱۵۵ هزار ردیف در برابر ۳۱ ثانیه/۱۰ هزار ردیف، و اینکه درخواست dashboard در VM04 در کدام نقطه‌ی خواندن job می‌رسد. پیشنهاد: (۱) VM تست به 7.21.4 ارتقا یابد و probe C روی آن تکرار شود؛ (۲) روی VM04، وقتی job در حال خواندن است، یک خواندن فقط‌خواندنی کوچک از API با زمان‌سنجی انجام شود (مالک، دستی) — اگر آنجا stall شد، نسخه/بار مقصر است؛ (۳) تا آن موقع سقف انتظار در `GetToken` و کش کوتاه `GetActiveConnections` (گام ۲ بند ۳) به‌عنوان درمان مستقل از علت باقی بماند.
+**آنچه هنوز ناشناخته است:** تفاوت نسخه (7.21.4 در برابر 7.20.6)، سخت‌افزار/بار VM04 در برابر CHRِ VirtualBox، خواندن ۷۵ ثانیه‌ای ۱۵۵ هزار ردیف در برابر ۳۱ ثانیه/۱۰ هزار ردیف، و اینکه درخواست dashboard در VM04 در کدام نقطه‌ی خواندن job می‌رسد. پیشنهاد: (۱) VM تست به 7.21.4 ارتقا یابد و probe C روی آن تکرار شود؛ (۲) روی VM04، وقتی job در حال خواندن است، یک خواندن فقط‌خواندنی کوچک از API با زمان‌سنجی انجام شود (مالک، دستی) — اگر آنجا stall شد، نسخه/بار مقصر است. سقف انتظار خواندن داشبورد در ۲۰۲۶-۱۱-۳۰ اجرا شد (§۱۱)؛ کش `GetActiveConnections` هنوز باز است.
+
+---
+
+## ۱۱. اجرای ۲۰۲۶-۱۱-۳۰
+
+**English summary:** Reads keep the per-server token. `GetActiveConnections` waits at most 5 seconds and then throws `UserException`; `GetTrafficData` waits without that short ceiling. Mutations, including `ChangeVpnPassword`, do not take the token. `JobInterval` first fires 5 minutes after process start, and a failure in `UpdateTrafficData` is logged while the rest of the job continues. A mock test pins the `>started` value to `index.AddSeconds(-1).ToString("s")`.
+
+- `ResourceSynchronization.GetToken(name, wait)`: با `wait`، اگر سمافور در آن مدت آزاد نشود `WaitExpiredException` می‌دهد و سمافور را نمی‌گیرد. بدون `wait` همان انتظار نامحدود قبلی است.
+- `SessionRadiusSyncUserManagerService.GetActiveConnections` با `ActiveConnectionWait` (۵ ثانیه) توکن می‌گیرد و `WaitExpiredException` را به `UserException` با پیام «چند ثانیه بعد دوباره تلاش کنید.» ترجمه می‌کند. `GetTrafficData` توکن را بدون سقف می‌گیرد.
+- `CloseConnectionBySessionId`، `CloseConnectionByUsername`، و همه‌ی متدهای `AccountRadiusSyncUserManagerService` (از جمله `ChangeVpnPassword` و `SweepDeactivateUsers`) توکن نمی‌گیرند. پارامتر `ResourceSynchronization` از سازنده‌ی account sync حذف شد. بررسی مالکیت در `ConnectionApplication.CloseConnection` هنوز از `GetActiveConnections` می‌گذرد و همان سقف را می‌بیند.
+- `JobInterval.StartDelayMinutes` برابر ۵ و `FirstFireAt` همان را به `StartAt` تریگر در `Application/ServiceFactory` می‌دهد. try/catch فقط دور `UpdateTrafficData` است؛ خطا با Serilog ثبت می‌شود و لیست پلن، سه سرویس موازی، و قانون کیف پول ادامه پیدا می‌کنند.
+- تست pin: `SessionRadiusSyncUserManagerServiceTest.GetTrafficData_DateFilter_UsesTheSortableApiLiteral` نام `>started` و مقدار `index.AddSeconds(-1).ToString("s")` را assert می‌کند. `GetTrafficData_WithoutIndex_SendsNoStartedFilter` نبودن همان پارامتر را. این تست ارزیابی RouterOS را ثابت نمی‌کند (F5). ردیف پوشش در Docs/18 است.

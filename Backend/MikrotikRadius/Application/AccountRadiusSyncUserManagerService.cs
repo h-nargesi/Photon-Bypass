@@ -10,12 +10,10 @@ using tik4net.Objects;
 
 namespace PhotonBypass.Mikrotik.Radius.Application;
 
-public class AccountRadiusSyncUserManagerService(ITik4NetHandler handler, ResourceSynchronization synchronization) : IInfraAccountRadiusSyncService
+public class AccountRadiusSyncUserManagerService(ITik4NetHandler handler) : IInfraAccountRadiusSyncService
 {
     public async Task RemoveUsers(ServerEntity radius, IEnumerable<string> usernames)
     {
-        using var token = await synchronization.GetToken(radius.Name);
-
         using var connection = await handler.ConnectTo(radius);
 
         foreach (var username in usernames)
@@ -52,8 +50,6 @@ public class AccountRadiusSyncUserManagerService(ITik4NetHandler handler, Resour
         var field_name = TikParam.GetFieldName<UserModel>(nameof(UserModel.Disabled)) ??
                          throw new Exception("The 'Disabled' TikProperty not found in 'UserModel'.");
 
-        using var token = await synchronization.GetToken(radius.Name);
-
         using var connection = await handler.ConnectTo(radius);
 
         var disabled = new List<string>();
@@ -81,8 +77,6 @@ public class AccountRadiusSyncUserManagerService(ITik4NetHandler handler, Resour
     {
         var field_name = TikParam.GetFieldName<UserModel>(nameof(UserModel.Disabled)) ??
                          throw new Exception("The 'Disabled' TikProperty not found in 'UserModel'.");
-
-        using var token = await synchronization.GetToken(radius.Name);
 
         using var connection = await handler.ConnectTo(radius);
 
@@ -113,8 +107,6 @@ public class AccountRadiusSyncUserManagerService(ITik4NetHandler handler, Resour
         var field_name = TikParam.GetFieldName<UserModel>(nameof(UserModel.Disabled)) ??
                          throw new Exception("The 'Disabled' TikProperty not found in 'UserModel'.");
 
-        using var token = await synchronization.GetToken(radius.Name);
-
         using var connection = await handler.ConnectTo(radius);
 
         foreach (var username in usernames)
@@ -141,8 +133,6 @@ public class AccountRadiusSyncUserManagerService(ITik4NetHandler handler, Resour
 
     public async Task SyncUserAndActive(ServerEntity radius, VpnAccountEntity account, RenewalEntity renewal)
     {
-        using var token = await synchronization.GetToken(radius.Name);
-
         using var connection = await handler.ConnectTo(radius);
 
         // check limitation (just by name)

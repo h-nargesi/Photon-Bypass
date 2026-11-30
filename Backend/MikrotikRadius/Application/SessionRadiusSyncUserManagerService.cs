@@ -1,5 +1,6 @@
 using PhotonBypass.Domain.Plan.Model;
 using PhotonBypass.Domain.Servers.Entity;
+using PhotonBypass.ErrorHandler;
 using PhotonBypass.Infra.Radius;
 using PhotonBypass.Mikrotik.Radius.Model;
 using PhotonBypass.ServerBridge;
@@ -11,15 +12,19 @@ using tik4net.Objects;
 namespace PhotonBypass.Mikrotik.Radius.Application;
 
 /// <summary>
-/// One User Manager API connection at a time per server. A second connection
-/// through the same SSH forward stalls while the first is still reading, and
-/// the 15s open timeout then drops that tunnel out from under the read.
-/// The token is the one account sync already holds, keyed by server name.
+/// Reads of one User Manager share a per-server token, so a dashboard read
+/// queues behind the hourly traffic read instead of opening a second
+/// connection. The dashboard gives up after <see cref="ActiveConnectionWait"/>;
+/// the hourly read waits the scan out. Password, activation and session-close
+/// calls do not take the token.
 /// </summary>
 public class SessionRadiusSyncUserManagerService(
     ITik4NetHandler handler,
     ResourceSynchronization synchronization) : IInfraSessionRadiusSyncService
 {
+    /// <summary>How long a dashboard read queues for the per-server token.</summary>
+    public static readonly TimeSpan ActiveConnectionWait = TimeSpan.FromSeconds(5);
+
     private static readonly string CloseSessionCommand =
         TikEntityMetadataCache.GetMetadata<SessionModel>().EntityPath + "/close-session";
 
@@ -30,7 +35,7 @@ public class SessionRadiusSyncUserManagerService(
             throw new Exception("Username is not valid");
         }
 
-        using var token = await synchronization.GetToken(radius.Name);
+        using var token = await ReadToken(radius.Name);
         using var connection = await handler.ConnectTo(radius);
 
         var session_list = connection.LoadList<SessionModel>(
@@ -55,7 +60,6 @@ public class SessionRadiusSyncUserManagerService(
             throw new Exception("Session id is not valid");
         }
 
-        using var token = await synchronization.GetToken(radius.Name);
         using var connection = await handler.ConnectTo(radius);
 
         var session_list = connection.LoadList<SessionModel>(
@@ -76,7 +80,6 @@ public class SessionRadiusSyncUserManagerService(
             throw new Exception("Username is not valid");
         }
 
-        using var token = await synchronization.GetToken(radius.Name);
         using var connection = await handler.ConnectTo(radius);
 
         var session_list = connection.LoadList<SessionModel>(
@@ -91,6 +94,8 @@ public class SessionRadiusSyncUserManagerService(
 
     public async Task<List<TrafficDataBinding>> GetTrafficData(ServerEntity radius, DateTime? index)
     {
+        // No short ceiling: a dashboard scan can hold the token for about ten
+        // seconds, and this hourly read has to outlast that.
         using var token = await synchronization.GetToken(radius.Name);
         using var connection = await handler.ConnectTo(radius);
 
@@ -112,5 +117,17 @@ public class SessionRadiusSyncUserManagerService(
                 DataOut = session.Upload,
             })
             .ToList();
+    }
+
+    private async Task<ResourceSynchronization.Token> ReadToken(string name)
+    {
+        try
+        {
+            return await synchronization.GetToken(name, ActiveConnectionWait);
+        }
+        catch (ResourceSynchronization.WaitExpiredException expired)
+        {
+            throw new UserException("چند ثانیه بعد دوباره تلاش کنید.", expired);
+        }
     }
 }

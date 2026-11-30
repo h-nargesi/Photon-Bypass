@@ -10,9 +10,8 @@ using tik4net.Objects;
 namespace PhotonBypass.Test.Facts.Mikrotik;
 
 /// <summary>
-/// The session sync shares the per-server API token with account sync, so a
-/// dashboard read cannot open a second User Manager connection while the
-/// hourly traffic read still holds the first one.
+/// Dashboard and hourly reads share one User Manager token per server.
+/// A session close does not take that token.
 /// </summary>
 public class SessionRadiusSyncUserManagerServiceTest
 {
@@ -56,6 +55,74 @@ public class SessionRadiusSyncUserManagerServiceTest
 
         (await first.WaitAsync(TimeSpan.FromSeconds(5))).Should().BeEmpty();
         (await second.WaitAsync(TimeSpan.FromSeconds(5))).Should().BeEmpty();
+    }
+
+    [Fact]
+    public async Task CloseConnection_WhileAReadHoldsTheToken_OpensImmediately()
+    {
+        var gate = new BlockingApi();
+        var service = new SessionRadiusSyncUserManagerService(gate.Handler, new ResourceSynchronization());
+        var server = new ServerEntity { Id = 1, Name = "VM04" };
+
+        var read = service.GetActiveConnections(server, "shahrokhm");
+        await gate.Reading.Task.WaitAsync(TimeSpan.FromSeconds(5));
+
+        var close = service.CloseConnectionBySessionId(server, server, "abc");
+        await gate.SecondReading.Task.WaitAsync(TimeSpan.FromSeconds(5));
+
+        gate.Opens.Should().Be(2, "a session close must not queue behind the read token");
+        close.IsCompleted.Should().BeFalse();
+
+        gate.Release.SetResult();
+
+        await read.WaitAsync(TimeSpan.FromSeconds(5));
+        await close.WaitAsync(TimeSpan.FromSeconds(5));
+    }
+
+    [Fact]
+    public async Task GetTrafficData_DateFilter_UsesTheSortableApiLiteral()
+    {
+        var index = new DateTime(2026, 11, 22, 13, 1, 42);
+        var parameters = new List<ITikCommandParameter>();
+        var service = new SessionRadiusSyncUserManagerService(CapturingHandler(parameters), new ResourceSynchronization());
+
+        await service.GetTrafficData(new ServerEntity { Id = 1, Name = "VM04" }, index);
+
+        parameters.Should().ContainSingle();
+        parameters[0].Name.Should().Be(">started");
+        parameters[0].Value.Should().Be(index.AddSeconds(-1).ToString("s"));
+        parameters[0].Value.Should().Be("2026-11-22T13:01:41");
+    }
+
+    [Fact]
+    public async Task GetTrafficData_WithoutIndex_SendsNoStartedFilter()
+    {
+        var parameters = new List<ITikCommandParameter>();
+        var service = new SessionRadiusSyncUserManagerService(CapturingHandler(parameters), new ResourceSynchronization());
+
+        await service.GetTrafficData(new ServerEntity { Id = 1, Name = "VM04" }, null);
+
+        parameters.Should().NotContain(parameter => parameter.Name == ">started");
+    }
+
+    private static ITik4NetHandler CapturingHandler(List<ITikCommandParameter> parameters)
+    {
+        var command = new Mock<ITikCommand>();
+        command.SetupGet(item => item.Parameters).Returns(parameters);
+        command.Setup(item => item.ExecuteList()).Returns([]);
+
+        var connection = new Mock<ITikConnection>();
+        connection.Setup(item => item.CreateCommand(
+                It.IsAny<string>(),
+                It.IsAny<TikCommandParameterFormat>(),
+                It.IsAny<ITikCommandParameter[]>()))
+            .Returns(command.Object);
+
+        var handler = new Mock<ITik4NetHandler>();
+        handler.Setup(item => item.ConnectTo(It.IsAny<ServerEntity>()))
+            .ReturnsAsync(connection.Object);
+
+        return handler.Object;
     }
 
     [Theory]
