@@ -24,6 +24,10 @@ import {
   CardBodyComponent,
   CardComponent,
   ColComponent,
+  DropdownComponent,
+  DropdownItemDirective,
+  DropdownMenuDirective,
+  DropdownToggleDirective,
   FormControlDirective,
   FormCheckInputDirective,
   FormCheckLabelDirective,
@@ -56,9 +60,16 @@ import {
   TranslationPipe,
   TranslationService,
   UserService,
+  printMoney,
 } from '../../@services';
 import { PaginatorInt } from '../../history/paginator-int';
+import { MenuItem } from './menu-item';
+import { UserAccountRowComponent } from './user-account-row.component';
+import { UserDetailModalComponent } from './user-detail-modal.component';
 import { UsersService } from './users.service';
+
+/// Menu keys whose dialog must not stack on the open user card.
+const dialog_actions = new Set(['password', 'role', 'owner']);
 
 @Component({
   selector: 'app-users',
@@ -88,6 +99,12 @@ import { UsersService } from './users.service';
     ModalBodyComponent,
     ModalFooterComponent,
     ButtonCloseDirective,
+    DropdownComponent,
+    DropdownToggleDirective,
+    DropdownMenuDirective,
+    DropdownItemDirective,
+    UserAccountRowComponent,
+    UserDetailModalComponent,
     MatFormFieldModule,
     MatInputModule,
     MatTableModule,
@@ -101,6 +118,7 @@ export class UsersComponent implements OnInit {
   readonly icons = ICON_SUBSET;
   readonly page_size = 20;
   readonly roles = [AccountRole.User, AccountRole.Manager];
+  readonly money = printMoney;
 
   rows: UserRow[] = [];
   total = 0;
@@ -125,6 +143,11 @@ export class UsersComponent implements OnInit {
   new_role: AccountRole = AccountRole.User;
   new_owner?: string;
 
+  /// The open user card (IDEAS 5 D7); `detail_row` is re-pointed to the
+  /// refreshed row after every list load so the card stays current.
+  detail_visible = false;
+  detail_row?: UserRow;
+
   @ViewChild(MatPaginator) paginator?: MatPaginator;
 
   constructor(
@@ -143,11 +166,11 @@ export class UsersComponent implements OnInit {
   }
 
   get displayedColumns(): string[] {
-    const columns = ['username', 'fullname', 'email'];
+    const columns = ['username', 'fullname'];
     if (this.isAdmin) columns.push('role');
     columns.push('type', 'status');
-    if (this.isAdmin) columns.push('owner');
-    columns.push('plan', 'created', 'actions');
+    if (this.isAdmin) columns.push('owner', 'balance');
+    columns.push('accounts', 'created', 'actions');
     return columns;
   }
 
@@ -164,6 +187,7 @@ export class UsersComponent implements OnInit {
         this.rows = result?.items ?? [];
         this.total = result?.totalCount ?? 0;
         this.page = result?.page ?? page;
+        this.refreshDetail();
       },
       error: () => (this.loading = false),
     });
@@ -199,43 +223,120 @@ export class UsersComponent implements OnInit {
     return status === PanelUserStatus.Active ? 'success' : 'danger';
   }
 
-  accountStatusTitle(status: VpnAccountStatus): string {
-    return this.translation.translate(
-      'management.users.status.' +
-        (status === VpnAccountStatus.Active
-          ? 'active'
-          : status === VpnAccountStatus.Suspended
-            ? 'vpn-suspended'
-            : status === VpnAccountStatus.Blocked
-              ? 'blocked'
-              : 'inactive'),
-    );
-  }
+  // --- row menu + user card (IDEAS 5) ---
 
-  accountStatusColor(status: VpnAccountStatus): string {
-    switch (status) {
-      case VpnAccountStatus.Active:
-        return 'success';
-      case VpnAccountStatus.Suspended:
-        return 'warning';
-      case VpnAccountStatus.Blocked:
-        return 'dark';
-      default:
-        return 'danger';
+  /// The ⋮ menu of a row — one data-driven list the card renders as buttons
+  /// (D7). The admin's own row hides password/status: the server refuses
+  /// self-operations (Docs/20 D9/D13).
+  menuItems(row: UserRow): MenuItem[] {
+    const self = row.username === this.user_service.username;
+    const items: MenuItem[] = [
+      {
+        key: 'details',
+        icon: this.icons.cilUser,
+        label: 'management.users.actions.details',
+        run: (target) => this.openDetail(target),
+      },
+    ];
+
+    if (!self) {
+      items.push(
+        {
+          key: 'password',
+          icon: this.icons.cilLockLocked,
+          label: 'management.users.actions.set-password',
+          run: (target) => this.openPassword(target),
+        },
+      );
     }
+
+    items.push(
+      {
+        key: 'self-service',
+        icon: row.allowSelfService ? this.icons.cilUserUnfollow : this.icons.cilUserFollow,
+        label: row.allowSelfService
+          ? 'management.users.actions.make-dependent'
+          : 'management.users.actions.make-independent',
+        run: (target) => this.toggleSelfService(target),
+      },
+    );
+
+    if (!self) {
+      items.push(
+        {
+          key: 'status',
+          icon: row.status === PanelUserStatus.Deactivated ? this.icons.cilCheckCircle : this.icons.cilXCircle,
+          label: row.status === PanelUserStatus.Deactivated
+            ? 'management.users.actions.activate'
+            : 'management.users.actions.deactivate',
+          run: (target) => this.toggleActive(target),
+        },
+      );
+    }
+
+    if (this.isAdmin && row.role !== AccountRole.Admin) {
+      items.push(
+        {
+          key: 'role',
+          icon: this.icons.cilPeople,
+          label: 'management.users.actions.set-role',
+          run: (target) => this.openRole(target),
+        },
+        {
+          key: 'owner',
+          icon: this.icons.cilShare,
+          label: 'management.users.actions.set-owner',
+          run: (target) => this.openOwner(target),
+        },
+      );
+    }
+
+    return items;
   }
 
-  accountExpirationTitle(account: UserAccountRow): string {
-    return account.expirationDate
-      ? new Date(account.expirationDate).toLocaleDateString('fa-IR')
-      : '';
+  /// The card's action block: the menu without its own "details" entry.
+  detailActions(row?: UserRow): MenuItem[] {
+    return row ? this.menuItems(row).filter((item) => item.key !== 'details') : [];
   }
 
-  /// Docs/22 §3.6: nested account rows under each user row.
-  accountPlanTitle(account: UserAccountRow): string {
-    return account.simultaneousUser
-      ? `${account.simultaneousUser}x`
-      : '';
+  openDetail(row: UserRow): void {
+    this.detail_row = row;
+    this.detail_visible = true;
+  }
+
+  /// Runs a card action. A dialog-opening one closes the card first — one
+  /// modal at a time — and the card stays closed (the row shows the result);
+  /// the toggles apply at once and the card stays open on the refreshed row.
+  runFromDetail(item: MenuItem): void {
+    const row = this.detail_row;
+
+    if (!row || this.busy) return;
+
+    if (dialog_actions.has(item.key)) this.detail_visible = false;
+
+    item.run(row);
+  }
+
+  onDetailSaved(): void {
+    // the profile may carry the on-behalf display name/mail: refresh the
+    // cached target area along with the list
+    this.user_service.reload();
+    this.load();
+  }
+
+  private refreshDetail(): void {
+    const open = this.detail_row;
+
+    if (!open) return;
+
+    const refreshed = this.rows.find((row) => row.username === open.username);
+
+    if (refreshed) {
+      this.detail_row = refreshed;
+    } else {
+      this.detail_row = undefined;
+      this.detail_visible = false;
+    }
   }
 
   // --- create (Docs/20 phase 6 step 21; admin extras per phase 4) ---
@@ -394,6 +495,7 @@ export class UsersComponent implements OnInit {
   /// VPN suspension (0↔1) of one account (Docs/22 D12): portal login and the
   /// other accounts stay untouched. A debt-blocked account (Docs/15 review
   /// phase) is system-only: it opens by settling the wallet debt, never here.
+  /// IDEAS 5 D1: offered from the user card only, not from the list row.
   toggleAccountVpn(account: UserAccountRow): void {
     if (
       this.busy ||
@@ -427,8 +529,8 @@ export class UsersComponent implements OnInit {
 
   // --- act on behalf (Docs/20 phase 6 step 21/22) ---
 
-  actOnBehalf(row: UserRow): void {
-    if (row.status === PanelUserStatus.Deactivated) return;
+  actOnBehalf(row?: UserRow): void {
+    if (!row || row.status === PanelUserStatus.Deactivated) return;
 
     if (this.isAdmin) {
       this.user_service.setExternalTarget({

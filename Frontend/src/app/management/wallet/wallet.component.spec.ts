@@ -2,7 +2,7 @@ import { provideHttpClient } from '@angular/common/http';
 import { HttpTestingController, provideHttpClientTesting } from '@angular/common/http/testing';
 import { ComponentFixture, TestBed } from '@angular/core/testing';
 import { provideNoopAnimations } from '@angular/platform-browser/animations';
-import { provideRouter } from '@angular/router';
+import { ActivatedRoute, convertToParamMap, provideRouter } from '@angular/router';
 import {
   BalanceDirection,
   BalanceStatus,
@@ -16,6 +16,9 @@ describe('WalletComponent (Docs/20 phase 6)', () => {
   let http: HttpTestingController;
   let fixture: ComponentFixture<WalletComponent>;
   let component: WalletComponent;
+
+  // the deep link of the user card (IDEAS 5 D7): /wallet?target=username
+  const route = { snapshot: { queryParamMap: convertToParamMap({}) } };
 
   const history: PagedResult<WalletTransaction> = {
     page: 1,
@@ -50,6 +53,7 @@ describe('WalletComponent (Docs/20 phase 6)', () => {
 
   beforeEach(() => {
     localStorage.clear();
+    route.snapshot.queryParamMap = convertToParamMap({});
     TestBed.configureTestingModule({
       providers: [
         provideHttpClient(),
@@ -57,6 +61,7 @@ describe('WalletComponent (Docs/20 phase 6)', () => {
         provideNoopAnimations(),
         provideRouter([]),
         { provide: API_BASE_URL, useValue: '/api' },
+        { provide: ActivatedRoute, useValue: route },
       ],
     });
     http = TestBed.inject(HttpTestingController);
@@ -76,6 +81,15 @@ describe('WalletComponent (Docs/20 phase 6)', () => {
     expect(component.rows.length).toBe(1);
     expect(component.statusTitle(history.items[0])).toBe('انجام‌شده');
     expect(component.directionTitle(history.items[0])).toBe('واریز');
+  });
+
+  it('a ?target= query string pre-selects the user for the first history read (IDEAS 5)', () => {
+    route.snapshot.queryParamMap = convertToParamMap({ target: 'someone' });
+    fixture.detectChanges();
+
+    flushHistory('someone');
+
+    expect(component.target).toBe('someone');
   });
 
   it('a purchase revoked by the debt cascade renders its rejected label (Docs/15 review phase)', () => {

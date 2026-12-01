@@ -1,16 +1,23 @@
 import { AccountRole, PanelUserStatus, VpnAccountStatus } from './user-info';
 
 /// One row of the management user list (backend `UserRowModel`, Docs/20
-/// phase 4 + Docs/22 §3.6): panel-user scalars with nested VPN accounts.
+/// phase 4 + Docs/22 §3.6 + IDEAS 5): panel-user scalars with nested VPN accounts.
 export interface UserRow {
   username: string;
   name?: string;
   surname?: string;
   email?: string;
+  mobile?: string | null;
+  isEmailValid?: boolean;
+  isMobileValid?: boolean;
   role: AccountRole;
   allowSelfService: boolean;
   status: PanelUserStatus;
   owner?: string;
+  /// Counted balance in the wire unit (thousand tomans) — admin only (IDEAS 5
+  /// D2): the key is absent from the payload for a manager and for a user
+  /// without wallet rows.
+  balance?: number;
   created: number;
   createdTitle: string;
   accounts: UserAccountRow[];
@@ -24,8 +31,16 @@ export interface UserAccountRow {
   realmName?: string | null;
   status: VpnAccountStatus;
   created: number;
+  /// False until the first purchase (IDEAS 5): the card prints «بدون پلن».
+  hasPlan?: boolean;
   simultaneousUser?: number;
   expirationDate?: number;
-  trafficLeft?: number;
+  /// Traffic figures are bytes on the wire; the client picks the unit (Docs/24 D8).
+  trafficLimit?: number | null;
+  trafficLeft?: number | null;
+  trafficUsed?: number | null;
+  /// Null on a settled renewal = unlimited time (IDEAS 1 semantics).
+  timeLimitInDays?: number | null;
+  rateLimitInMeg?: number | null;
   lastConnectTime?: number;
 }

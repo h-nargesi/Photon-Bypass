@@ -1,0 +1,19 @@
+<span class="account-line d-inline-flex align-items-center gap-1" tabindex="0"
+  [cTooltip]="summary" [cTooltipTrigger]="['hover', 'focus']">
+  <span class="ltr">{{ account.username }}</span>
+  @if (account.realmName) {
+    <small class="text-body-secondary">({{ account.realmName }})</small>
+  }
+  <c-badge [color]="statusColor(account.status)">{{ statusTitle(account.status) }}</c-badge>
+</span>
+
+<ng-template #summary>
+  <dl class="account-summary">
+    @for (entry of entries; track entry.key) {
+      @if (entry.label) {
+        <dt>{{ entry.label }}</dt>
+      }
+      <dd>{{ entry.value }}</dd>
+    }
+  </dl>
+</ng-template>

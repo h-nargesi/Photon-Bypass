@@ -159,10 +159,14 @@ internal class PanelUserRepositoryMoq : Mock<IPanelUserRepository>, IUnitLevelSe
                     .Take(page_size)
                     .Select(user => new UserOverviewModel
                     {
+                        Id = user.Id,
                         Username = user.Username,
                         Name = user.Name,
                         Surname = user.Surname,
                         Email = user.Email,
+                        Mobile = user.Mobile,
+                        IsEmailValid = user.IsEmailValid,
+                        IsMobileValid = user.IsMobileValid,
                         Role = user.Role,
                         AllowSelfService = user.UserType.HasFlag(UserTypes.AllowSelfService),
                         Status = user.Status,

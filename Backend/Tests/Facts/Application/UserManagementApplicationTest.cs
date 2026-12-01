@@ -59,6 +59,58 @@ public class UserManagementApplicationTest : UnitLevelServiceInitializer
     }
 
     [Fact]
+    public async Task GetList_Balance_IsCounted_AndOnlyForAdmin()
+    {
+        using var admin_scope = App.Services.CreateScope();
+        var provider = admin_scope.ServiceProvider;
+        var job_context = provider.GetRequiredService<IJobContext>();
+        var account_moq = provider.GetRequiredService<PanelUserRepositoryMoq>();
+        var wallet_moq = provider.GetRequiredService<WalletRepositoryMoq>();
+        var application = provider.GetRequiredService<IUserManagementApplication>();
+
+        account_moq.Data["User99"].Role = AccountRole.Admin;
+
+        // User6: a completed credit and an unreviewed one both count while the
+        // user has no rejected purchase (Docs/15 note 4)
+        wallet_moq.Data[6] =
+        [
+            new WalletEntity { Id = 8, UserId = 6, Amount = 800, Direction = BalanceDirection.Credit, Status = BalanceStatus.Completed, Description = "test" },
+            new WalletEntity { Id = 10, UserId = 6, Amount = 1600, Direction = BalanceDirection.Credit, Status = BalanceStatus.Verifying, Description = "test" },
+        ];
+
+        job_context.InjectJobContext(99, "User99", "User99");
+
+        var admin_row = (await application.GetList(null, 1)).Data!.Items.Single(row => row.Username == "User6");
+
+        admin_row.Balance.Should().Be(WalletRepositoryMoq.CountedBalance(wallet_moq.Data[6], true));
+        admin_row.Balance.Should().Be(2400);
+
+        // a rejected purchase (still counted) drops the unreviewed credit out
+        wallet_moq.Data[6].Add(new WalletEntity
+        {
+            Id = 11, UserId = 6, Amount = 100, Direction = BalanceDirection.Debit, Status = BalanceStatus.Rejected, Description = "test",
+        });
+
+        var after_rejection = (await application.GetList(null, 1)).Data!.Items.Single(row => row.Username == "User6");
+
+        after_rejection.Balance.Should().Be(WalletRepositoryMoq.CountedBalance(wallet_moq.Data[6], true));
+        after_rejection.Balance.Should().Be(700);
+
+        // a manager never gets a balance — the grouped read is not even issued
+        using var manager_scope = App.Services.CreateScope();
+        var manager_provider = manager_scope.ServiceProvider;
+        var manager_wallet_moq = manager_provider.GetRequiredService<WalletRepositoryMoq>();
+
+        manager_provider.GetRequiredService<PanelUserRepositoryMoq>().Data["User5"].Role = AccountRole.Manager;
+        manager_provider.GetRequiredService<IJobContext>().InjectJobContext(5, "User5", "User5");
+
+        var manager_list = (await manager_provider.GetRequiredService<IUserManagementApplication>().GetList(null, 1)).Data!;
+
+        manager_list.Items.Should().OnlyContain(row => row.Balance == null);
+        manager_wallet_moq.Verify(wallet => wallet.GetBalances(It.IsAny<IEnumerable<int>>()), Times.Never);
+    }
+
+    [Fact]
     public async Task Create_ManagerForcesOwnSubordinateUser()
     {
         using var scope = App.Services.CreateScope();
@@ -236,6 +288,36 @@ public class UserManagementApplicationTest : UnitLevelServiceInitializer
 
         await application.SetRole("User5", AccountRole.Manager);
 
+        Assert.Null(cache.Get("TargetArea|User5"));
+    }
+
+    [Fact]
+    public async Task Create_InvalidatesActorsTargetArea()
+    {
+        using var scope = App.Services.CreateScope();
+        var job_context = scope.ServiceProvider.GetRequiredService<IJobContext>();
+        var account_moq = scope.ServiceProvider.GetRequiredService<PanelUserRepositoryMoq>();
+        var cache = scope.ServiceProvider.GetRequiredService<IMemoryCache>();
+        var application = scope.ServiceProvider.GetRequiredService<IUserManagementApplication>();
+
+        account_moq.Data["User5"].Role = AccountRole.Manager;
+        job_context.InjectJobContext(5, "User5", "User5");
+
+        // the manager's login-time area, filled before the subordinate existed
+        cache.Set("TargetArea|User5", new TargetAreaModel(), TimeSpan.FromHours(1));
+
+        var result = await application.Create(new CreateUserModel
+        {
+            Username = "new_sub",
+            Password = "Passw0rd1",
+            Email = "new_sub@gmail.com",
+            Mobile = "+989120000001",
+        });
+
+        Assert.Equal(2, result.Code / 100);
+
+        // IDEAS 5 D9: the ?target= endpoints rebuild the area on the next call,
+        // so the fresh subordinate is reachable in the same session
         Assert.Null(cache.Get("TargetArea|User5"));
     }
 

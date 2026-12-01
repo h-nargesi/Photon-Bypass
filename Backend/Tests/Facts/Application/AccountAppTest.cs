@@ -1,5 +1,6 @@
 ﻿using FluentAssertions;
 using PhotonBypass.Application.Account;
+using PhotonBypass.Domain;
 using PhotonBypass.Domain.Account.Model;
 using PhotonBypass.ErrorHandler;
 using PhotonBypass.Test.Initializer;
@@ -66,6 +67,7 @@ public class AccountAppTest : UnitLevelServiceInitializer
     {
         using var scope = App.Services.CreateScope();
         var account_app = scope.ServiceProvider.GetRequiredService<IAccountApplication>();
+        var history_moq = scope.ServiceProvider.GetRequiredService<HistoryRepositoryMoq>();
         var result = await account_app.EditUser("User99", new EditUserModel
         {
             Firstname = nameof(EditUserModel.Firstname),
@@ -76,6 +78,62 @@ public class AccountAppTest : UnitLevelServiceInitializer
 
         Assert.NotNull(result);
         Assert.Equal(2, result.Code / 100);
+
+        // no job context → no actor → no audit row (IDEAS 5 D8)
+        Assert.Empty(history_moq.Data);
+    }
+
+    [Fact]
+    public async Task EditUser_ByAnotherUser_WritesManagementHistory()
+    {
+        using var scope = App.Services.CreateScope();
+        var provider = scope.ServiceProvider;
+        var account_app = provider.GetRequiredService<IAccountApplication>();
+        var account_moq = provider.GetRequiredService<PanelUserRepositoryMoq>();
+        var history_moq = provider.GetRequiredService<HistoryRepositoryMoq>();
+
+        provider.GetRequiredService<IJobContext>().InjectJobContext(5, "User5", "User6");
+
+        var result = await account_app.EditUser("User6", new EditUserModel
+        {
+            Firstname = "Edited",
+            Lastname = "ByManager",
+            Email = "user6@gmail.com",
+            Mobile = "+98916000006",
+        });
+
+        Assert.Equal(2, result.Code / 100);
+
+        // IDEAS 5 D8: a management edit is audited on the target like every
+        // other management operation (the mock ignores the issuer name)
+        var row = history_moq.Data.Should().ContainSingle().Which;
+        row.Target.Should().Be(account_moq.Data["User6"].Id);
+        row.Title.Should().Be("مدیریت");
+        row.Category.Should().Be(EventCategory.Action);
+    }
+
+    [Fact]
+    public async Task EditUser_SelfEdit_WritesNoHistory()
+    {
+        using var scope = App.Services.CreateScope();
+        var provider = scope.ServiceProvider;
+        var account_app = provider.GetRequiredService<IAccountApplication>();
+        var history_moq = provider.GetRequiredService<HistoryRepositoryMoq>();
+
+        provider.GetRequiredService<IJobContext>().InjectJobContext(99, "User99", "User99");
+
+        var result = await account_app.EditUser("User99", new EditUserModel
+        {
+            Firstname = "Self",
+            Lastname = "Edited",
+            Email = "user1@gmail.com",
+            Mobile = "+989113456789",
+        });
+
+        Assert.Equal(2, result.Code / 100);
+
+        // the self-service path stays history-free as today
+        Assert.Empty(history_moq.Data);
     }
 
     [Fact]

@@ -58,6 +58,11 @@ export class UserService extends ApiBaseService {
     return this.currentTargetUser?.username;
   }
 
+  /// The acting (logged-in) user — never the on-behalf target.
+  get username(): string | undefined {
+    return this.current_user?.username;
+  }
+
   get hasSubUsers(): boolean {
     return this.current_user?.targetArea ? true : false;
   }

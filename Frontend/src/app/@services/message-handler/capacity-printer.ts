@@ -31,3 +31,9 @@ export function printCapacity(bytes?: number): string {
 
   return `${capacity_formatter.format(value)} B`;
 }
+
+/// Traffic twin of printCapacity (Docs/24 D8): lists, tooltips and reports
+/// print the largest fitting unit — only input forms use a fixed GB unit.
+export function printTraffic(bytes?: number): string {
+  return printCapacity(bytes);
+}

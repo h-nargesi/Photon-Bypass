@@ -22,6 +22,7 @@ class UserManagementApplication(
     Lazy<IPlanStateRepository> plan_state_repo,
     Lazy<IAccountApplication> account_app,
     Lazy<IHistoryRepository> history_repo,
+    Lazy<IWalletRepository> wallet_repo,
     Lazy<ISelfServiceGuard> self_service_guard,
     Lazy<IAccessService> access,
     Lazy<IAccountRadiusSyncService> account_radius_srv,
@@ -44,6 +45,8 @@ class UserManagementApplication(
     private Lazy<IAccountApplication> AccountApp { get; } = account_app;
 
     private Lazy<IHistoryRepository> HistoryRepo { get; } = history_repo;
+
+    private Lazy<IWalletRepository> WalletRepo { get; } = wallet_repo;
 
     private Lazy<ISelfServiceGuard> SelfServiceGuard { get; } = self_service_guard;
 
@@ -76,16 +79,27 @@ class UserManagementApplication(
         // paged query, never per-row
         var accounts = await VpnAccountRepo.Value.GetAccountsOverview(rows.Select(row => row.Username));
 
+        // IDEAS 5 D2: balances are admin-only (Docs/20 §3 — a manager never
+        // sees a wallet); one grouped read for the page, never per-row, and
+        // through the counted-row rule (Docs/15 note 4) like the receipts queue
+        var balances = actor.Role == AccountRole.Admin
+            ? await WalletRepo.Value.GetBalances(rows.Select(row => row.Id))
+            : null;
+
         var items = rows.Select(row => new UserRowModel
         {
             Username = row.Username,
             Name = row.Name,
             Surname = row.Surname,
             Email = row.Email,
+            Mobile = row.Mobile,
+            IsEmailValid = row.IsEmailValid,
+            IsMobileValid = row.IsMobileValid,
             Role = row.Role,
             AllowSelfService = row.AllowSelfService,
             Status = row.Status,
             Owner = row.Owner,
+            Balance = balances?.GetValueOrDefault(row.Id),
             Created = row.Created,
             CreatedTitle = row.Created.ToPersianString(),
             Accounts = accounts.Where(account => account.Owner == row.Username)
@@ -97,9 +111,14 @@ class UserManagementApplication(
                     RealmName = account.RealmName,
                     Status = account.Status,
                     Created = account.Created,
+                    HasPlan = account.HasPlan,
                     SimultaneousUser = account.SimultaneousUser,
                     ExpirationDate = account.ExpirationDate,
+                    TrafficLimit = account.TrafficLimit,
                     TrafficLeft = account.TrafficLeft,
+                    TrafficUsed = account.TrafficUsed,
+                    TimeLimitInDays = account.TimeLimitInDays,
+                    RateLimitInMeg = account.RateLimitInMeg,
                     LastConnectTime = account.LastConnectTime,
                 })
                 .ToList(),
@@ -180,6 +199,12 @@ class UserManagementApplication(
         await PanelUserRepo.Save(account);
 
         await SaveHistory(account.Id, "کاربر جدید ساخته شد.");
+
+        // IDEAS 5 D9: the `?target=` endpoints (full-info, edit-user,
+        // telegram-link) check the actor's cached target area, which was
+        // filled at login — drop it so the new subordinate is reachable in
+        // this session (the /api/user/* endpoints check the relationship live)
+        Access.Value.InvalidateTargetArea(actor.Username);
 
         Log.Information("User created by {0}: username={1}, owner={2}, role={3}, self-service={4}",
             actor.Username, account.Username, account.Owner, account.Role, model.AllowSelfService);

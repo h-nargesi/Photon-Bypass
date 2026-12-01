@@ -21,6 +21,7 @@ import {
   SpinnerComponent,
 } from '@coreui/angular';
 import { IconDirective } from '@coreui/icons-angular';
+import { ActivatedRoute } from '@angular/router';
 import { ICON_SUBSET } from '../../@icons';
 import {
   BalanceDirection,
@@ -95,6 +96,7 @@ export class WalletComponent implements OnInit {
     private readonly service: WalletService,
     private readonly messages: MessageService,
     private readonly translation: TranslationService,
+    private readonly route: ActivatedRoute,
   ) {}
 
   get rows(): WalletTransaction[] {
@@ -102,6 +104,8 @@ export class WalletComponent implements OnInit {
   }
 
   ngOnInit(): void {
+    // deep link from the user card (IDEAS 5 D7): /wallet?target=username
+    this.target = this.route.snapshot.queryParamMap.get('target') ?? '';
     this.loadHistory();
   }
 

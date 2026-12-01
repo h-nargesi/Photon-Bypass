@@ -1,0 +1,9 @@
+section h6 {
+  font-weight: 600;
+}
+
+dl.row {
+  dt {
+    color: var(--cui-secondary-color, rgba(44, 56, 74, 0.68));
+  }
+}

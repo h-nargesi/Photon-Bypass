@@ -3,6 +3,7 @@ import {
   bytesToGigabytes,
   gigabytesToBytes,
   printCapacity,
+  printTraffic,
 } from './capacity-printer';
 
 describe('capacity-printer (Docs/24 D3)', () => {
@@ -52,5 +53,11 @@ describe('capacity-printer (Docs/24 D3)', () => {
     expect(printCapacity(undefined)).toBe(`${fa.format(0)} B`);
     expect(printCapacity(Number.NaN)).toBe(`${fa.format(0)} B`);
     expect(printCapacity(-5)).toBe(`${fa.format(0)} B`);
+  });
+
+  it('printTraffic prints the largest fitting unit for lists, tooltips and reports (Docs/24 D8)', () => {
+    expect(printTraffic(25 * BYTES_PER_GIGABYTE)).toBe(`${fa.format(25)} GB`);
+    expect(printTraffic(300 * 1024 ** 2)).toBe(`${fa.format(300)} MB`);
+    expect(printTraffic(0)).toBe(`${fa.format(0)} B`);
   });
 });

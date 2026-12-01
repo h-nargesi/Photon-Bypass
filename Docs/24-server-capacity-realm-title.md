@@ -1,8 +1,8 @@
 # Docs/24 — Byte-Based Server Capacity & Customer-Facing Realm Title Decision Record
 
-> Status: **implemented** (schema, backend, frontend, tests).
+> Status: **implemented** (schema, backend, frontend, tests). Decisions D1–D8 (D8 added 2026-12-01 by IDEAS 5).
 > Source plan: local planning session (the plan file lives in the untracked `.kilo/plans/` folder and is not committed).
-> Persian summary: تغییرنام `Server.BandWidth` به `Server.CapacityBytes` (واحد بایت؛ فقط فرم ادمین گیگابایت می‌گیرد و تبدیل می‌کند) + افزودن `Realm.Title` به‌عنوان متن نمایشی سرور برای مشتری؛ `Realm.Name` شناسه‌ی سیستمی می‌ماند.
+> Persian summary: تغییرنام `Server.BandWidth` به `Server.CapacityBytes` (واحد بایت؛ فقط فرم ادمین گیگابایت می‌گیرد و تبدیل می‌کند) + افزودن `Realm.Title` به‌عنوان متن نمایشی سرور برای مشتری؛ `Realm.Name` شناسه‌ی سیستمی می‌ماند. **D8 (IDEAS 5)**: قاعده‌ی واحد — فرم‌های ورودی GB ثابت، هر لیست/tooltip/گزارش بزرگ‌ترین واحد متناسب از یک formatter (`printTraffic`/`printCapacity`)، بایت روی wire.
 
 ---
 
@@ -31,6 +31,7 @@ Two naming gaps surfaced while the first real servers were being registered:
 | D5 | **`Realm.Title NVARCHAR(50) NULL`** is the customer-facing text. `Realm.Name` stays the ≤ 15-char system identifier. `RealmEntity.DisplayTitle` = trimmed `Title`, else `Name` — an untitled realm behaves exactly as before. |
 | D6 | **Only `DisplayTitle` reaches customers**: `RealmChoiceModel.Title` (`GET /api/plan/realms`) and `UserVpnAccountModel.RealmTitle` / `VpnAccountSummaryModel.RealmTitle` (login answer, `GET /api/account/get-user`, `GET /api/vpn/accounts`). `Name` stays on the wire next to it for diagnostics. Admin views keep `Name` (§4). |
 | D7 | **The OpenVPN `setenv FRIENDLY_NAME` takes `DisplayTitle`** ("All" when there is no realm) and is sanitized **where the config text is written** (`ServerManagementService.SetDomain`): `Title` is free text, so quotes, backslashes and control characters are dropped — a quote or backslash would end the string early, a control character would start a new directive. |
+| D8 | **Unit rule (IDEAS 5 D4, 2026-12-01; may change later).** Input forms use a **fixed GB unit** (renewal form, server capacity form — D3); every **list, tooltip and report prints the largest fitting unit** through one formatter — `printCapacity` for server capacity, its traffic twin `printTraffic` for account traffic (same 1024 ladder B/KB/MB/GB/TB, fa-IR digits, ≤ 1 fraction digit). Bytes stay the only wire/database unit (D2). The users list tooltip and the user card go through `accountSummary`, which calls `printTraffic` and nothing else — raw bytes are never printed. |
 
 ## 3. Implementation notes
 
@@ -64,6 +65,7 @@ Two naming gaps surfaced while the first real servers were being registered:
 | Admin servers list / form | `CapacityBytes` — formatted in the list, GB in the form | D3 |
 | Admin server list, column `Realm` | `Realm.Name` | unchanged (system identifier) |
 | Admin users list (`(realm)` next to each account) | `Realm.Name` | unchanged |
+| Admin users list, account tooltip (`UserAccountRowComponent`) + user card (`UserDetailModalComponent`) | `accountSummary(account)`: «بدون پلن» until the first purchase, else expiry / days / traffic left / traffic limit / traffic used / simultaneous users / rate limit / last connect / created — traffic in the largest fitting unit via `printTraffic` | D8 (IDEAS 5) |
 | Capacity alarms, logs | `Realm.Name` | unchanged |
 | `RealmCapacityModel` | `Name` + `Title` (feeds `GetRealms`) | D6 |
 

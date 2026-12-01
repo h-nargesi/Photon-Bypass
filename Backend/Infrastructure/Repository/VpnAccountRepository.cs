@@ -154,11 +154,18 @@ class VpnAccountRepository(LocalDbContext context) : EditableRepository<VpnAccou
                           , va.{nameof(VpnAccountEntity.RealmId)}
                           , realm.{nameof(RealmEntity.Name)} as {nameof(UserAccountOverviewModel.RealmName)}
                           , va.{nameof(VpnAccountEntity.Status)}
-                          , va.{nameof(VpnAccountEntity.Created)}
-                          , state.{nameof(UserAccountOverviewModel.SimultaneousUser)}
-                          , state.{nameof(UserAccountOverviewModel.ExpirationDate)}
-                          , state.{nameof(UserAccountOverviewModel.TrafficLeft)}
-                          , state.{nameof(UserAccountOverviewModel.LastConnectTime)}
+                           , va.{nameof(VpnAccountEntity.Created)}
+                           -- SimultaneousUser is NOT NULL on Renewal: its NULL marks an account without a renewal
+                           -- (PlanState.Id is always the account id, so it cannot tell the two apart)
+                           , case when state.{nameof(UserAccountOverviewModel.SimultaneousUser)} is null then 0 else 1 end as {nameof(UserAccountOverviewModel.HasPlan)}
+                           , state.{nameof(UserAccountOverviewModel.SimultaneousUser)}
+                           , state.{nameof(UserAccountOverviewModel.ExpirationDate)}
+                           , state.{nameof(UserAccountOverviewModel.TrafficLimit)}
+                           , state.{nameof(UserAccountOverviewModel.TrafficLeft)}
+                           , state.{nameof(UserAccountOverviewModel.TrafficUsed)}
+                           , state.{nameof(UserAccountOverviewModel.TimeLimitInDays)}
+                           , state.{nameof(UserAccountOverviewModel.RateLimitInMeg)}
+                           , state.{nameof(UserAccountOverviewModel.LastConnectTime)}
                    from {TableName} va
                    join {PanelUserRepository.TableName} pu on va.{nameof(VpnAccountEntity.UserId)} = pu.{nameof(PanelUserEntity.Id)}
                    left join {RealmRepository.TableName} realm on va.{nameof(VpnAccountEntity.RealmId)} = realm.{nameof(RealmEntity.Id)}

@@ -1,3 +1,28 @@
 .users-table table {
   width: 100%;
 }
+
+// @coreui/icons has no vertical options glyph in the free set (B7)
+.icon-vertical {
+  transform: rotate(90deg);
+}
+
+.username-link {
+  padding: 0;
+  border: 0;
+  background: none;
+  color: rgb(var(--cui-link-color-rgb, 88, 86, 214));
+  cursor: pointer;
+
+  &:hover,
+  &:focus-visible {
+    color: rgb(var(--cui-link-hover-color-rgb, 70, 69, 171));
+    text-decoration: underline;
+  }
+}
+
+// Material cells clip their content (overflow: hidden); the ⋮ menu is
+// positioned inside its own cell, so the actions column lets it out of the row
+.users-table td.actions-cell {
+  overflow: visible;
+}

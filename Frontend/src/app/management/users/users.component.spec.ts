@@ -6,10 +6,14 @@ import {
 } from '@angular/common/http/testing';
 import { Component } from '@angular/core';
 import { ComponentFixture, TestBed } from '@angular/core/testing';
+import { By } from '@angular/platform-browser';
 import { provideNoopAnimations } from '@angular/platform-browser/animations';
 import { Router, provideRouter } from '@angular/router';
 import { AccountRole, PanelUserStatus, VpnAccountStatus, PagedResult, UserRow } from '../../@models';
 import { API_BASE_URL, UserService } from '../../@services';
+import { accountStatusColor, accountStatusTitle } from './account-status';
+import { MenuItem } from './menu-item';
+import { UserDetailModalComponent } from './user-detail-modal.component';
 import { UsersComponent } from './users.component';
 
 @Component({ template: '' })
@@ -33,6 +37,7 @@ describe('UsersComponent (Docs/20 phase 6)', () => {
         name: 'Sub',
         surname: 'One',
         email: 's1@t.l',
+        mobile: '+989120000001',
         role: AccountRole.User,
         allowSelfService: true,
         status: PanelUserStatus.Active,
@@ -47,9 +52,14 @@ describe('UsersComponent (Docs/20 phase 6)', () => {
             realmName: 'R1',
             status: VpnAccountStatus.Active,
             created: 1700000000000,
+            hasPlan: true,
             simultaneousUser: 2,
             expirationDate: 1893456000000,
-            trafficLeft: 25,
+            // bytes on the wire (Docs/24 D8) — the row prints the largest unit
+            trafficLeft: 25 * 1024 ** 3,
+            trafficLimit: 30 * 1024 ** 3,
+            trafficUsed: 5 * 1024 ** 3,
+            timeLimitInDays: 120,
           },
         ],
       },
@@ -148,6 +158,25 @@ describe('UsersComponent (Docs/20 phase 6)', () => {
     expect(component.isAdmin).toBeFalse();
     expect(component.displayedColumns).not.toContain('role');
     expect(component.displayedColumns).not.toContain('owner');
+  });
+
+  it('drops the email column and keeps the balance column admin-only (IDEAS 5)', async () => {
+    await primeUser(AccountRole.Manager);
+    fixture.detectChanges();
+    flushList();
+
+    // the email stays searchable server-side and shows in the card only
+    expect(component.displayedColumns).not.toContain('email');
+    expect(component.displayedColumns).not.toContain('balance');
+
+    // the same list as the admin — a fresh session for the acting user
+    user_service.reload();
+    await primeUser(AccountRole.Admin);
+    fixture.detectChanges();
+
+    expect(component.isAdmin).toBeTrue();
+    expect(component.displayedColumns).toContain('balance');
+    expect(component.displayedColumns.indexOf('owner') + 1).toBe(component.displayedColumns.indexOf('balance'));
   });
 
   it('shows the role and owner columns for the admin', async () => {
@@ -335,9 +364,14 @@ describe('UsersComponent (Docs/20 phase 6)', () => {
       req => req.method === 'POST' && req.url === '/api/user/set-account-status',
     );
 
-    expect(component.accountStatusTitle(VpnAccountStatus.Blocked)).toBe('مسدود (بدهی)');
-    expect(component.accountStatusColor(VpnAccountStatus.Blocked)).toBe('dark');
-    expect(component.accountStatusTitle(VpnAccountStatus.Deactivated)).toBe('غیرفعال');
+    expect(accountStatusTitle(VpnAccountStatus.Blocked)).toBe('مسدود (بدهی)');
+    expect(accountStatusColor(VpnAccountStatus.Blocked)).toBe('dark');
+    expect(accountStatusTitle(VpnAccountStatus.Deactivated)).toBe('غیرفعال');
+
+    // IDEAS 5 D1: the toggle left the list row — one account line, no button
+    fixture.detectChanges();
+    const row = fixture.nativeElement.querySelector('app-user-account-row')!;
+    expect(row.querySelectorAll('button').length).toBe(0);
   });
 
   it('set-self-service toggles the independence flag', async () => {
@@ -464,5 +498,164 @@ describe('UsersComponent (Docs/20 phase 6)', () => {
     component.actOnBehalf(component.rows[1]);
 
     expect(navigate_spy).not.toHaveBeenCalled();
+  });
+
+  // --- ⋮ menu + user card (IDEAS 5) ---
+
+  const keys = (items: MenuItem[]) => items.map(item => item.key);
+
+  it('each row has exactly one ⋮ toggle and the on-behalf button outside the menu', async () => {
+    await primeUser(AccountRole.Manager);
+    fixture.detectChanges();
+    flushList();
+    fixture.detectChanges();
+
+    const table: HTMLElement = fixture.nativeElement.querySelector('table')!;
+
+    // one menu per row, four entries each for a manager (details, password, self-service, status)
+    expect(table.querySelectorAll('c-dropdown').length).toBe(2);
+    expect(table.querySelectorAll('c-dropdown button[cdropdowntoggle]').length).toBe(2);
+    expect(table.querySelectorAll('c-dropdown ul[cdropdownmenu] li').length).toBe(8);
+
+    // "act on behalf" stays a visible button of the row, next to the menu
+    const on_behalf = table.querySelectorAll<HTMLButtonElement>('td.actions-cell > button');
+    expect(on_behalf.length).toBe(2);
+    expect(on_behalf[0].closest('c-dropdown')).toBeNull();
+
+    // the username opens the card (D6)
+    const links = table.querySelectorAll<HTMLButtonElement>('td .username-link');
+    expect(links.length).toBe(2);
+    expect(links[0].textContent!.trim()).toBe('sub1');
+  });
+
+  it('the manager menu offers details, password, self-service and status', async () => {
+    await primeUser(AccountRole.Manager);
+    fixture.detectChanges();
+    flushList();
+
+    const items = component.menuItems(component.rows[0]);
+
+    expect(keys(items)).toEqual(['details', 'password', 'self-service', 'status']);
+    expect(items.find(item => item.key === 'self-service')!.label).toBe('management.users.actions.make-dependent');
+    expect(items.find(item => item.key === 'status')!.label).toBe('management.users.actions.deactivate');
+
+    // the deactivated row offers the opposite labels
+    const inactive = component.menuItems(component.rows[1]);
+    expect(inactive.find(item => item.key === 'self-service')!.label).toBe('management.users.actions.make-independent');
+    expect(inactive.find(item => item.key === 'status')!.label).toBe('management.users.actions.activate');
+  });
+
+  it('the admin menu adds role/owner on non-admin rows and hides password/status on its own row', async () => {
+    await primeUser(AccountRole.Admin);
+    fixture.detectChanges();
+    flushList();
+
+    expect(keys(component.menuItems(component.rows[0]))).toEqual([
+      'details', 'password', 'self-service', 'status', 'role', 'owner',
+    ]);
+
+    // D9/D13: the server refuses self password/status/role changes
+    const own: UserRow = { ...component.rows[0], username: 'main', role: AccountRole.Admin };
+    expect(keys(component.menuItems(own))).toEqual(['details', 'self-service']);
+  });
+
+  it('the card renders the menu without its details entry — nothing without a row', async () => {
+    await primeUser(AccountRole.Manager);
+    fixture.detectChanges();
+    flushList();
+
+    expect(component.detailActions()).toEqual([]);
+
+    const items = component.detailActions(component.rows[0]);
+    expect(keys(items)).toEqual(['password', 'self-service', 'status']);
+  });
+
+  it('openDetail opens the card on the row, bound to the shared action list', async () => {
+    await primeUser(AccountRole.Manager);
+    fixture.detectChanges();
+    flushList();
+
+    component.openDetail(component.rows[0]);
+    fixture.detectChanges();
+
+    expect(component.detail_visible).toBeTrue();
+    expect(component.detail_row).toBe(component.rows[0]);
+
+    const card = fixture.debugElement.query(By.directive(UserDetailModalComponent))!;
+    expect(card.componentInstance.visible).toBeTrue();
+    expect(card.componentInstance.row).toBe(component.rows[0]);
+    expect(keys(card.componentInstance.actions)).toEqual(['password', 'self-service', 'status']);
+  });
+
+  it('a dialog-opening card action closes the card first; a toggle keeps it open', async () => {
+    await primeUser(AccountRole.Manager);
+    fixture.detectChanges();
+    flushList();
+
+    const row = component.rows[0];
+    component.openDetail(row);
+
+    component.runFromDetail(component.detailActions(row).find(item => item.key === 'password')!);
+    expect(component.detail_visible).toBeFalse();
+    expect(component.password_visible).toBeTrue();
+    expect(component.selected).toBe(row);
+    component.password_visible = false;
+
+    component.openDetail(row);
+    component.runFromDetail(component.detailActions(row).find(item => item.key === 'status')!);
+    expect(component.detail_visible).toBeTrue();
+
+    const request = http.expectOne(
+      req => req.method === 'POST' && req.url === '/api/user/set-status',
+    );
+    expect(request.request.body).toEqual({ target: 'sub1', status: PanelUserStatus.Deactivated });
+    request.flush({ code: 200, message: 'غیرفعال شد' }, { status: 200, statusText: 'OK' });
+
+    flushList();
+    expect(component.detail_visible).toBeTrue();
+  });
+
+  it('a card save reloads the list and keeps the card on the refreshed row', async () => {
+    await primeUser(AccountRole.Manager);
+    fixture.detectChanges();
+    flushList();
+
+    component.openDetail(component.rows[0]);
+
+    component.onDetailSaved();
+
+    // the list reloads once with fresh objects (the test backend hands the
+    // fixture object through by reference); the card follows the refreshed row
+    const refreshed = { ...page, items: [{ ...page.items[0], name: 'Server' }, page.items[1]] };
+    http
+      .expectOne(req => req.method === 'GET' && req.url === '/api/user/list')
+      .flush({ code: 200, data: refreshed }, { status: 200, statusText: 'OK' });
+
+    expect(component.detail_visible).toBeTrue();
+    expect(component.detail_row).toBe(component.rows[0]);
+    expect(component.detail_row?.name).toBe('Server');
+    expect(component.detail_row?.username).toBe('sub1');
+  });
+
+  it('the card closes when its user leaves the page', async () => {
+    await primeUser(AccountRole.Manager);
+    fixture.detectChanges();
+    flushList();
+
+    component.openDetail(component.rows[1]);
+    expect(component.detail_visible).toBeTrue();
+
+    // e.g. a narrowed search that no longer matches the user
+    component.search = 'nothing-matches';
+    component.applySearch();
+
+    const request = http.expectOne(req => req.method === 'GET' && req.url === '/api/user/list');
+    request.flush(
+      { code: 200, data: { ...page, totalCount: 0, items: [] } },
+      { status: 200, statusText: 'OK' },
+    );
+
+    expect(component.detail_visible).toBeFalse();
+    expect(component.detail_row).toBeUndefined();
   });
 });

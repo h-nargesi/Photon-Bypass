@@ -15,6 +15,12 @@ public class UserRowModel
 
     public string? Email { get; set; }
 
+    public string? Mobile { get; set; }
+
+    public bool IsEmailValid { get; set; }
+
+    public bool IsMobileValid { get; set; }
+
     public AccountRole Role { get; set; }
 
     public bool AllowSelfService { get; set; }
@@ -22,6 +28,14 @@ public class UserRowModel
     public PanelUserStatus Status { get; set; }
 
     public string? Owner { get; set; }
+
+    /// <summary>
+    /// Counted wallet balance in the wire unit (Docs/15 note 4), admin only
+    /// (IDEAS 5 D2, Docs/20 §3 — a manager never sees a wallet): the key is
+    /// omitted from the payload for managers and for a user without wallet rows.
+    /// </summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public int? Balance { get; set; }
 
     [JsonConverter(typeof(UnixTimestampConverter))]
     public DateTime Created { get; set; }
@@ -50,12 +64,25 @@ public class UserAccountRowModel
 
     // Latest plan summary (null when the account never renewed)
 
+    /// <summary>Whether the account ever renewed (IDEAS 5): false → the card prints «بدون پلن».</summary>
+    public bool HasPlan { get; set; }
+
     public byte? SimultaneousUser { get; set; }
 
     [JsonConverter(typeof(UnixTimestampConverter))]
     public DateTime? ExpirationDate { get; set; }
 
+    /// <summary>Traffic figures are bytes on the wire; the client picks the display unit (Docs/24 D8).</summary>
+    public long? TrafficLimit { get; set; }
+
     public long? TrafficLeft { get; set; }
+
+    public long? TrafficUsed { get; set; }
+
+    /// <summary>Length of the latest renewal in days; null on the settled renewal = unlimited time (IDEAS 1).</summary>
+    public short? TimeLimitInDays { get; set; }
+
+    public int? RateLimitInMeg { get; set; }
 
     [JsonConverter(typeof(UnixTimestampConverter))]
     public DateTime? LastConnectTime { get; set; }

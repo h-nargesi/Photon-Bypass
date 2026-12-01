@@ -107,6 +107,24 @@ class AccountApplication(
 
         await PanelUserRepo.Save(account);
 
+        // IDEAS 5 D8: a management edit (actor ≠ target) is audited like
+        // every other management operation; the self-service path stays
+        // history-free as today. An empty actor means "no job context" (unit
+        // tests) — no row either.
+        var actor = JobContext.Value.Username;
+
+        if (!string.IsNullOrEmpty(actor) && actor != target)
+        {
+            await HistoryRepo.Value.Save(actor, new HistoryEntity
+            {
+                Target = account.Id,
+                Category = EventCategory.Action,
+                Type = EventType.Information,
+                Title = "مدیریت",
+                Description = "اطلاعات پروفایل کاربر ویرایش شد.",
+            });
+        }
+
         return ApiResult.Success("ذخیره شد.");
     }
 

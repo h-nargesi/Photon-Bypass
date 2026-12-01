@@ -25,7 +25,9 @@
               <th mat-header-cell *matHeaderCellDef>
                 {{ "management.users.columns.username" | translate }}
               </th>
-              <td mat-cell *matCellDef="let row" class="ltr">{{ row.username }}</td>
+              <td mat-cell *matCellDef="let row" class="ltr">
+                <button type="button" class="username-link" (click)="openDetail(row)">{{ row.username }}</button>
+              </td>
             </ng-container>
 
             <ng-container matColumnDef="fullname">
@@ -33,13 +35,6 @@
                 {{ "management.users.columns.fullname" | translate }}
               </th>
               <td mat-cell *matCellDef="let row">{{ fullname(row) || "—" }}</td>
-            </ng-container>
-
-            <ng-container matColumnDef="email">
-              <th mat-header-cell *matHeaderCellDef>
-                {{ "management.users.columns.email" | translate }}
-              </th>
-              <td mat-cell *matCellDef="let row" class="ltr">{{ row.email || "—" }}</td>
             </ng-container>
 
             <ng-container matColumnDef="role">
@@ -82,36 +77,26 @@
               <td mat-cell *matCellDef="let row" class="ltr">{{ row.owner || "—" }}</td>
             </ng-container>
 
-            <ng-container matColumnDef="plan">
+            <!-- IDEAS 5 D2: admin only — the key never reaches a manager -->
+            <ng-container matColumnDef="balance">
+              <th mat-header-cell *matHeaderCellDef>
+                {{ "management.users.columns.balance" | translate }}
+              </th>
+              <td mat-cell *matCellDef="let row" class="digits">{{ money(row.balance) }}</td>
+            </ng-container>
+
+            <!-- IDEAS 5 D3: one compact line per account, the plan behind a tooltip -->
+            <ng-container matColumnDef="accounts">
               <th mat-header-cell *matHeaderCellDef>
                 {{ "management.users.columns.accounts" | translate }}
               </th>
-              <td mat-cell *matCellDef="let row" class="digits">
+              <td mat-cell *matCellDef="let row">
                 @if (row.accounts.length === 0) {
-                  {{ "management.users.plan.none" | translate }}
+                  <span class="text-body-secondary">{{ "management.users.messages.no-accounts" | translate }}</span>
                 }
                 @for (account of row.accounts; track account.id) {
-                  <div class="d-flex align-items-center gap-1 border-bottom py-1">
-                    <span class="ltr">{{ account.username }}</span>
-                    <small class="text-body-secondary">({{ account.realmName }})</small>
-                    <c-badge [color]="accountStatusColor(account.status)">
-                      {{ accountStatusTitle(account.status) }}
-                    </c-badge>
-                    @if (account.expirationDate !== undefined && account.expirationDate !== null) {
-                      — {{ accountExpirationTitle(account) }}
-                      @if (account.trafficLeft !== undefined && account.trafficLeft !== null) {
-                        — {{ "management.users.plan.traffic" | translate : [account.trafficLeft.toString()] }}
-                      }
-                      @if (account.simultaneousUser) {
-                        — {{ "management.users.plan.users" | translate : [account.simultaneousUser.toString()] }}
-                      }
-                    }
-                    <button cButton size="sm" color="light" class="ms-auto"
-                      [disabled]="busy || account.status === 2 || account.status === 3"
-                      [cTooltip]="'management.users.actions.toggle-vpn' | translate"
-                      (click)="toggleAccountVpn(account)">
-                      <svg [cIcon]="account.status === 1 ? icons.cilCheckCircle : icons.cilBan"></svg>
-                    </button>
+                  <div class="py-1 border-bottom">
+                    <app-user-account-row [account]="account" />
                   </div>
                 }
               </td>
@@ -128,33 +113,27 @@
               <th mat-header-cell *matHeaderCellDef>
                 {{ "management.users.columns.actions" | translate }}
               </th>
-              <td mat-cell *matCellDef="let row" class="d-flex gap-1">
+              <td mat-cell *matCellDef="let row" class="actions-cell d-flex gap-1">
                 <button cButton size="sm" color="light" [disabled]="busy || row.status === 2"
                   [cTooltip]="'management.users.actions.on-behalf' | translate" (click)="actOnBehalf(row)">
                   <svg [cIcon]="icons.cilUser"></svg>
                 </button>
-                <button cButton size="sm" color="light" [disabled]="busy"
-                  [cTooltip]="'management.users.actions.set-password' | translate" (click)="openPassword(row)">
-                  <svg [cIcon]="icons.cilLockLocked"></svg>
-                </button>
-                <button cButton size="sm" color="light" [disabled]="busy"
-                  [cTooltip]="'management.users.actions.toggle-self-service' | translate" (click)="toggleSelfService(row)">
-                  <svg [cIcon]="row.allowSelfService ? icons.cilUserUnfollow : icons.cilUserFollow"></svg>
-                </button>
-                <button cButton size="sm" color="light" [disabled]="busy"
-                  [cTooltip]="'management.users.actions.toggle-active' | translate" (click)="toggleActive(row)">
-                  <svg [cIcon]="row.status === 2 ? icons.cilCheckCircle : icons.cilXCircle"></svg>
-                </button>
-                @if (isAdmin && row.role !== 2) {
-                  <button cButton size="sm" color="light" [disabled]="busy"
-                    [cTooltip]="'management.users.actions.set-role' | translate" (click)="openRole(row)">
-                    <svg [cIcon]="icons.cilPeople"></svg>
+                <c-dropdown variant="btn-group" [popperOptions]="{ placement: 'bottom-end' }">
+                  <button cButton cDropdownToggle size="sm" color="light" [caret]="false" [disabled]="busy"
+                    [attr.aria-label]="'management.users.actions.more' | translate">
+                    <svg [cIcon]="icons.cilOptions" class="icon-vertical"></svg>
                   </button>
-                  <button cButton size="sm" color="light" [disabled]="busy"
-                    [cTooltip]="'management.users.actions.set-owner' | translate" (click)="openOwner(row)">
-                    <svg [cIcon]="icons.cilShare"></svg>
-                  </button>
-                }
+                  <ul cDropdownMenu>
+                    @for (item of menuItems(row); track item.key) {
+                      <li>
+                        <button cDropdownItem type="button" [disabled]="busy" (click)="item.run(row)">
+                          <svg [cIcon]="item.icon" class="me-2"></svg>
+                          {{ item.label | translate }}
+                        </button>
+                      </li>
+                    }
+                  </ul>
+                </c-dropdown>
               </td>
             </ng-container>
 
@@ -339,3 +318,9 @@
     </button>
   </c-modal-footer>
 </c-modal>
+
+<!-- user card (IDEAS 5 D7) -->
+<app-user-detail-modal [(visible)]="detail_visible" [row]="detail_row" [busy]="busy"
+  [actions]="detailActions(detail_row)" (action)="runFromDetail($event)"
+  (accountToggled)="toggleAccountVpn($event)" (saved)="onDetailSaved()" (onBehalf)="actOnBehalf($event)">
+</app-user-detail-modal>

@@ -53,6 +53,10 @@ public class UserManagementTest(ProgramLevelInitializer.Factory factory) : HttpH
         Assert.Contains(ParseItems(manager_list), row => row["username"] == fixture.Inactive);
         Assert.DoesNotContain(ParseItems(manager_list), row => row["username"] == "um_user43");
 
+        // IDEAS 5 D2: a manager never receives a wallet balance — the key is
+        // absent from the payload, not merely null
+        Assert.All(ParseItems(manager_list), row => Assert.False(row.ContainsKey("balance")));
+
         // search narrows by username fragment
         var search = await UserList(fixture.Inactive);
 
@@ -73,6 +77,16 @@ public class UserManagementTest(ProgramLevelInitializer.Factory factory) : HttpH
         var admin_list = await UserList("admin");
 
         Assert.Contains(ParseItems(admin_list), row => row["username"] == "admin");
+
+        // …and the balance column: a +5 credit on the subordinate lands on its
+        // row through the counted-balance read
+        await WalletAdjust(fixture.Subordinate, 1, 5, "test");
+
+        var funded = ParseItems(await UserList(fixture.Subordinate))
+            .Single(row => row["username"] == fixture.Subordinate);
+
+        Assert.True(funded.ContainsKey("balance"));
+        Assert.Equal("5", funded["balance"]);
 
         var admin_scoped = await UserList(fixture.Inactive);
 
@@ -129,6 +143,39 @@ public class UserManagementTest(ProgramLevelInitializer.Factory factory) : HttpH
 
         // the created dependent can log in with the initial password (D12)
         await Login("um_dep45", "InitPass1");
+    }
+
+    [Fact]
+    public async Task Create_ThenEditSubordinateProfile_InSameSession()
+    {
+        var fixture = await SeedManager("63");
+        await Login(fixture.Manager, "Passw0rd1");
+
+        // the manager creates a subordinate…
+        await UserCreate("um_card64", "InitPass1");
+
+        // …and reaches it through the ?target= endpoints right away: IDEAS 5
+        // D9 drops the actor's cached target area on Create (403 before — the
+        // area was filled at login, before the subordinate existed)
+        await FullInfo("um_card64");
+        await EditUser("um_card64", new Dictionary<string, string?>
+        {
+            ["email"] = "um_card64@gmail.com",
+            ["mobile"] = "+989120000064",
+        });
+
+        using var scope = ServiceProvider.CreateScope();
+        var panel_user_repo = scope.ServiceProvider.GetRequiredService<IPanelUserRepository>();
+        var history_repo = scope.ServiceProvider.GetRequiredService<IHistoryRepository>();
+
+        var edited = await panel_user_repo.GetUser("um_card64");
+
+        Assert.Equal("first-name", edited!.Name);
+
+        // IDEAS 5 D8: the management edit is audited on the target
+        var history = await history_repo.GetHistory(edited.Id, null, null);
+
+        Assert.Contains(history, row => row.Title == "مدیریت" && row.Description == "اطلاعات پروفایل کاربر ویرایش شد.");
     }
 
     [Fact]

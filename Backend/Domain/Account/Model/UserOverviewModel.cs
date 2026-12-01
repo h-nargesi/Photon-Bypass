@@ -7,6 +7,9 @@ namespace PhotonBypass.Domain.Account.Model;
 /// </summary>
 public class UserOverviewModel
 {
+    /// <summary>Panel-user id — the key of the batched per-page reads (IDEAS 5: wallet balances).</summary>
+    public int Id { get; set; }
+
     public string Username { get; set; } = null!;
 
     public string? Name { get; set; }
@@ -14,6 +17,12 @@ public class UserOverviewModel
     public string? Surname { get; set; }
 
     public string? Email { get; set; }
+
+    public string? Mobile { get; set; }
+
+    public bool IsEmailValid { get; set; }
+
+    public bool IsMobileValid { get; set; }
 
     public AccountRole Role { get; set; }
 
@@ -52,11 +61,26 @@ public class UserAccountOverviewModel
 
     // Latest plan summary (null when the account never renewed)
 
+    /// <summary>
+    /// Whether the account ever renewed (IDEAS 5). <c>PlanState.Id</c> is
+    /// always the account id, so this is derived from <see cref="SimultaneousUser"/>
+    /// being NOT NULL on <c>Renewal</c>: its NULL marks an account without a renewal.
+    /// </summary>
+    public bool HasPlan { get; set; }
+
     public byte? SimultaneousUser { get; set; }
 
     public DateTime? ExpirationDate { get; set; }
 
+    public long? TrafficLimit { get; set; }
+
     public long? TrafficLeft { get; set; }
+
+    public long? TrafficUsed { get; set; }
+
+    public short? TimeLimitInDays { get; set; }
+
+    public int? RateLimitInMeg { get; set; }
 
     public DateTime? LastConnectTime { get; set; }
 }

@@ -312,6 +312,13 @@ public class AccountRepositoryTest : OutSourceLevelServiceInitializer
         var unplanned_row = Assert.Single(rows, row => row.Username == "SchSubTwo");
         Assert.Equal(PanelUserStatus.Deactivated, unplanned_row.Status);
 
+        // IDEAS 5: the panel-user id rides on every row (the key of the
+        // batched balance read) next to the profile fields of the user card
+        Assert.All(rows, row => Assert.True(row.Id > 0));
+        Assert.Equal(sub_active.Id, rows.Single(row => row.Username == "SchSubOne").Id);
+        Assert.Equal(sub_active.Mobile, rows.Single(row => row.Username == "SchSubOne").Mobile);
+        Assert.False(rows.Single(row => row.Username == "SchSubOne").IsEmailValid);
+
         // the plan summary nests under each VPN account (Docs/22 §3.6)
         var overview = await vpn_repo.GetAccountsOverview(["SchSubOne", "SchSubTwo"]);
 
@@ -320,9 +327,22 @@ public class AccountRepositoryTest : OutSourceLevelServiceInitializer
         Assert.Equal(20, planned.TrafficLeft); // 25G limit - 5G used
         Assert.NotNull(planned.ExpirationDate);
 
+        // IDEAS 5: the card prints the plan from these fields — HasPlan is
+        // derived from SimultaneousUser being NOT NULL on Renewal
+        Assert.True(planned.HasPlan);
+        Assert.Equal(25, planned.TrafficLimit);
+        Assert.Equal(120, planned.TimeLimitInDays);
+        Assert.Equal(5, planned.TrafficUsed);
+        Assert.Null(planned.RateLimitInMeg);
+
         var unplanned = Assert.Single(overview, row => row.Owner == "SchSubTwo");
         Assert.Null(unplanned.SimultaneousUser);
         Assert.Equal(VpnAccountStatus.Deactivated, unplanned.Status);
+        Assert.False(unplanned.HasPlan);
+        Assert.Null(unplanned.TrafficLimit);
+        Assert.Null(unplanned.TimeLimitInDays);
+        Assert.Null(unplanned.TrafficUsed);
+        Assert.Null(unplanned.ExpirationDate);
 
         // admin scope + search over username/name
         var (_, admin_total) = await user_repo.SearchUsers(null, "SchSub", 1, 20);

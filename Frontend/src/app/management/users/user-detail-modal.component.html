@@ -1,0 +1,218 @@
+<c-modal [visible]="visible" (visibleChange)="onModalVisibleChange($event)" [scrollable]="true" size="lg">
+  <c-modal-header>
+    <h5 cModalTitle>
+      {{ "management.users.modals.detail-title" | translate }}
+      <span class="ltr text-body-secondary ms-1">{{ row?.username }}</span>
+    </h5>
+    <button cButtonClose (click)="visibleChange.emit(false)"></button>
+  </c-modal-header>
+  <c-modal-body>
+    @if (row) {
+      <!-- profile -->
+      <section class="detail-profile mb-4">
+        <h6 class="mb-3">{{ "management.users.detail.profile" | translate }}</h6>
+
+        @if (readonly) {
+          <p class="text-body-secondary small mb-3">
+            {{ "management.users.detail.profile-readonly" | translate }}
+          </p>
+        }
+
+        <form cForm [formGroup]="form" [validated]="submitted" (ngSubmit)="save()">
+          <div class="row g-3">
+            <div class="col-md-6">
+              <label class="form-label" for="detailFirstname">
+                {{ "management.users.fields.firstname" | translate }}
+              </label>
+              <input cFormControl id="detailFirstname" type="text" formControlName="firstname"
+                [readonly]="readonly" [maxlength]="15" />
+              @if (isInvalid('firstname')) {
+                <c-form-feedback [valid]="false">
+                  {{ "global.validations.invalid" | translate : ["management.users.fields.firstname"] }}
+                </c-form-feedback>
+              }
+            </div>
+
+            <div class="col-md-6">
+              <label class="form-label" for="detailLastname">
+                {{ "management.users.fields.lastname" | translate }}
+              </label>
+              <input cFormControl id="detailLastname" type="text" formControlName="lastname"
+                [readonly]="readonly" [maxlength]="15" />
+              @if (isInvalid('lastname')) {
+                <c-form-feedback [valid]="false">
+                  {{ "global.validations.invalid" | translate : ["management.users.fields.lastname"] }}
+                </c-form-feedback>
+              }
+            </div>
+
+            <div class="col-md-6">
+              <label class="form-label" for="detailEmail">
+                {{ "management.users.fields.email" | translate }}
+                @if (row.email && !row.isEmailValid) {
+                  <small class="text-warning">— {{ "management.users.detail.email-unverified" | translate }}</small>
+                }
+              </label>
+              <input cFormControl id="detailEmail" type="email" class="ltr" formControlName="email"
+                [readonly]="readonly" />
+              @if (isInvalid('email')) {
+                <c-form-feedback [valid]="false">
+                  {{ "global.validations.invalid" | translate : ["management.users.fields.email"] }}
+                </c-form-feedback>
+              }
+            </div>
+
+            <div class="col-md-6">
+              <label class="form-label" for="detailMobile">
+                {{ "management.users.fields.mobile" | translate }}
+                @if (row.mobile && !row.isMobileValid) {
+                  <small class="text-warning">— {{ "management.users.detail.mobile-unverified" | translate }}</small>
+                }
+              </label>
+              <input cFormControl id="detailMobile" type="text" class="ltr" formControlName="mobile"
+                [readonly]="readonly" [maxlength]="16" />
+              @if (isInvalid('mobile')) {
+                <c-form-feedback [valid]="false">
+                  {{ "global.validations.invalid" | translate : ["management.users.fields.mobile"] }}
+                </c-form-feedback>
+              }
+            </div>
+          </div>
+
+          <p class="form-text mt-3 mb-0">
+            {{ "management.users.detail.verify-note" | translate }}
+          </p>
+
+          @if (!readonly) {
+            <div class="mt-3">
+              <button cButton type="submit" color="primary" [disabled]="!canSave">
+                @if (saving) {
+                  <c-spinner size="sm" class="me-1"></c-spinner>
+                }
+                {{ "management.users.detail.save" | translate }}
+              </button>
+            </div>
+          }
+        </form>
+      </section>
+
+      <!-- access (read-only) -->
+      <section class="detail-access mb-4">
+        <h6 class="mb-3">{{ "management.users.detail.access" | translate }}</h6>
+        <dl class="row mb-0">
+          <dt class="col-sm-4">{{ "management.users.columns.username" | translate }}</dt>
+          <dd class="col-sm-8 ltr">{{ row.username }}</dd>
+
+          <dt class="col-sm-4">{{ "management.users.columns.created" | translate }}</dt>
+          <dd class="col-sm-8">{{ row.createdTitle }}</dd>
+
+          <dt class="col-sm-4">{{ "management.users.columns.type" | translate }}</dt>
+          <dd class="col-sm-8">
+            <c-badge [color]="row.allowSelfService ? 'success' : 'warning'">
+              {{ (row.allowSelfService ? "management.users.type.independent" : "management.users.type.dependent") | translate }}
+            </c-badge>
+          </dd>
+
+          <dt class="col-sm-4">{{ "management.users.columns.status" | translate }}</dt>
+          <dd class="col-sm-8">
+            <c-badge [color]="userStatusColor(row.status)">{{ userStatusTitle(row.status) }}</c-badge>
+          </dd>
+
+          @if (isAdmin) {
+            <dt class="col-sm-4">{{ "management.users.columns.role" | translate }}</dt>
+            <dd class="col-sm-8">
+              <c-badge [color]="row.role === admin_role ? 'danger' : row.role === 1 ? 'info' : 'secondary'">
+                {{ roleTitle(row.role) }}
+              </c-badge>
+            </dd>
+
+            <dt class="col-sm-4">{{ "management.users.columns.owner" | translate }}</dt>
+            <dd class="col-sm-8 ltr">{{ row.owner || "—" }}</dd>
+          }
+        </dl>
+      </section>
+
+      <!-- wallet (admin only) -->
+      @if (isAdmin) {
+        <section class="detail-wallet mb-4">
+          <h6 class="mb-3">{{ "management.users.detail.wallet" | translate }}</h6>
+          <div class="d-flex flex-wrap align-items-center gap-3">
+            <span class="fs-5 digits">
+              {{ money(row.balance) }}
+              <small class="text-body-secondary">({{ "global.header.walet.currency" | translate }})</small>
+            </span>
+            <a [routerLink]="['/wallet']" [queryParams]="{ target: row.username }">
+              {{ "management.users.detail.wallet-link" | translate }}
+            </a>
+          </div>
+        </section>
+      }
+
+      <!-- VPN accounts -->
+      <section class="detail-accounts mb-4">
+        <h6 class="mb-3">{{ "management.users.detail.accounts" | translate }}</h6>
+
+        @if (row.accounts.length === 0) {
+          <p class="text-body-secondary mb-0">{{ "management.users.messages.no-accounts" | translate }}</p>
+        }
+
+        @for (account of row.accounts; track account.id) {
+          <div class="border rounded p-3 mb-2">
+            <div class="d-flex flex-wrap align-items-center gap-2 mb-2">
+              <span class="ltr fw-semibold">{{ account.username }}</span>
+              @if (account.realmName) {
+                <small class="text-body-secondary">({{ account.realmName }})</small>
+              }
+              <c-badge [color]="statusColor(account.status)">{{ statusTitle(account.status) }}</c-badge>
+              <button cButton size="sm" class="account-toggle ms-auto"
+                [color]="account.status === suspended ? 'success' : 'warning'"
+                [disabled]="busy || !canToggle(account)"
+                (click)="accountToggled.emit(account)">
+                {{ toggleTitle(account) }}
+              </button>
+            </div>
+
+            @if (account.status === blocked) {
+              <small class="text-body-secondary d-block mb-2">
+                {{ "management.users.actions.vpn-blocked-hint" | translate }}
+              </small>
+            }
+
+            <dl class="row mb-0">
+              @for (entry of summary(account); track entry.key) {
+                @if (entry.label) {
+                  <dt class="col-sm-5">{{ entry.label }}</dt>
+                }
+                <dd class="col-sm-7" [class.col-12]="!entry.label">{{ entry.value }}</dd>
+              }
+            </dl>
+          </div>
+        }
+      </section>
+
+      <!-- the same actions as the ⋮ menu (D7) -->
+      @if (actions.length > 0) {
+        <section class="detail-actions">
+          <h6 class="mb-3">{{ "management.users.detail.actions" | translate }}</h6>
+          <div class="d-flex flex-wrap gap-2">
+            @for (item of actions; track item.key) {
+              <button cButton color="light" [disabled]="busy" (click)="action.emit(item)">
+                <svg [cIcon]="item.icon" class="me-1"></svg>
+                {{ item.label | translate }}
+              </button>
+            }
+          </div>
+        </section>
+      }
+    }
+  </c-modal-body>
+  <c-modal-footer>
+    <button cButton color="secondary" (click)="visibleChange.emit(false)">
+      {{ "management.modals.cancel" | translate }}
+    </button>
+    <button cButton color="primary" [disabled]="busy || readonly || !row" (click)="emitOnBehalf()">
+      <svg [cIcon]="icons.cilUser" class="me-1"></svg>
+      {{ "management.users.actions.on-behalf" | translate }}
+    </button>
+  </c-modal-footer>
+</c-modal>

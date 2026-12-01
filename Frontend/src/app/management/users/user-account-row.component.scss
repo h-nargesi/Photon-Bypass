@@ -1,0 +1,21 @@
+.account-line {
+  cursor: default;
+
+  &:focus-visible {
+    outline: 2px solid var(--cui-primary, #321fdb);
+    outline-offset: 2px;
+    border-radius: 4px;
+  }
+}
+
+.account-summary {
+  display: grid;
+  grid-template-columns: auto auto;
+  gap: 0.125rem 0.75rem;
+  margin: 0;
+  text-align: right;
+
+  dt {
+    font-weight: 600;
+  }
+}

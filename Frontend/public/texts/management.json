@@ -43,6 +43,7 @@
       "type": "نوع",
       "status": "وضعیت",
       "owner": "مدیر",
+      "balance": "موجودی (تومان)",
       "plan": "آخرین پلن",
       "created": "تاریخ ساخت",
       "actions": "عملیات",
@@ -50,20 +51,39 @@
     },
     "plan": {
       "none": "بدون پلن",
-      "traffic": "{0} گیگ",
-      "users": "{0} کاربره"
+      "expiry": "انقضا",
+      "days": "مدت",
+      "days-value": "{0} روز",
+      "traffic-left": "ترافیک باقی‌مانده",
+      "traffic-limit": "محدودیت ترافیک",
+      "traffic-used": "ترافیک مصرف‌شده",
+      "simultaneous-users": "کاربران همزمان",
+      "users": "{0} کاربره",
+      "rate-limit": "سرعت",
+      "bandwidth": "{0} مگابیت",
+      "last-connect": "آخرین اتصال",
+      "never-connected": "هنوز متصل نشده",
+      "unlimited": "نامحدود",
+      "created": "تاریخ ساخت"
     },
     "actions": {
       "on-behalf": "عمل از طرف",
+      "details": "جزئیات",
+      "more": "عملیات بیشتر",
       "set-password": "بازنشانی کلمه عبور",
-      "toggle-self-service": "تغییر مستقل / وابسته",
-      "toggle-vpn": "تعلیق / فعال‌سازی VPN (اکانت مسدودِ بدهی فقط با تسویه بدهی باز می‌شود)",
-      "toggle-active": "غیرفعال / فعال‌سازی کامل",
+      "make-dependent": "تبدیل به وابسته",
+      "make-independent": "تبدیل به مستقل",
+      "suspend-vpn": "تعلیق VPN",
+      "activate-vpn": "فعال‌سازی VPN",
+      "vpn-blocked-hint": "اکانت مسدودِ بدهی فقط با تسویه بدهی باز می‌شود",
+      "deactivate": "غیرفعال‌سازی کامل",
+      "activate": "فعال‌سازی کامل",
       "set-role": "تغییر نقش",
       "set-owner": "تغییر مدیر مسئول"
     },
     "modals": {
       "create-title": "ساخت کاربر",
+      "detail-title": "جزئیات کاربر",
       "password-title": "بازنشانی کلمه عبور",
       "password-caption": "کلمه عبور جدید برای «{0}»:",
       "role-title": "تغییر نقش",
@@ -71,8 +91,22 @@
       "owner-title": "تغییر مدیر مسئول",
       "owner-caption": "نام کاربری مدیر جدید برای «{0}» (خالی = جدا کردن):"
     },
+    "detail": {
+      "profile": "اطلاعات پروفایل",
+      "access": "دسترسی",
+      "wallet": "کیف پول",
+      "accounts": "اکانت‌های VPN",
+      "actions": "عملیات",
+      "save": "ذخیره",
+      "email-unverified": "تأییدنشده",
+      "mobile-unverified": "تأییدنشده",
+      "verify-note": "با تغییر ایمیل یا موبایل، وضعیت تأیید آن بازنشانی می‌شود.",
+      "profile-readonly": "کاربر غیرفعال است؛ پروفایل قابل ویرایش نیست.",
+      "wallet-link": "تراکنش کیف پول"
+    },
     "messages": {
-      "no-rows": "کاربری یافت نشد."
+      "no-rows": "کاربری یافت نشد.",
+      "no-accounts": "اکانت VPN ندارد."
     }
   },
   "servers": {
