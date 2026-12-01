@@ -2,8 +2,30 @@ section h6 {
   font-weight: 600;
 }
 
-dl.row {
+// Read-only key/value list (access facts, account plan lines): a fixed-width
+// label column and one aligned value column. LTR values take `.ltr-end` so a
+// Latin username stays at the start (right) instead of hugging the left edge.
+.spec-list {
+  display: grid;
+  grid-template-columns: max-content minmax(0, 1fr);
+  column-gap: 1.25rem;
+  row-gap: 0.4rem;
+  margin: 0;
+  align-items: baseline;
+
   dt {
     color: var(--cui-secondary-color, rgba(44, 56, 74, 0.68));
+    white-space: nowrap;
+  }
+
+  dd {
+    margin: 0;
+    min-width: 0;
+    overflow-wrap: anywhere;
+  }
+
+  // a value without a label (the single "no plan" line) spans the row
+  .spec-list-span {
+    grid-column: 1 / -1;
   }
 }

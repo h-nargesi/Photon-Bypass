@@ -96,47 +96,49 @@
         </form>
       </section>
 
-      <!-- access (read-only) -->
+      <!-- access (read-only): one boxed key/value list, every value in the same column -->
       <section class="detail-access mb-4">
         <h6 class="mb-3">{{ "management.users.detail.access" | translate }}</h6>
-        <dl class="row mb-0">
-          <dt class="col-sm-4">{{ "management.users.columns.username" | translate }}</dt>
-          <dd class="col-sm-8 ltr">{{ row.username }}</dd>
+        <div class="border rounded p-3">
+          <dl class="spec-list">
+            <dt>{{ "management.users.columns.username" | translate }}</dt>
+            <dd class="ltr-end fw-semibold">{{ row.username }}</dd>
 
-          <dt class="col-sm-4">{{ "management.users.columns.created" | translate }}</dt>
-          <dd class="col-sm-8">{{ row.createdTitle }}</dd>
+            <dt>{{ "management.users.columns.created" | translate }}</dt>
+            <dd>{{ row.createdTitle }}</dd>
 
-          <dt class="col-sm-4">{{ "management.users.columns.type" | translate }}</dt>
-          <dd class="col-sm-8">
-            <c-badge [color]="row.allowSelfService ? 'success' : 'warning'">
-              {{ (row.allowSelfService ? "management.users.type.independent" : "management.users.type.dependent") | translate }}
-            </c-badge>
-          </dd>
-
-          <dt class="col-sm-4">{{ "management.users.columns.status" | translate }}</dt>
-          <dd class="col-sm-8">
-            <c-badge [color]="userStatusColor(row.status)">{{ userStatusTitle(row.status) }}</c-badge>
-          </dd>
-
-          @if (isAdmin) {
-            <dt class="col-sm-4">{{ "management.users.columns.role" | translate }}</dt>
-            <dd class="col-sm-8">
-              <c-badge [color]="row.role === admin_role ? 'danger' : row.role === 1 ? 'info' : 'secondary'">
-                {{ roleTitle(row.role) }}
+            <dt>{{ "management.users.columns.type" | translate }}</dt>
+            <dd>
+              <c-badge [color]="row.allowSelfService ? 'success' : 'warning'">
+                {{ (row.allowSelfService ? "management.users.type.independent" : "management.users.type.dependent") | translate }}
               </c-badge>
             </dd>
 
-            <dt class="col-sm-4">{{ "management.users.columns.owner" | translate }}</dt>
-            <dd class="col-sm-8 ltr">{{ row.owner || "—" }}</dd>
-          }
-        </dl>
+            <dt>{{ "management.users.columns.status" | translate }}</dt>
+            <dd>
+              <c-badge [color]="userStatusColor(row.status)">{{ userStatusTitle(row.status) }}</c-badge>
+            </dd>
+
+            @if (isAdmin) {
+              <dt>{{ "management.users.columns.role" | translate }}</dt>
+              <dd>
+                <c-badge [color]="row.role === admin_role ? 'danger' : row.role === 1 ? 'info' : 'secondary'">
+                  {{ roleTitle(row.role) }}
+                </c-badge>
+              </dd>
+
+              <dt>{{ "management.users.columns.owner" | translate }}</dt>
+              <dd class="ltr-end">{{ row.owner || "—" }}</dd>
+            }
+          </dl>
+        </div>
       </section>
 
       <!-- wallet (admin only) -->
       @if (isAdmin) {
         <section class="detail-wallet mb-4">
           <h6 class="mb-3">{{ "management.users.detail.wallet" | translate }}</h6>
-          <div class="d-flex flex-wrap align-items-center gap-3">
+          <div class="border rounded p-3 d-flex flex-wrap align-items-center gap-3">
             <span class="fs-5 digits">
               {{ money(row.balance) }}
               <small class="text-body-secondary">({{ "global.header.walet.currency" | translate }})</small>
@@ -178,12 +180,12 @@
               </small>
             }
 
-            <dl class="row mb-0">
+            <dl class="spec-list">
               @for (entry of summary(account); track entry.key) {
                 @if (entry.label) {
-                  <dt class="col-sm-5">{{ entry.label }}</dt>
+                  <dt>{{ entry.label }}</dt>
                 }
-                <dd class="col-sm-7" [class.col-12]="!entry.label">{{ entry.value }}</dd>
+                <dd [class.spec-list-span]="!entry.label">{{ entry.value }}</dd>
               }
             </dl>
           </div>

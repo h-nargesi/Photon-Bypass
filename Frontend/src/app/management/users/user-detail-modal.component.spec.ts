@@ -254,6 +254,27 @@ describe('UserDetailModalComponent (IDEAS 5 D7 — the user card)', () => {
     expect(link).not.toBeNull();
   });
 
+  it('lays the access facts out as one boxed list — LTR values stay in the value column', async () => {
+    await primeUser(AccountRole.Admin);
+    open(row());
+
+    const list = element().querySelector('.detail-access .spec-list')!;
+    expect(list.closest('.border.rounded')).not.toBeNull();
+
+    const terms = list.querySelectorAll('dt');
+    const values = list.querySelectorAll<HTMLElement>('dd');
+    expect(terms.length).toBe(6);
+    expect(values.length).toBe(6);
+
+    // username and manager name are Latin: LTR character order, but aligned
+    // to the start like every other value — never hugging the left edge
+    expect(values[0].textContent!.trim()).toBe('sub1');
+    expect(values[0].classList).toContain('ltr-end');
+    expect(values[5].textContent!.trim()).toBe('main');
+    expect(values[5].classList).toContain('ltr-end');
+    values.forEach(value => expect(value.classList).not.toContain('col-sm-8'));
+  });
+
   it('never shows a wallet section to a manager', async () => {
     await primeUser(AccountRole.Manager);
     open(row());
