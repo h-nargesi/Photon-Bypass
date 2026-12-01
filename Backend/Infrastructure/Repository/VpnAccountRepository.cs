@@ -46,6 +46,20 @@ class VpnAccountRepository(LocalDbContext context) : EditableRepository<VpnAccou
         return [.. result];
     }
 
+    public async Task<bool> HasManagedAccount(int realm_id)
+    {
+        var sql = $"""
+                   select top 1 1
+                   from {TableName}
+                   where {nameof(VpnAccountEntity.RealmId)} = @realm_id
+                     and {nameof(VpnAccountEntity.Status)} <> {(byte)VpnAccountStatus.Deactivated}
+                   """;
+
+        var result = await QueryAsync<int>(sql, new { realm_id });
+
+        return result.Any();
+    }
+
     public async Task<List<VpnAccountEntity>> GetVisibleByUsers(IEnumerable<int> user_ids)
     {
         var id_list = user_ids.ToList();

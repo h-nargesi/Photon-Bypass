@@ -3,13 +3,15 @@ import { Observable } from 'rxjs';
 import {
   ApiResult,
   ApiResultData,
+  RealmRow,
+  SaveRealm,
   SaveServer,
   ServerConnectionReport,
   ServerConnectionTest,
   ServerRow,
   ShowMessageCase,
 } from '../../@models';
-import { ApiBaseService, SERVER_API_URL, TranslationService } from '../../@services';
+import { ApiBaseService, REALM_API_URL, SERVER_API_URL, TranslationService } from '../../@services';
 
 /// Admin server CRUD API (Docs/20 phase 5, D8) and its connection test (Docs/25 D8).
 @Injectable({ providedIn: 'root' })
@@ -28,6 +30,14 @@ export class ServersService extends ApiBaseService {
 
   setActive(id: number, active: boolean): Observable<ApiResult> {
     return this.job(`${SERVER_API_URL}/set-active`, { id, active });
+  }
+
+  realms(): Observable<RealmRow[]> {
+    return this.getData<RealmRow[]>(`${REALM_API_URL}/list`);
+  }
+
+  saveRealm(model: SaveRealm): Observable<ApiResult> {
+    return this.job(`${REALM_API_URL}/save`, model);
   }
 
   /// Tests a server without saving anything; only a refused request is toasted, the report is rendered by the caller.

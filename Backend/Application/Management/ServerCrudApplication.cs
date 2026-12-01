@@ -36,6 +36,7 @@ public interface IServerCrudApplication
 class ServerCrudApplication(
     IServerRepository server_repo,
     Lazy<IRealmRepository> realm_repo,
+    Lazy<IVpnAccountRepository> vpn_account_repo,
     Lazy<ISelfServiceGuard> self_service_guard) : IServerCrudApplication
 {
     // mirror the Server table column sizes (Database/LocalDatabase/Server.sql)
@@ -57,6 +58,8 @@ class ServerCrudApplication(
     private IServerRepository ServerRepo { get; } = server_repo;
 
     private Lazy<IRealmRepository> RealmRepo { get; } = realm_repo;
+
+    private Lazy<IVpnAccountRepository> VpnAccountRepo { get; } = vpn_account_repo;
 
     private Lazy<ISelfServiceGuard> SelfServiceGuard { get; } = self_service_guard;
 
@@ -97,6 +100,8 @@ class ServerCrudApplication(
 
         await Validate(model, exclude_id: 0);
 
+        await EnsureSingleDataPlane(model.RealmId, server_id: 0, model.Features);
+
         var server = new ServerEntity
         {
             IsActive = true,
@@ -136,6 +141,10 @@ class ServerCrudApplication(
         var server = await ServerRepo.GetServerById(model.Id)
                      ?? throw new UserException("سرور پیدا نشد!", $"Server not found. id:{model.Id}");
 
+        await EnsureRealmMoveAllowed(server, model.RealmId);
+
+        await EnsureSingleDataPlane(model.RealmId, server.Id, model.Features);
+
         server.RealmId = model.RealmId;
         server.IpAddress = model.IpAddress;
         server.Name = model.Name;
@@ -169,6 +178,11 @@ class ServerCrudApplication(
         var server = await ServerRepo.GetServerById(id)
                      ?? throw new UserException("سرور پیدا نشد!", $"Server not found. id:{id}");
 
+        if (active)
+        {
+            await EnsureSingleDataPlane(server.RealmId, server.Id, server.Features);
+        }
+
         server.IsActive = active;
 
         await ServerRepo.Save(server);
@@ -177,6 +191,59 @@ class ServerCrudApplication(
             server.Id, server.Name, active);
 
         return ApiResult.Success(active ? "سرور فعال شد." : "سرور غیرفعال شد.");
+    }
+
+    /// <summary>
+    /// A server stays with its realm while that realm still has a VPN account
+    /// the panel provisions (Active, Suspended or Blocked). Deactivated accounts
+    /// are already gone from the router.
+    /// </summary>
+    private async Task EnsureRealmMoveAllowed(ServerEntity server, int new_realm_id)
+    {
+        if (server.RealmId == new_realm_id) return;
+
+        if (await VpnAccountRepo.Value.HasManagedAccount(server.RealmId))
+        {
+            throw new UserException(
+                "انتقال سرور به قلمرو دیگر ممکن نیست؛ روی قلمرو فعلی اکانت فعال وجود دارد!",
+                $"Realm move refused; realm {server.RealmId} still has a managed VPN account. server={server.Id}");
+        }
+    }
+
+    /// <summary>
+    /// One user-management kind per realm (Docs/17): User Manager, RadiusDesk or x-ui.
+    /// NAS access bits (OpenVPN, L2TP, …) are not a management kind. Inactive peers
+    /// are ignored because sync only sees active servers.
+    /// </summary>
+    private async Task EnsureSingleDataPlane(int realm_id, int server_id, ServerFeature features)
+    {
+        var kind = features & ServerFeature.Radius;
+
+        if (kind == 0) return;
+
+        if (kind is not (ServerFeature.UserManager or ServerFeature.RadiusDesk or ServerFeature.Xui))
+        {
+            throw new UserException(
+                "یک سرور نمی‌تواند هم‌زمان دو نوع مدیریت کاربر داشته باشد!",
+                $"Server radius features must be exactly one kind: {kind}");
+        }
+
+        var peers = await ServerRepo.GetAllServers();
+
+        var conflict = peers.Any(peer =>
+            peer.Id != server_id &&
+            peer.IsActive &&
+            peer.RealmId == realm_id &&
+            (peer.Features & ServerFeature.Radius) is var peer_kind &&
+            peer_kind != 0 &&
+            peer_kind != kind);
+
+        if (conflict)
+        {
+            throw new UserException(
+                "این قلمرو از قبل سرور مدیریت کاربر دیگری دارد؛ ترکیب دو نوع مدیریت در یک قلمرو مجاز نیست!",
+                $"Mixed data-plane realm refused: realm={realm_id}, server={server_id}, kind={kind}");
+        }
     }
 
     private async Task RequireAdmin()
@@ -350,7 +417,7 @@ class ServerCrudApplication(
 
         if (!realms.ContainsKey(model.RealmId))
         {
-            throw new UserException("قلم (realm) سرور نامعتبر است!", $"Unknown realm id: {model.RealmId}");
+            throw new UserException("قلمرو سرور نامعتبر است!", $"Unknown realm id: {model.RealmId}");
         }
 
         await EnsureNoConflicts(model, exclude_id);

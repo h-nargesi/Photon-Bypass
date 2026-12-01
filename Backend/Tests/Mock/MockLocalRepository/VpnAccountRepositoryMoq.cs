@@ -79,6 +79,10 @@ internal class VpnAccountRepositoryMoq : Mock<IVpnAccountRepository>, IUnitLevel
         Setup(x => x.GetAll())
             .Returns(() => Task.FromResult(Data.ToList()));
 
+        Setup(x => x.HasManagedAccount(It.IsAny<int>()))
+            .Returns<int>(realm_id => Task.FromResult(Data.Any(account =>
+                account.RealmId == realm_id && account.Status != VpnAccountStatus.Deactivated)));
+
         Setup(x => x.GetAccountIdByUsername(It.IsNotNull<HashSet<string>>()))
             .Returns<HashSet<string>>(names =>
             {

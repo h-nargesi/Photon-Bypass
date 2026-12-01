@@ -14,6 +14,27 @@ export enum ServerFeature {
   L2tp = 0x1000,
 }
 
+/// Admin realm row (`RealmRowModel`). `capacityOverrideBytes` is bytes:
+/// null = automatic sum, 0 = closed to new sales, positive = absolute replacement.
+export interface RealmRow {
+  id: number;
+  name: string;
+  title?: string | null;
+  isActive: boolean;
+  capacityOverrideBytes?: number | null;
+  created: number;
+  createdTitle: string;
+}
+
+/// Admin realm create/update payload. Id = 0 means create.
+export interface SaveRealm {
+  id: number;
+  name: string;
+  title?: string | null;
+  isActive: boolean;
+  capacityOverrideBytes?: number | null;
+}
+
 /// How the panel reaches a server's management services (backend `ServerTransport`, Docs/25 D3):
 /// `Direct` addresses the configured host, `SshTunnel` rides a pooled SSH session.
 export enum ServerTransport {

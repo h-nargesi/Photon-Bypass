@@ -27,7 +27,9 @@ import { IconDirective } from '@coreui/icons-angular';
 import { ICON_SUBSET } from '../../@icons';
 import {
   OperatingSystem,
+  RealmRow,
   ResultStatus,
+  SaveRealm,
   SaveServer,
   ServerConnectionReport,
   ServerConnectionTest,
@@ -87,9 +89,11 @@ export class ServersComponent implements OnInit {
     ServerFeature.Sstp,
     ServerFeature.Ovpn,
     ServerFeature.V2ray,
+    ServerFeature.L2tp,
   ];
 
   rows: ServerRow[] = [];
+  realms: RealmRow[] = [];
   loading = false;
 
   edit_visible = false;
@@ -111,6 +115,15 @@ export class ServersComponent implements OnInit {
   readonly transports = [ServerTransport.Direct, ServerTransport.SshTunnel];
   transport = ServerTransport.Direct;
 
+  // realm editor (idea 8) — same page as the servers
+  realm_edit_visible = false;
+  realm_edit_id = 0;
+  realm_name = '';
+  realm_title = '';
+  realm_active = true;
+  realm_capacity_mode: 'auto' | 'manual' | 'closed' = 'auto';
+  realm_capacity_gigabytes?: number;
+
   // connection test (Docs/25 D8–D9)
   test_visible = false;
   testing = false;
@@ -124,6 +137,10 @@ export class ServersComponent implements OnInit {
     private readonly messages: MessageService,
     private readonly translation: TranslationService,
   ) {}
+
+  get realmColumns(): string[] {
+    return ['realm-name', 'realm-title', 'realm-capacity', 'realm-status', 'realm-actions'];
+  }
 
   get displayedColumns(): string[] {
     return [
@@ -153,6 +170,10 @@ export class ServersComponent implements OnInit {
         this.rows = rows ?? [];
       },
       error: () => (this.loading = false),
+    });
+    this.service.realms().subscribe({
+      next: (realms) => (this.realms = realms ?? []),
+      error: () => (this.realms = []),
     });
   }
 
@@ -305,6 +326,88 @@ export class ServersComponent implements OnInit {
     });
   }
 
+  realmLabel(realm: RealmRow): string {
+    const title = realm.title?.trim();
+    const name = title && title !== realm.name ? `${realm.name} — ${title}` : realm.name;
+
+    return realm.isActive
+      ? name
+      : `${name} (${this.translation.translate('management.servers.realms.inactive')})`;
+  }
+
+  realmCapacityTitle(realm: RealmRow): string {
+    if (realm.capacityOverrideBytes == null) {
+      return this.translation.translate('management.servers.realms.capacity.auto');
+    }
+
+    if (realm.capacityOverrideBytes === 0) {
+      return this.translation.translate('management.servers.realms.capacity.closed');
+    }
+
+    return printCapacity(realm.capacityOverrideBytes);
+  }
+
+  openRealmCreate(): void {
+    this.realm_edit_id = 0;
+    this.realm_name = '';
+    this.realm_title = '';
+    this.realm_active = true;
+    this.realm_capacity_mode = 'auto';
+    this.realm_capacity_gigabytes = undefined;
+    this.realm_edit_visible = true;
+  }
+
+  openRealmEdit(realm: RealmRow): void {
+    this.realm_edit_id = realm.id;
+    this.realm_name = realm.name;
+    this.realm_title = realm.title ?? '';
+    this.realm_active = realm.isActive;
+
+    if (realm.capacityOverrideBytes == null) {
+      this.realm_capacity_mode = 'auto';
+      this.realm_capacity_gigabytes = undefined;
+    } else if (realm.capacityOverrideBytes === 0) {
+      this.realm_capacity_mode = 'closed';
+      this.realm_capacity_gigabytes = undefined;
+    } else {
+      this.realm_capacity_mode = 'manual';
+      this.realm_capacity_gigabytes = bytesToGigabytes(realm.capacityOverrideBytes);
+    }
+
+    this.realm_edit_visible = true;
+  }
+
+  submitRealm(): void {
+    if (this.busy) return;
+
+    // an empty manual field must not become 0: zero means "closed to new sales"
+    if (this.realm_capacity_mode === 'manual' && !(Number(this.realm_capacity_gigabytes) > 0)) {
+      this.messages.messageHandler(
+        ResultStatus.error,
+        this.translation.translate('management.servers.realms.modals.edit-title'),
+        this.translation.translate('management.servers.realms.messages.capacity'),
+      );
+      return;
+    }
+
+    this.busy = true;
+    const model: SaveRealm = {
+      id: this.realm_edit_id,
+      name: this.realm_name.trim(),
+      title: this.realm_title.trim(),
+      isActive: this.realm_active,
+      capacityOverrideBytes: this.realmOverrideBytes(),
+    };
+
+    this.service.saveRealm(model).subscribe((result) => {
+      this.busy = false;
+      if (result.status() !== ResultStatus.success) return;
+
+      this.realm_edit_visible = false;
+      this.load();
+    });
+  }
+
   toggleActive(row: ServerRow): void {
     if (this.busy) return;
 
@@ -419,6 +522,14 @@ export class ServersComponent implements OnInit {
     if (config !== undefined) model.config = config;
 
     return model;
+  }
+
+  private realmOverrideBytes(): number | null {
+    if (this.realm_capacity_mode === 'closed') return 0;
+
+    if (this.realm_capacity_mode === 'manual') return gigabytesToBytes(this.realm_capacity_gigabytes);
+
+    return null;
   }
 
   private resetForm(): void {

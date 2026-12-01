@@ -5,6 +5,7 @@ import { provideNoopAnimations } from '@angular/platform-browser/animations';
 import { provideRouter } from '@angular/router';
 import {
   OperatingSystem,
+  RealmRow,
   ServerConnectionReport,
   ServerFeature,
   ServerRow,
@@ -36,12 +37,17 @@ describe('ServersComponent (Docs/20 phase 6)', () => {
     },
   ];
 
-  const flushList = () => {
+  const flushList = (realms: RealmRow[] = []) => {
     http
       .expectOne(
         req => req.method === 'GET' && req.url === '/api/server/list',
       )
       .flush({ code: 200, data: rows }, { status: 200, statusText: 'OK' });
+    http
+      .expectOne(
+        req => req.method === 'GET' && req.url === '/api/realm/list',
+      )
+      .flush({ code: 200, data: realms }, { status: 200, statusText: 'OK' });
   };
 
   beforeEach(() => {
@@ -63,6 +69,133 @@ describe('ServersComponent (Docs/20 phase 6)', () => {
   afterEach(() => {
     http.verify();
     localStorage.clear();
+  });
+
+  it('the create form shows transport, config, L2TP and the realm menu', () => {
+    fixture.detectChanges();
+    flushList([
+      { id: 1, name: 'main', title: 'سرور اصلی', isActive: true, capacityOverrideBytes: null, created: 0, createdTitle: '' },
+      { id: 2, name: 'old', title: null, isActive: false, capacityOverrideBytes: 0, created: 0, createdTitle: '' },
+    ]);
+
+    component.openCreate();
+    fixture.detectChanges();
+
+    const text: string = fixture.nativeElement.textContent;
+
+    expect(text).toContain('نحوه‌ی اتصال');
+    expect(text).toContain('تانل SSH');
+    expect(text).toContain('مستقیم (Direct)');
+    expect(text).toContain('کانفیگ سرور (JSON)');
+    expect(text).toContain('L2TP');
+    expect(text).toContain('IKEv2');
+    expect(text).toContain('SSTP');
+    expect(text).toContain('OpenVPN');
+    expect(text).toContain('V2Ray');
+    expect(text).toContain('X-UI');
+    expect(text).toContain('UserManager');
+    expect(text).toContain('RadiusDesk');
+    expect(text).toContain('میکروتیک');
+    expect(text).toContain('اوبونتو');
+    expect(text).toContain('ظرفیت ترافیک');
+    expect(text).toContain('تست اتصال همین فرم');
+    expect(text).toContain('main — سرور اصلی');
+    expect(text).toContain('old (غیرفعال)');
+    expect(fixture.nativeElement.querySelector('textarea')).not.toBeNull();
+    expect(fixture.nativeElement.querySelectorAll('input[id^="feature"]').length).toBe(component.feature_flags.length);
+
+    component.feature_state[ServerFeature.Xui] = true;
+    fixture.detectChanges();
+    expect(fixture.nativeElement.textContent).toContain('سقف تعداد کاربر');
+
+    component.feature_state[ServerFeature.L2tp] = true;
+    expect(component.selectedFeatures() & ServerFeature.L2tp).toBe(ServerFeature.L2tp);
+  });
+
+  it('a short window scrolls the server form so the config box stays inside the dialog', () => {
+    fixture.detectChanges();
+    flushList();
+
+    component.openCreate();
+    fixture.detectChanges();
+
+    const modal = fixture.nativeElement.querySelector('c-modal.server-form') as HTMLElement;
+    const dialog = modal.querySelector('.modal-dialog') as HTMLElement;
+    const content = modal.querySelector('.modal-content') as HTMLElement;
+    const body = modal.querySelector('.modal-body') as HTMLElement;
+    const textarea = modal.querySelector('textarea') as HTMLTextAreaElement;
+
+    // The open animation is a no-op here, so the host stays display:none until shown.
+    modal.style.display = 'block';
+    modal.style.position = 'relative';
+    modal.style.height = '420px';
+    dialog.style.height = '400px';
+    dialog.style.maxHeight = '400px';
+
+    expect(getComputedStyle(body).overflowY).toBe('auto');
+    expect(getComputedStyle(body).minHeight).toBe('0px');
+    expect(body.scrollHeight).toBeGreaterThan(body.clientHeight);
+
+    body.scrollTop = body.scrollHeight;
+    const contentRect = content.getBoundingClientRect();
+    const areaRect = textarea.getBoundingClientRect();
+
+    expect(areaRect.height).toBeGreaterThan(0);
+    expect(areaRect.bottom).toBeLessThanOrEqual(contentRect.bottom + 2);
+    expect(areaRect.top).toBeGreaterThanOrEqual(contentRect.top);
+  });
+
+  it('saving a realm sends null for automatic capacity and zero when closed', () => {
+    fixture.detectChanges();
+    flushList();
+
+    component.openRealmCreate();
+    component.realm_name = 'berlin';
+    component.realm_title = '  ';
+    component.realm_capacity_mode = 'auto';
+    component.submitRealm();
+
+    let request = http.expectOne(req => req.method === 'POST' && req.url === '/api/realm/save');
+    expect(request.request.body).toEqual({
+      id: 0,
+      name: 'berlin',
+      title: '',
+      isActive: true,
+      capacityOverrideBytes: null,
+    });
+    request.flush({ code: 200, message: 'ساخته شد' }, { status: 200, statusText: 'OK' });
+    flushList();
+
+    component.openRealmEdit({
+      id: 4,
+      name: 'berlin',
+      title: 'برلین',
+      isActive: true,
+      capacityOverrideBytes: 0,
+      created: 0,
+      createdTitle: '',
+    });
+    expect(component.realm_capacity_mode).toBe('closed');
+    component.submitRealm();
+
+    request = http.expectOne(req => req.method === 'POST' && req.url === '/api/realm/save');
+    expect(request.request.body['capacityOverrideBytes']).toBe(0);
+    expect(request.request.body['id']).toBe(4);
+    request.flush({ code: 200, message: 'به‌روز شد' }, { status: 200, statusText: 'OK' });
+    flushList();
+  });
+
+  it('an empty manual realm capacity does not post zero', () => {
+    fixture.detectChanges();
+    flushList();
+
+    component.openRealmCreate();
+    component.realm_name = 'berlin';
+    component.realm_capacity_mode = 'manual';
+    component.realm_capacity_gigabytes = undefined;
+    component.submitRealm();
+
+    http.expectNone(req => req.method === 'POST' && req.url === '/api/realm/save');
   });
 
   it('loads the server list', () => {
@@ -116,6 +249,7 @@ describe('ServersComponent (Docs/20 phase 6)', () => {
     component.os_type = OperatingSystem.Ubuntu;
     component.feature_state[ServerFeature.Xui] = true;
     component.feature_state[ServerFeature.V2ray] = true;
+    component.feature_state[ServerFeature.L2tp] = true;
     component.max_clients = 50;
     component.config_text = '{ "sshConfig": { "username": "root" } }';
     component.submit();
@@ -132,7 +266,7 @@ describe('ServersComponent (Docs/20 phase 6)', () => {
       capacityBytes: 200 * BYTES_PER_GIGABYTE,
       maxClients: 50,
       osType: OperatingSystem.Ubuntu,
-      features: ServerFeature.Xui | ServerFeature.V2ray,
+      features: ServerFeature.Xui | ServerFeature.V2ray | ServerFeature.L2tp,
       config: { sshConfig: { username: 'root' } },
     });
     request.flush(

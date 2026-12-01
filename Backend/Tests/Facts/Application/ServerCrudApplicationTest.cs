@@ -594,4 +594,118 @@ public class ServerCrudApplicationTest : UnitLevelServiceInitializer
 
         Assert.Null(server_moq.Data[id].MaxClients);
     }
+
+    [Fact]
+    public async Task Update_RealmMove_RefusedWhenSourceHasManagedAccount()
+    {
+        using var scope = App.Services.CreateScope();
+        await InjectAdminAsync(scope);
+        var application = scope.ServiceProvider.GetRequiredService<IServerCrudApplication>();
+        var server_moq = scope.ServiceProvider.GetRequiredService<ServerRepositoryMoq>();
+
+        // fixture server 1 sits on realm 1, which still has Active VPN accounts
+        var before = server_moq.Data[1].RealmId;
+
+        (await Assert.ThrowsAsync<UserException>(() => application.Update(Model(
+                id: 1, realm_id: 5, name: "Server1", domain: "srv1.photon-bypass.com",
+                ip: "192.168.125.11", features: (ServerFeature)1794, capacity_bytes: 110))))
+            .UserMessage.Should().Contain("انتقال سرور");
+
+        Assert.Equal(before, server_moq.Data[1].RealmId);
+    }
+
+    [Fact]
+    public async Task Update_RealmMove_AllowedWhenOnlyDeactivatedAccountsRemain()
+    {
+        using var scope = App.Services.CreateScope();
+        await InjectAdminAsync(scope);
+        var application = scope.ServiceProvider.GetRequiredService<IServerCrudApplication>();
+        var server_moq = scope.ServiceProvider.GetRequiredService<ServerRepositoryMoq>();
+        var accounts = scope.ServiceProvider.GetRequiredService<VpnAccountRepositoryMoq>();
+
+        foreach (var account in accounts.Data.Where(account => account.RealmId == 1))
+        {
+            account.Status = VpnAccountStatus.Deactivated;
+        }
+
+        await application.Update(Model(
+            id: 1, realm_id: 5, name: "Server1", domain: "srv1.photon-bypass.com",
+            ip: "192.168.125.11", features: (ServerFeature)1794, capacity_bytes: 110));
+
+        Assert.Equal(5, server_moq.Data[1].RealmId);
+    }
+
+    [Fact]
+    public async Task Create_MixedDataPlane_Refused()
+    {
+        using var scope = App.Services.CreateScope();
+        await InjectAdminAsync(scope);
+        var application = scope.ServiceProvider.GetRequiredService<IServerCrudApplication>();
+        var server_moq = scope.ServiceProvider.GetRequiredService<ServerRepositoryMoq>();
+
+        server_moq.Data[1].IsActive = true;
+
+        (await Assert.ThrowsAsync<UserException>(() => application.Create(Model(
+                name: "SRV-Mix01", domain: "mix01", ip: "10.61.0.1", realm_id: 1,
+                features: ServerFeature.Xui))))
+            .UserMessage.Should().Contain("دو نوع مدیریت");
+
+        Assert.DoesNotContain(server_moq.Data.Values, server => server.Name == "SRV-Mix01");
+    }
+
+    [Fact]
+    public async Task Create_SecondServerOfTheSameKind_IsAllowed()
+    {
+        using var scope = App.Services.CreateScope();
+        await InjectAdminAsync(scope);
+        var application = scope.ServiceProvider.GetRequiredService<IServerCrudApplication>();
+        var server_moq = scope.ServiceProvider.GetRequiredService<ServerRepositoryMoq>();
+
+        server_moq.Data[1].IsActive = true;
+        server_moq.Data[1].Features = ServerFeature.Xui;
+
+        await application.Create(Model(
+            name: "SRV-Xui02", domain: "xui02", ip: "10.62.0.1", realm_id: 1,
+            features: ServerFeature.Xui | ServerFeature.V2ray));
+
+        Assert.Contains(server_moq.Data.Values, server => server.Name == "SRV-Xui02");
+    }
+
+    [Fact]
+    public async Task SetActive_MixedDataPlane_Refused()
+    {
+        using var scope = App.Services.CreateScope();
+        await InjectAdminAsync(scope);
+        var application = scope.ServiceProvider.GetRequiredService<IServerCrudApplication>();
+        var server_moq = scope.ServiceProvider.GetRequiredService<ServerRepositoryMoq>();
+
+        await application.Create(Model(
+            name: "SRV-XuiOff", domain: "xuioff", ip: "10.63.0.1", realm_id: 5,
+            features: ServerFeature.Xui));
+
+        var xui_id = Assert.Single(server_moq.Data.Values, server => server.Name == "SRV-XuiOff").Id;
+
+        await application.SetActive(xui_id, false);
+
+        await application.Create(Model(
+            name: "SRV-UmOn", domain: "umon", ip: "10.63.0.2", realm_id: 5));
+
+        (await Assert.ThrowsAsync<UserException>(() => application.SetActive(xui_id, true)))
+            .UserMessage.Should().Contain("دو نوع مدیریت");
+
+        Assert.False(server_moq.Data[xui_id].IsActive);
+    }
+
+    [Fact]
+    public async Task Create_TwoManagementKindsOnOneServer_Refused()
+    {
+        using var scope = App.Services.CreateScope();
+        await InjectAdminAsync(scope);
+        var application = scope.ServiceProvider.GetRequiredService<IServerCrudApplication>();
+
+        (await Assert.ThrowsAsync<UserException>(() => application.Create(Model(
+                name: "SRV-Both", domain: "both01", ip: "10.64.0.1",
+                features: ServerFeature.UserManager | ServerFeature.Xui))))
+            .UserMessage.Should().Contain("دو نوع مدیریت");
+    }
 }

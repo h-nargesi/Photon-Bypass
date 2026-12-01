@@ -7,6 +7,13 @@ namespace PhotonBypass.Infra.Repository;
 
 class RealmRepository(LocalDbContext context) : EditableRepository<RealmEntity>(context), IRealmRepository
 {
+    public async Task<List<RealmEntity>> FetchAll()
+    {
+        var result = await FindAsync();
+
+        return [.. result.OrderBy(realm => realm.Id)];
+    }
+
     public async Task<List<RealmEntity>> FetchAllActiveRealm()
     {
         var result = await FindAsync(statement => statement.Where($"{nameof(RealmEntity.IsActive)} = 1"));

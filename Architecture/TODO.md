@@ -64,7 +64,7 @@
 [ ] استفاده از خروجی لیست بجای Enumerable در tik4net
 [x] پنل مدیریت سرورها (Docs/20 فازهای ۱–۶ — پنل نقش‌دار روی همان Portal: مدیریت کاربران `/api/user/*`، CRUD سرورها `/api/server/*`، کیف پول ادمین `/api/wallet/*` + فرانت `/users` `/servers` `/wallet`؛ هاست جدا `Admin` کنار گذاشته شد D7)
 [ ] throttle درخواست‌های ساخت/دانلود گواهی OVPN به‌ازای حساب (فاصله‌ی حداقلی قابل‌تنظیم؛ هر فراخوانی = یک نشست SSH + export روی روتر — پیگیریِ سؤال باز ۴ طرح T3)
-[ ] endpoint/UI پنل ادمین برای اصلاح دستی ظرفیت realm (زیرساخت سرویس: `SetRealmCapacityOverride`/`GetRealmsCapacityState` آماده است)
+[x] endpoint/UI پنل ادمین برای اصلاح دستی ظرفیت realm — داخل ویرایش قلمرو در `/servers` (`POST /api/realm/save`؛ null / 0 / مثبت). `SetRealmCapacityOverride` برای تست‌ها مانده و از UI صدا زده نمی‌شود.
 
 # تکمیلی
 ---------

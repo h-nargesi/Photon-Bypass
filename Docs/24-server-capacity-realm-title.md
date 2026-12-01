@@ -136,8 +136,9 @@ server goes live in the panel.
 6. **Mikrotik OVPN certificate names.** `LMTCA` and `CLIENT-TEMPLATE` are
    hardcoded in `MikrotikDirectService`; another CA or template on a new OVPN
    server needs them configurable.
-7. **Realm editor.** `Realm.Title` has no admin UI yet — today it is set with
-   raw SQL (`update Realm set Title = N'…' where Id = …`).
+7. **Realm editor.** Closed: admin create/update on `/servers` (`GET/POST /api/realm/*`)
+   writes `Name`, `Title`, `IsActive` and `CapacityOverrideBytes`. The server form
+   picks a realm from that list. `LastTrafficSync` stays untouched.
 8. **Raw-SQL `Config` is case-sensitive and silently lossy.** `ServerEntity.Config`
    parses with default `System.Text.Json` options: a camelCase key (`"ssl": true`)
    is ignored without an error and the default stays — plain requests to the

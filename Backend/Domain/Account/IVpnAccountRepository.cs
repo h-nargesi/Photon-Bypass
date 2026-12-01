@@ -35,6 +35,13 @@ public interface IVpnAccountRepository : IEditableRepository<VpnAccountEntity>
     Task<List<VpnAccountEntity>> GetAll();
 
     /// <summary>
+    /// Whether the realm still has a VPN account the panel provisions
+    /// (anything but <see cref="VpnAccountStatus.Deactivated"/>). A server
+    /// cannot leave such a realm.
+    /// </summary>
+    Task<bool> HasManagedAccount(int realm_id);
+
+    /// <summary>
     /// The nested account rows of the management user list (Docs/22 §3.6):
     /// per-account scalars plus the latest plan summary from PlanState.
     /// </summary>

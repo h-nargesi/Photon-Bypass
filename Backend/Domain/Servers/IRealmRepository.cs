@@ -5,6 +5,9 @@ namespace PhotonBypass.Domain.Servers;
 
 public interface IRealmRepository : IEditableRepository<RealmEntity>
 {
+    /// <summary>Every realm, inactive included — the admin editor (idea 8).</summary>
+    Task<List<RealmEntity>> FetchAll();
+
     Task<List<RealmEntity>> FetchAllActiveRealm();
 
     Task<Dictionary<int, RealmEntity>> GetByIds(List<int> ids);
