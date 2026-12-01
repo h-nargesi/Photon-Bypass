@@ -1,3 +1,5 @@
+using PhotonBypass.Domain.Account.Entity;
+using PhotonBypass.Domain.Account.Model;
 using PhotonBypass.Domain.Plan;
 using PhotonBypass.Domain.Plan.Entity;
 using PhotonBypass.Infra.Database;
@@ -41,5 +43,53 @@ class RenewalRepository(LocalDbContext context) : EditableRepository<RenewalEnti
         var result = await QueryAsync<RenewalEntity>(sql, new { account_ids = id_list });
 
         return result.ToDictionary(renewal => renewal.VpnAccountId);
+    }
+
+    public async Task<List<PurchaseDebitRow>> GetPurchasesByDebitStatus(int user_id, BalanceStatus debit_status)
+    {
+        var sql = $"""
+                   select w.{nameof(WalletEntity.Id)} as {nameof(PurchaseDebitRow.DebitId)}
+                          , w.{nameof(WalletEntity.Amount)}
+                          , w.{nameof(WalletEntity.InvoiceCode)}
+                          , va.{nameof(VpnAccountEntity.Id)} as {nameof(PurchaseDebitRow.VpnAccountId)}
+                          , va.{nameof(VpnAccountEntity.Username)}
+                          , va.{nameof(VpnAccountEntity.Status)} as {nameof(PurchaseDebitRow.AccountStatus)}
+                          , va.{nameof(VpnAccountEntity.UserId)} as {nameof(PurchaseDebitRow.OwnerUserId)}
+                   from {WalletRepository.TableName} w
+                   join {TableName} rn on rn.{nameof(RenewalEntity.WalletDebit)} = w.{nameof(WalletEntity.Id)}
+                   join {VpnAccountRepository.TableName} va on va.{nameof(VpnAccountEntity.Id)} = rn.{nameof(RenewalEntity.VpnAccountId)}
+                   where w.{nameof(WalletEntity.UserId)} = @user_id
+                     and w.{nameof(WalletEntity.Direction)} = @debit
+                     and w.{nameof(WalletEntity.Status)} = @debit_status
+                   order by w.{nameof(WalletEntity.Id)} desc
+                   """;
+
+        var result = await QueryAsync<PurchaseDebitRow>(sql, new { user_id, debit = (short)BalanceDirection.Debit, debit_status = (byte)debit_status });
+
+        return [.. result];
+    }
+
+    public async Task<HashSet<int>> GetAccountIdsWithRejectedPurchase(IEnumerable<int> account_ids)
+    {
+        var id_list = account_ids.ToArray();
+
+        if (id_list.Length < 1)
+        {
+            return [];
+        }
+
+        var sql = $"""
+                   select distinct va.{nameof(VpnAccountEntity.Id)}
+                   from {VpnAccountRepository.TableName} va
+                   join {TableName} rn on rn.{nameof(RenewalEntity.VpnAccountId)} = va.{nameof(VpnAccountEntity.Id)}
+                   join {WalletRepository.TableName} w on w.{nameof(WalletEntity.Id)} = rn.{nameof(RenewalEntity.WalletDebit)}
+                   where va.{nameof(VpnAccountEntity.Id)} in @account_ids
+                     and w.{nameof(WalletEntity.Direction)} = @debit
+                     and w.{nameof(WalletEntity.Status)} = @rejected
+                   """;
+
+        var result = await QueryAsync<int>(sql, new { account_ids = id_list, debit = (short)BalanceDirection.Debit, rejected = (byte)BalanceStatus.Rejected });
+
+        return [.. result];
     }
 }

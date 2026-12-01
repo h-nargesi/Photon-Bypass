@@ -1,6 +1,7 @@
 using Moq;
 using PhotonBypass.Domain.Account.Entity;
 using PhotonBypass.Domain.OutSource;
+using PhotonBypass.Domain.OutSource.Model;
 using PhotonBypass.Tools;
 
 namespace PhotonBypass.Test.Mock.MockOutSource;
@@ -16,6 +17,8 @@ public class SocialMediaServiceMoq : Mock<ISocialMediaService>, IUnitLevelServic
     public event Action<PanelUserEntity>? OnInvalidPasswordAlert;
 
     public event Action<PanelUserEntity>? OnNewUserRegistrationAlert;
+
+    public event Action<PanelUserEntity, ReceiptRejectedNotice>? OnReceiptRejected;
 
     /// <summary>
     /// Channel switch for <c>Supports</c> — false (the no-op channel) by
@@ -55,6 +58,10 @@ public class SocialMediaServiceMoq : Mock<ISocialMediaService>, IUnitLevelServic
 
         Setup(service => service.NewUserRegistrationAlert(It.IsAny<PanelUserEntity>()))
             .Callback<PanelUserEntity>(account => OnNewUserRegistrationAlert?.Invoke(account))
+            .Returns(Task.CompletedTask);
+
+        Setup(service => service.ReceiptRejected(It.IsAny<PanelUserEntity>(), It.IsAny<ReceiptRejectedNotice>()))
+            .Callback<PanelUserEntity, ReceiptRejectedNotice>((account, notice) => OnReceiptRejected?.Invoke(account, notice))
             .Returns(Task.CompletedTask);
     }
 

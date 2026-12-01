@@ -251,6 +251,32 @@ public partial class HttpHandler(ProgramLevelInitializer.Factory factory) : Prog
         return await CheckResponseObject(response, status);
     }
 
+    /// <summary>Admin receipt queue (Docs/15 review phase): <c>status</c> is a BalanceStatus value or <c>all</c>; default = Verifying.</summary>
+    protected async Task<Dictionary<string, string?>> Receipts(string? status = null, int page = 1, int status_code = 2)
+    {
+        var url = $"/api/billing/receipts?page={page}" + (status != null ? $"&status={status}" : "");
+        var response = await Client.GetAsync(url);
+        return await CheckResponseObject(response, status_code);
+    }
+
+    /// <summary>The stored receipt image — a raw file response, not an ApiResult envelope.</summary>
+    protected async Task<HttpResponseMessage> ReceiptImage(int code)
+    {
+        return await Client.GetAsync($"/api/billing/receipt-image?code={code}");
+    }
+
+    protected async Task<ApiResult> ApproveReceipt(int code, int status_code = 2)
+    {
+        var response = await Client.PostAsJsonAsync("/api/billing/approve-receipt", new { code });
+        return (await CheckResponse<object>(response, status_code))!;
+    }
+
+    protected async Task<ApiResult> RejectReceipt(int code, int status_code = 2)
+    {
+        var response = await Client.PostAsJsonAsync("/api/billing/reject-receipt", new { code });
+        return (await CheckResponse<object>(response, status_code))!;
+    }
+
     protected async Task<Dictionary<string, string?>> UserList(string? search = null, int page = 1, int status = 2)
     {
         var url = $"/api/user/list?page={page}" +

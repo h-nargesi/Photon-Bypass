@@ -15,7 +15,7 @@
 | `Database.sql` | (db creation) | — | ساخت دیتابیس `FastBypass`. |
 | `PanelUser.sql` | `PanelUser` | `PK Id`, `UK_PanelUser_Username`, `UK_PanelUser_Email` (filtered), `UK_PanelUser_Mobile` (filtered), `UK_PanelUser_TelegramChatId` (filtered), `FK_Owner→PanelUser`, `FK_CalculationMethod→Price` | نیمه‌ی پنل از تفکیک `Account` (Docs/22 D1): لاگین/تماس/نقش‌ها (`Role`، `UserType`) و `Status TINYINT DEFAULT 0` (فقط 0/2 — Docs/22 D12). **بدون seed ادمین** — ادمین در زمان دیپلوی ساخته می‌شود (بخش Security note زیر). |
 | `VpnAccount.sql` | `VpnAccount` | `PK Id`, `FK UserId→PanelUser` (CASCADE), `FK RealmId→Realm` NOT NULL, `UK_VpnAccount_Username` (≤32) | نیمه‌ی VPN: هویت per-account، realm پین‌شده (Docs/22 D5)، قاعده‌ی یوزرنیم D3، `VpnPassword`، `Status` (0/1/2)، مهرهای هشدار/چرخش UUID. |
-| `Wallet.sql` | `Wallet` | `PK Id`, `FK UserId→PanelUser`, `FK ActorId→PanelUser` | کیف پول + `InvoiceCode`. موجودی = `sum(Amount*Direction)` روی `Status in (Completed, Verifying)`. `ActorId` (Docs/20 D5/فاز ۳) ادمینِ issuer تراکنش دستی است؛ روی ردیف‌های سیستمی NULL. |
+| `Wallet.sql` | `Wallet` | `PK Id`, `FK UserId→PanelUser`, `FK ActorId→PanelUser` | کیف پول + `InvoiceCode`. موجودی = `sum(Amount*Direction)` روی ردیف‌های شمرده‌شده: `Completed` و `Rejected` همیشه، `Verifying` فقط تا وقتی کاربر خریدِ `Rejected` ندارد (Docs/15 فاز بررسی، note 4). `Rejected=5` فقط روی دبیتِ خرید. `ActorId` (Docs/20 D5/فاز ۳) ادمینِ issuer تراکنش دستی است؛ روی ردیف‌های سیستمی NULL. |
 | `History.sql` | `History` | `PK Id` | لاگ رویداد روی `Target`. |
 | `ResetPassword.sql` | `ResetPassword` | — | توکن بازنشانی. |
 | `Renewal.sql` | `Renewal` | `PK Id`, `FK VpnAccountId→VpnAccount` (CASCADE), `WalletDebit/WalletCredit` | یک تمدید + ستون‌های وضعیت ترافیک x-ui (Docs/17 D6/D14): `LastSeenCounter`, `LastPollTime`, `TrafficUsed`, `LastActiveTime`. |
@@ -27,7 +27,7 @@
 | `Price.sql` | `Price` | `PK Id` | `CalculatorCode` (کد C#). |
 | `InvoiceSequence.sql` | (sequence) | — | کد فاکتور اتمیک؛ شروع ثابت 10001 روی نصب تازه (Docs/14 C4). |
 | `TotalPlanState.sql` | `TotalPlanState` (VIEW) | — | محاسباتی per-renewal (یک ردیف به‌ازای هر تمدید) — پایه‌ی ویوی `PlanState`. |
-| `Indexes.sql` | (indexes) | — | ایندکس‌های مسیر داغ (Docs/14 H20) روی TrafficData/Renewal/History/Wallet/PanelUser/VpnAccount؛ `IX_TrafficData_VpnAccountId_Id` برای پنجره‌ی تجمعی ویوی `TotalPlanState` (Docs/14 M51). |
+| `Indexes.sql` | (indexes) | — | ایندکس‌های مسیر داغ (Docs/14 H20) روی TrafficData/Renewal/History/Wallet/PanelUser/VpnAccount؛ `IX_TrafficData_VpnAccountId_Id` برای پنجره‌ی تجمعی ویوی `TotalPlanState` (Docs/14 M51)؛ `IX_Wallet_UserId_Status INCLUDE (Amount, Direction)` برای aggregate موجودیِ قاعده‌ی ردیف‌های شمرده‌شده (Docs/15 note 4 — idempotent، روی دیتابیس منتشرشده هم قابل اجرا). |
 
 > ایندکس‌های یکتای فیلترشده: `UK_Account_Email` و `UK_Account_Mobile` فقط روی ردیف‌های NOT NULL اعمال می‌شوند تا چند کاربر با ایمیل/موبایل خالی مجاز باشند (`Account.sql`؛ پنجره‌ی TOCTOU ثبت‌نام را می‌بندد — Docs/14 L11).
 

@@ -448,4 +448,60 @@ public class EmailServiceTest : UnitLevelServiceInitializer
         sent.HtmlBody.Should().NotContain("{plan_title}");
         sent.PlainTextBody.Should().Contain("250,000");
     }
+
+    [Fact]
+    public async Task SendReceiptRejected_RendersAmountsBalanceAndBlockedAccounts()
+    {
+        using var scope = App.Services.CreateScope();
+
+        var email_service = scope.ServiceProvider.GetRequiredService<IEmailService>();
+        var email_handler_moq = scope.ServiceProvider.GetRequiredService<EmailHandlerMoq>();
+
+        EmailMessage? sent = null;
+        email_handler_moq.OnSend += mail => sent = mail;
+
+        await email_service.SendReceiptRejected("<b>Ali</b> & Co", "one@test.com", new ReceiptRejectedNotice
+        {
+            Amount = 1_500,
+            InvoiceCode = 123456,
+            Balance = -300,
+            BlockedUsernames = ["user1", "user2"],
+        });
+
+        sent.Should().NotBeNull();
+        sent!.ToAddress.Should().Be("one@test.com");
+        sent.Subject.Should().Contain("رد رسید");
+        sent.HtmlBody.Should().Contain("&lt;b&gt;Ali&lt;/b&gt; &amp; Co");
+        sent.HtmlBody.Should().Contain("123456");
+        sent.HtmlBody.Should().Contain("1,500 تومان");
+        sent.HtmlBody.Should().Contain("-300 تومان");
+        sent.HtmlBody.Should().Contain("</span> user1، user2");
+        sent.HtmlBody.Should().NotContain("{code}");
+        sent.HtmlBody.Should().NotContain("<!--if:");
+        sent.HtmlBody.Should().Contain("https://photon-bypass.com");
+        sent.PlainTextBody.Should().Contain("1,500 تومان");
+        sent.PlainTextBody.Should().Contain("اکانت‌های مسدودشده: user1، user2");
+        sent.PlainTextBody.Should().NotContain("<!--if:");
+    }
+
+    [Fact]
+    public async Task SendReceiptRejected_WithoutBlockedAccounts_StripsTheAccountsLine()
+    {
+        using var scope = App.Services.CreateScope();
+
+        var email_service = scope.ServiceProvider.GetRequiredService<IEmailService>();
+        var email_handler_moq = scope.ServiceProvider.GetRequiredService<EmailHandlerMoq>();
+
+        EmailMessage? sent = null;
+        email_handler_moq.OnSend += mail => sent = mail;
+
+        await email_service.SendReceiptRejected("Ali", "one@test.com", new ReceiptRejectedNotice { Amount = 1, InvoiceCode = 2 });
+
+        sent.Should().NotBeNull();
+        sent!.HtmlBody.Should().NotContain("اکانت‌های مسدودشده");
+        sent.HtmlBody.Should().NotContain("<!--if:");
+        sent.PlainTextBody.Should().NotContain("اکانت‌های مسدودشده");
+        sent.PlainTextBody.Should().NotContain("<!--if:");
+        sent.PlainTextBody.Should().Contain("2");
+    }
 }

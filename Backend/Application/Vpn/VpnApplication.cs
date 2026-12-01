@@ -390,6 +390,14 @@ class VpnApplication(
                 $"VPN account is suspended: id={account_id}, user={account.Username}");
         }
 
+        // Docs/15 review phase: a debt-blocked account is a dead config until
+        // the wallet debt is settled — the client is disabled on the dataplane
+        if (account.Status == VpnAccountStatus.Blocked)
+        {
+            throw new UserException("ابتدا بدهی را تسویه کنید!",
+                $"VPN account is debt-blocked (Docs/15 D11): id={account_id}, user={account.Username}");
+        }
+
         return account;
     }
 

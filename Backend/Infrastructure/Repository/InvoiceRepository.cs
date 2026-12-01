@@ -1,6 +1,8 @@
+using Dapper;
 using PhotonBypass.Domain.Account;
 using PhotonBypass.Domain.Account.Entity;
 using PhotonBypass.Domain.Account.Model;
+using PhotonBypass.Domain.Plan.Entity;
 using PhotonBypass.Domain.Repository;
 using PhotonBypass.Infra.Database;
 using PhotonBypass.Infra.Repository.DbContext;
@@ -118,5 +120,70 @@ class InvoiceRepository(LocalDbContext context) : DapperRepository<InvoiceEntity
                    """;
 
         return ExecuteAsync(sql, new { code, image, text, verifying = BalanceStatus.Verifying, pending = BalanceStatus.Pending });
+    }
+
+    public async Task<(List<ReceiptRowModel> Rows, int TotalCount)> Search(ReceiptSearchFilter filter, int page, int page_size)
+    {
+        var parameters = new DynamicParameters();
+
+        // the receipt image is a VARBINARY(MAX) blob: the queue never selects it,
+        // only whether one exists (Docs/15 review phase, D8)
+        var status_filter = string.Empty;
+
+        if (filter.Status is { } status)
+        {
+            status_filter = $"and i.{nameof(InvoiceEntity.Status)} = @status";
+            parameters.Add("status", (byte)status);
+        }
+
+        var receipt_filter = $"i.{nameof(InvoiceEntity.ReceiptAt)} is not null";
+
+        var total = await ExecuteScalarAsync<int>($"select count(*) from {TableName} i where {receipt_filter} {status_filter}", parameters);
+
+        var sql = $"""
+                   select i.{nameof(InvoiceEntity.Code)}
+                          , i.{nameof(InvoiceEntity.UserId)}
+                          , pu.{nameof(PanelUserEntity.Username)}
+                          , ltrim(rtrim(isnull(pu.{nameof(PanelUserEntity.Name)}, '') + ' ' + isnull(pu.{nameof(PanelUserEntity.Surname)}, ''))) as {nameof(ReceiptRowModel.Fullname)}
+                          , i.{nameof(InvoiceEntity.Kind)}
+                          , i.{nameof(InvoiceEntity.Title)}
+                          , i.{nameof(InvoiceEntity.TotalPrice)}
+                          , i.{nameof(InvoiceEntity.WalletDeduction)}
+                          , i.{nameof(InvoiceEntity.Payable)}
+                          , i.{nameof(InvoiceEntity.Status)}
+                          , i.{nameof(InvoiceEntity.ReceiptAt)}
+                          , cast(case when i.{nameof(InvoiceEntity.ReceiptImage)} is null then 0 else 1 end as bit) as {nameof(ReceiptRowModel.HasImage)}
+                          , i.{nameof(InvoiceEntity.ReceiptText)}
+                          , cast(case when i.{nameof(InvoiceEntity.Kind)} = @plan
+                                        and not exists (select 1
+                                                        from {RenewalRepository.TableName} rn
+                                                        join {WalletRepository.TableName} w on w.{nameof(WalletEntity.Id)} = rn.{nameof(RenewalEntity.WalletCredit)}
+                                                        where w.{nameof(WalletEntity.InvoiceCode)} = i.{nameof(InvoiceEntity.Code)})
+                                       then 1 else 0 end as bit) as {nameof(ReceiptRowModel.PlanNotDelivered)}
+                   from {TableName} i
+                   left join {PanelUserRepository.TableName} pu on pu.{nameof(PanelUserEntity.Id)} = i.{nameof(InvoiceEntity.UserId)}
+                   where {receipt_filter} {status_filter}
+                   order by i.{nameof(InvoiceEntity.ReceiptAt)}, i.{nameof(InvoiceEntity.Code)}
+                   offset @skip rows fetch next @take rows only
+                   """;
+
+        parameters.Add("plan", (byte)InvoiceKind.Plan);
+        parameters.Add("skip", (page - 1) * page_size);
+        parameters.Add("take", page_size);
+
+        var rows = await QueryAsync<ReceiptRowModel>(sql, parameters);
+
+        return ([.. rows], total);
+    }
+
+    public async Task<byte[]?> GetReceiptImage(int code)
+    {
+        var sql = $"""
+                   select {nameof(InvoiceEntity.ReceiptImage)}
+                   from {TableName}
+                   where {nameof(InvoiceEntity.Code)} = @code
+                   """;
+
+        return await ExecuteScalarAsync<byte[]>(sql, new { code });
     }
 }

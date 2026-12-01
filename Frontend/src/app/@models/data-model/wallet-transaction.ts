@@ -9,6 +9,9 @@ export enum BalanceStatus {
   Failed = 2,
   Canceled = 3,
   Verifying = 4,
+  /// Plan purchase revoked by the debt cascade (Docs/15 review phase, D3):
+  /// purchase debit rows only; still counted, restorable to Completed.
+  Rejected = 5,
 }
 
 /// One row of the wallet history (backend `WalletTransactionModel`, Docs/20 phase 3).

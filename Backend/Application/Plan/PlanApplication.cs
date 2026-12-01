@@ -43,6 +43,9 @@ class PlanApplication(
     /// <summary>Leading marker of a new-account invoice action (Docs/22 D9).</summary>
     private const string NewAccountActionPrefix = "n|";
 
+    /// <summary>Debt refusal of a purchase (Docs/15 review phase, D11): below the threshold, or on a blocked account.</summary>
+    private const string DebtMessage = "ابتدا بدهی را تسویه کنید!";
+
     private Lazy<IRenewalRepository> RenewalRepo { get; } = renewal_repo;
     private Lazy<IPlanStateRepository> PlanRepo { get; } = plan_repo;
     private Lazy<IPlanUsageReader> PlanUsageReader { get; } = plan_usage_reader;
@@ -169,6 +172,8 @@ class PlanApplication(
         // actor; the renewal itself is applied to the target account.
         var payer = await SelfServiceGuard.Value.ResolvePayingActor();
 
+        await EnsureAboveThreshold(payer);
+
         var account = await GetRenewableAccount(account_id);
 
         JobContext.Value.InjectJobContext(payer.Id, payer.Username, account.Username);
@@ -227,6 +232,8 @@ class PlanApplication(
     public async Task<ApiResult<RenewalResult>> NewAccount(string? username, int realm_id, byte count, short days, int gigabytes, string? target = null)
     {
         var payer = await SelfServiceGuard.Value.ResolvePayingActor();
+
+        await EnsureAboveThreshold(payer);
 
         // Docs/20 on-behalf: the account belongs to the target user, the
         // invoice to the paying actor (Docs/22 D8)
@@ -507,6 +514,14 @@ class PlanApplication(
         {
             throw new UserException("سرویس VPN شما توسط مدیریت غیرفعال است؛ برای تمدید ابتدا با مدیر خود تماس بگیرید!",
                 $"Renewal refused for a suspended VPN account (Docs/20 D13): target={account.Username}");
+        }
+
+        // Docs/15 review phase: a debt-blocked account renews only after the
+        // wallet debt is settled — the cascade unblocks it, never this path
+        if (account.Status == VpnAccountStatus.Blocked)
+        {
+            throw new UserException(DebtMessage,
+                $"Renewal refused for a debt-blocked VPN account (Docs/15 D11): target={account.Username}");
         }
 
         var current_state = await PlanRepo.Value.GetPlanState(account.Id);
@@ -803,7 +818,31 @@ class PlanApplication(
                 $"VPN account is suspended (Docs/20 D13): id={account_id}, user={account.Username}");
         }
 
+        if (account.Status == VpnAccountStatus.Blocked)
+        {
+            throw new UserException(DebtMessage,
+                $"VPN account is debt-blocked (Docs/15 D11): id={account_id}, user={account.Username}");
+        }
+
         return account;
+    }
+
+    /// <summary>
+    /// D11 (Docs/15 review phase): while the payer's counted balance is below
+    /// the threshold (<c>WalletDeactivationThreshold ?? 0</c>) no renewal and
+    /// no new-account purchase is issued; a top-up stays the way out. The
+    /// in-depth twin for an already-issued invoice is the money-need check of
+    /// the settlement.
+    /// </summary>
+    private async Task EnsureAboveThreshold(PanelUserEntity payer)
+    {
+        var balance = await WalletRepo.Value.GetBalance(payer.Id);
+
+        if (balance < (Options.Value.WalletDeactivationThreshold ?? 0))
+        {
+            throw new UserException(DebtMessage,
+                $"Purchase refused below the wallet threshold (Docs/15 D11): payer={payer.Username}, balance={balance}");
+        }
     }
 
     private Task<PanelUserEntity> GetOwner(VpnAccountEntity account)

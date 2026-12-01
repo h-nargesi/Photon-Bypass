@@ -1,5 +1,6 @@
 using PhotonBypass.Domain.Account.Entity;
 using PhotonBypass.Domain.OutSource;
+using PhotonBypass.Domain.OutSource.Model;
 
 namespace PhotonBypass.OutSource;
 
@@ -17,6 +18,8 @@ internal sealed class NoopSocialMediaService : ISocialMediaService
     public Task InvalidPasswordAlert(PanelUserEntity account) => Task.CompletedTask;
 
     public Task NewUserRegistrationAlert(PanelUserEntity account) => Task.CompletedTask;
+
+    public Task ReceiptRejected(PanelUserEntity account, ReceiptRejectedNotice notice) => Task.CompletedTask;
 
     public Task SendResetPasswordLink(PanelUserEntity account, string hash_code) => Task.CompletedTask;
 

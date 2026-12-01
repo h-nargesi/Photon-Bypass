@@ -95,6 +95,13 @@ export const routes: Routes = [
         component: WalletComponent,
         canActivate: [adminGuard],
       },
+      {
+        path: 'receipts',
+        // admin-only page: lazy, so the customer bundle does not pay for it
+        loadComponent: () =>
+          import('./management/receipts/receipts.component').then((m) => m.ReceiptsComponent),
+        canActivate: [adminGuard],
+      },
     ],
   },
   {

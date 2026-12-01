@@ -14,7 +14,8 @@ internal class InvoiceRepositoryMoq : Mock<IInvoiceRepository>, IUnitLevelServic
 
     public readonly List<InvoiceEntity> Data = [];
 
-    public InvoiceRepositoryMoq(TransactionalMockDbContext db_context, PanelUserRepositoryMoq panel_user_moq)
+    public InvoiceRepositoryMoq(TransactionalMockDbContext db_context, PanelUserRepositoryMoq panel_user_moq,
+        WalletRepositoryMoq wallet_repo, RenewalRepositoryMoq renewal_repo)
     {
         Setup(x => x.GenerateNewInvoiceCode())
             .Returns(() =>
@@ -120,7 +121,55 @@ internal class InvoiceRepositoryMoq : Mock<IInvoiceRepository>, IUnitLevelServic
                 return Task.FromResult(1);
             });
 
+        Setup(x => x.Search(It.IsAny<ReceiptSearchFilter>(), It.IsAny<int>(), It.IsAny<int>()))
+            .Returns<ReceiptSearchFilter, int, int>((filter, page, page_size) =>
+            {
+                IEnumerable<InvoiceEntity> query = Data.Where(i => i.ReceiptAt != null);
+
+                if (filter.Status is { } status)
+                {
+                    query = query.Where(i => i.Status == status);
+                }
+
+                // oldest first, like the real queue (Docs/15 D8); the payer's
+                // username/fullname come from the panel-user mock
+                var rows = query.OrderBy(i => i.ReceiptAt).ThenBy(i => i.Code)
+                    .Select(i =>
+                    {
+                        var user = panel_user_moq.Data.Values.FirstOrDefault(u => u.Id == i.UserId);
+
+                        return new ReceiptRowModel
+                        {
+                            Code = i.Code,
+                            UserId = i.UserId,
+                            Username = user?.Username ?? string.Empty,
+                            Fullname = user?.Fullname,
+                            Kind = i.Kind,
+                            Title = i.Title,
+                            TotalPrice = i.TotalPrice,
+                            WalletDeduction = i.WalletDeduction,
+                            Payable = i.Payable,
+                            Status = i.Status,
+                            ReceiptAt = i.ReceiptAt,
+                            HasImage = i.ReceiptImage != null,
+                            ReceiptText = i.ReceiptText,
+                            PlanNotDelivered = i.Kind == InvoiceKind.Plan && !Delivered(i.Code),
+                        };
+                    })
+                    .ToList();
+
+                return Task.FromResult((rows.Skip((page - 1) * page_size).Take(page_size).ToList(), rows.Count));
+            });
+
+        Setup(x => x.GetReceiptImage(It.IsAny<int>()))
+            .Returns<int>(code => Task.FromResult(Data.FirstOrDefault(i => i.Code == code)?.ReceiptImage));
+
         Setup(x => x.DbContext).Returns(db_context);
+
+        // mirror of the NOT EXISTS of InvoiceRepository.Search: a plan receipt
+        // is delivered when a renewal was paid by its credit row
+        bool Delivered(int code) => renewal_repo.Data.Any(r =>
+            wallet_repo.Data.Values.SelectMany(x => x).Any(w => w.Id == r.WalletCredit && w.InvoiceCode == code));
     }
 
     public static void CreateInstance(IServiceCollection services)

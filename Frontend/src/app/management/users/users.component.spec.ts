@@ -322,6 +322,24 @@ describe('UsersComponent (Docs/20 phase 6)', () => {
     );
   });
 
+  it('a debt-blocked account shows the blocked badge and its toggle is a no-op (Docs/15 review phase)', async () => {
+    await primeUser(AccountRole.Manager);
+    fixture.detectChanges();
+    flushList();
+
+    // the cascade alone clears Blocked (D4): settling the wallet debt, never the manual toggle
+    const blocked = { ...component.rows[0].accounts[0], status: VpnAccountStatus.Blocked };
+    component.toggleAccountVpn(blocked);
+
+    http.expectNone(
+      req => req.method === 'POST' && req.url === '/api/user/set-account-status',
+    );
+
+    expect(component.accountStatusTitle(VpnAccountStatus.Blocked)).toBe('مسدود (بدهی)');
+    expect(component.accountStatusColor(VpnAccountStatus.Blocked)).toBe('dark');
+    expect(component.accountStatusTitle(VpnAccountStatus.Deactivated)).toBe('غیرفعال');
+  });
+
   it('set-self-service toggles the independence flag', async () => {
     await primeUser(AccountRole.Manager);
     fixture.detectChanges();

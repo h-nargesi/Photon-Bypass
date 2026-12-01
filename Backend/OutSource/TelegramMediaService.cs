@@ -83,6 +83,27 @@ internal sealed class TelegramMediaService(
             """);
     }
 
+    public async Task ReceiptRejected(PanelUserEntity account, ReceiptRejectedNotice notice)
+    {
+        if (account.TelegramChatId is not long chat_id) return;
+
+        var branding = branding_options.Value;
+        var fullname = string.IsNullOrWhiteSpace(account.Fullname) ? account.Username : account.Fullname;
+
+        await SendToUserChat(account, chat_id, $"""
+            {fullname} عزیز،
+            رسید پرداخت شما برای فاکتور {notice.InvoiceCode} بررسی و رد شد.
+
+            مبلغ رسید: {notice.Amount:N0} تومان
+            موجودی فعلی کیف پول: {notice.Balance:N0} تومان
+            {AccountsLine(notice)}اکنون که فاکتور رد شده دارید، رسیدهای در انتظار تایید شما تا بررسی مدیر در موجودی حساب نمی‌شوند.
+            برای رفع مسدودی، ابتدا بدهی کیف پول را تسویه کنید یا با پشتیبانی تماس بگیرید.
+
+            تیم پشتیبانی | {branding.Title}
+            {branding.SiteUrl}
+            """);
+    }
+
     public Task NewUserRegistrationAlert(PanelUserEntity account)
     {
         return SendToOperations($"""
@@ -98,6 +119,14 @@ internal sealed class TelegramMediaService(
     public Task AlarmServerCapacity(IReadOnlyList<string> alarms)
     {
         return SendToOperations("هشدار ظرفیت سرورها:\n\n" + string.Join("\n", alarms.Select(alarm => $"- {alarm}")));
+    }
+
+    /// <summary>The blocked-accounts line of the template, present only when the cascade blocked something.</summary>
+    private static string AccountsLine(ReceiptRejectedNotice notice)
+    {
+        return notice.BlockedUsernames.Count == 0
+            ? string.Empty
+            : $"اکانت‌های مسدودشده: {string.Join("، ", notice.BlockedUsernames)}{Environment.NewLine}";
     }
 
     /// <summary>

@@ -53,10 +53,13 @@ public class JobInterval(IServiceProvider service_provider) : IJob
         var account_mng_srv_2 = scope_abandoned.ServiceProvider.GetRequiredService<IAccountMonitoringService>();
         var account_radius_srv = scope_radius.ServiceProvider.GetRequiredService<IAccountRadiusSyncService>();
 
-        // the monitoring services skip deactivated accounts up front (their
-        // Log.Fatal noise on missing accounts is pure noise there); the radius
-        // sweep takes the full list and applies its own Status filter
-        var monitored_list = plan_state_list.Where(plan => plan.Status != VpnAccountStatus.Deactivated).ToList();
+        // the monitoring services skip deactivated and debt-blocked accounts up
+        // front (their Log.Fatal noise on missing accounts is pure noise
+        // there); the radius sweep takes the full list and applies its own
+        // Status filter
+        var monitored_list = plan_state_list
+            .Where(plan => plan.Status is not (VpnAccountStatus.Deactivated or VpnAccountStatus.Blocked))
+            .ToList();
 
         await Task.WhenAll(
             account_mng_srv_1.NotifSendServices(monitored_list),

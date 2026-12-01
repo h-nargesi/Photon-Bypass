@@ -1,5 +1,6 @@
 ﻿using System.Text.Json;
 using Moq;
+using PhotonBypass.Domain.Account.Entity;
 using PhotonBypass.Domain.Account.Model;
 using PhotonBypass.Domain.Plan;
 using PhotonBypass.Domain.Plan.Entity;
@@ -12,13 +13,13 @@ internal class RenewalRepositoryMoq : Mock<IRenewalRepository>, IUnitLevelServic
 {
     public readonly List<RenewalEntity> Data;
 
-    public RenewalRepositoryMoq(TransactionalMockDbContext db_context, WalletRepositoryMoq wallet_repo)
-        : this(db_context, wallet_repo, FilePath)
+    public RenewalRepositoryMoq(TransactionalMockDbContext db_context, WalletRepositoryMoq wallet_repo, VpnAccountRepositoryMoq vpn_account_repo)
+        : this(db_context, wallet_repo, vpn_account_repo, FilePath)
     {
     }
 
     protected RenewalRepositoryMoq(TransactionalMockDbContext db_context, WalletRepositoryMoq waller_repo,
-        string file_path)
+        VpnAccountRepositoryMoq vpn_account_repo, string file_path)
     {
         var raw_text = File.ReadAllText(file_path)
             .PrepareAllDateTimes();
@@ -26,6 +27,31 @@ internal class RenewalRepositoryMoq : Mock<IRenewalRepository>, IUnitLevelServic
 
         Setup(repository => repository.GetByWalletCredit(It.IsAny<int>()))
             .Returns<int>(wallet_id => Task.FromResult(Data.FirstOrDefault(r => r.WalletCredit == wallet_id)));
+
+        Setup(repository => repository.GetPurchasesByDebitStatus(It.IsAny<int>(), It.IsAny<BalanceStatus>()))
+            .Returns<int, BalanceStatus>((user_id, debit_status) =>
+            {
+                var result = Purchases(waller_repo, vpn_account_repo)
+                    .Where(purchase => purchase.UserId == user_id && purchase.Row.Status == debit_status)
+                    .OrderByDescending(purchase => purchase.Row.Id)
+                    .Select(purchase => purchase.ToRow())
+                    .ToList();
+
+                return Task.FromResult(result);
+            });
+
+        Setup(repository => repository.GetAccountIdsWithRejectedPurchase(It.IsAny<IEnumerable<int>>()))
+            .Returns<IEnumerable<int>>(account_ids =>
+            {
+                var mask = account_ids.ToHashSet();
+
+                var result = Purchases(waller_repo, vpn_account_repo)
+                    .Where(purchase => mask.Contains(purchase.Account.Id) && purchase.Row.Status == BalanceStatus.Rejected)
+                    .Select(purchase => purchase.Account.Id)
+                    .ToHashSet();
+
+                return Task.FromResult(result);
+            });
 
         Setup(repository => repository.GetLatestByAccountIds(It.IsAny<IEnumerable<int>>()))
             .Returns<IEnumerable<int>>(account_ids =>
@@ -96,6 +122,40 @@ internal class RenewalRepositoryMoq : Mock<IRenewalRepository>, IUnitLevelServic
     }
 
     private const string FilePath = "Data/Local/renewal.json";
+
+    /// <summary>
+    /// Mirror of the purchase join of <c>RenewalRepository.GetPurchasesByDebitStatus</c>:
+    /// every renewal with its debit row, payer and VPN account (missing rows are skipped).
+    /// </summary>
+    private IEnumerable<PurchaseJoin> Purchases(WalletRepositoryMoq wallet_repo, VpnAccountRepositoryMoq vpn_account_repo)
+    {
+        var wallets = wallet_repo.Data.Values.SelectMany(x => x).ToDictionary(w => w.Id);
+        var accounts = vpn_account_repo.Data.ToDictionary(a => a.Id);
+
+        foreach (var renewal in Data)
+        {
+            if (!wallets.TryGetValue(renewal.WalletDebit, out var row) || !accounts.TryGetValue(renewal.VpnAccountId, out var account))
+            {
+                continue;
+            }
+
+            yield return new PurchaseJoin(renewal, row, row.UserId, account);
+        }
+    }
+
+    private sealed record PurchaseJoin(RenewalEntity Renewal, WalletEntity Row, int UserId, VpnAccountEntity Account)
+    {
+        public PurchaseDebitRow ToRow() => new()
+        {
+            DebitId = Row.Id,
+            Amount = Row.Amount,
+            InvoiceCode = Row.InvoiceCode,
+            VpnAccountId = Account.Id,
+            Username = Account.Username,
+            AccountStatus = Account.Status,
+            OwnerUserId = Account.UserId,
+        };
+    }
 
     public static RenewalEntity Clone(RenewalEntity renewal)
     {

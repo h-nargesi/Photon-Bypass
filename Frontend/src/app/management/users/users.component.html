@@ -107,7 +107,7 @@
                       }
                     }
                     <button cButton size="sm" color="light" class="ms-auto"
-                      [disabled]="busy || account.status === 2"
+                      [disabled]="busy || account.status === 2 || account.status === 3"
                       [cTooltip]="'management.users.actions.toggle-vpn' | translate"
                       (click)="toggleAccountVpn(account)">
                       <svg [cIcon]="account.status === 1 ? icons.cilCheckCircle : icons.cilBan"></svg>

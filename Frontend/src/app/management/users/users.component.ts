@@ -206,16 +206,23 @@ export class UsersComponent implements OnInit {
           ? 'active'
           : status === VpnAccountStatus.Suspended
             ? 'vpn-suspended'
-            : 'inactive'),
+            : status === VpnAccountStatus.Blocked
+              ? 'blocked'
+              : 'inactive'),
     );
   }
 
   accountStatusColor(status: VpnAccountStatus): string {
-    return status === VpnAccountStatus.Active
-      ? 'success'
-      : status === VpnAccountStatus.Suspended
-        ? 'warning'
-        : 'danger';
+    switch (status) {
+      case VpnAccountStatus.Active:
+        return 'success';
+      case VpnAccountStatus.Suspended:
+        return 'warning';
+      case VpnAccountStatus.Blocked:
+        return 'dark';
+      default:
+        return 'danger';
+    }
   }
 
   accountExpirationTitle(account: UserAccountRow): string {
@@ -385,9 +392,15 @@ export class UsersComponent implements OnInit {
   }
 
   /// VPN suspension (0↔1) of one account (Docs/22 D12): portal login and the
-  /// other accounts stay untouched.
+  /// other accounts stay untouched. A debt-blocked account (Docs/15 review
+  /// phase) is system-only: it opens by settling the wallet debt, never here.
   toggleAccountVpn(account: UserAccountRow): void {
-    if (this.busy || account.status === VpnAccountStatus.Deactivated) return;
+    if (
+      this.busy ||
+      account.status === VpnAccountStatus.Deactivated ||
+      account.status === VpnAccountStatus.Blocked
+    )
+      return;
 
     this.busy = true;
     const next = account.status === VpnAccountStatus.Suspended

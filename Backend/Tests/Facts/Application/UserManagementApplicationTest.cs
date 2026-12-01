@@ -393,4 +393,123 @@ public class UserManagementApplicationTest : UnitLevelServiceInitializer
         Assert.Null(saved_panel_user);
         Assert.Empty(history_moq.Data.Where(history => history.Target == account_moq.Data["User3"].Id));
     }
+
+    [Fact]
+    public async Task SetStatus_DeactivationCarriesActiveOnly_AndReactivationRestoresOnlyThose()
+    {
+        using var scope = App.Services.CreateScope();
+        var provider = scope.ServiceProvider;
+        var job_context = provider.GetRequiredService<IJobContext>();
+        var account_moq = provider.GetRequiredService<PanelUserRepositoryMoq>();
+        var vpn_account_moq = provider.GetRequiredService<VpnAccountRepositoryMoq>();
+        var application = provider.GetRequiredService<IUserManagementApplication>();
+
+        account_moq.Data["User99"].Role = AccountRole.Admin;
+        job_context.InjectJobContext(99, "User99", "User99");
+
+        // User6 owns three accounts: one active, one manager-suspended, one debt-blocked
+        vpn_account_moq.Data.Add(new VpnAccountEntity { Id = 60, UserId = 6, RealmId = 1, Username = "User60", VpnPassword = "x", Status = VpnAccountStatus.Suspended });
+        vpn_account_moq.Data.Add(new VpnAccountEntity { Id = 61, UserId = 6, RealmId = 1, Username = "User61", VpnPassword = "x", Status = VpnAccountStatus.Blocked });
+
+        var synced = new List<(int[] Ids, VpnAccountStatus From, VpnAccountStatus To)>();
+        vpn_account_moq.OnSetStatusFrom += (ids, from, to) => synced.Add(([.. ids], from, to));
+
+        (await application.SetStatus("User6", PanelUserStatus.Deactivated)).Code.Should().Be(200);
+
+        Assert.Equal(VpnAccountStatus.Deactivated, vpn_account_moq.Data.Single(a => a.Id == 6).Status);
+        Assert.Equal(VpnAccountStatus.Suspended, vpn_account_moq.Data.Single(a => a.Id == 60).Status);
+        Assert.Equal(VpnAccountStatus.Blocked, vpn_account_moq.Data.Single(a => a.Id == 61).Status);
+
+        // only the account that changed reaches the radius sync
+        var deactivation = synced.Should().ContainSingle().Which;
+        deactivation.Ids.Should().Equal(6);
+        deactivation.From.Should().Be(VpnAccountStatus.Active);
+        deactivation.To.Should().Be(VpnAccountStatus.Deactivated);
+
+        (await application.SetStatus("User6", PanelUserStatus.Active)).Code.Should().Be(200);
+
+        Assert.Equal(VpnAccountStatus.Active, vpn_account_moq.Data.Single(a => a.Id == 6).Status);
+        Assert.Equal(VpnAccountStatus.Suspended, vpn_account_moq.Data.Single(a => a.Id == 60).Status);
+        Assert.Equal(VpnAccountStatus.Blocked, vpn_account_moq.Data.Single(a => a.Id == 61).Status);
+
+        var reactivation = synced.Skip(1).Should().ContainSingle().Which;
+        reactivation.Ids.Should().Equal(6);
+        reactivation.From.Should().Be(VpnAccountStatus.Deactivated);
+        reactivation.To.Should().Be(VpnAccountStatus.Active);
+    }
+
+    [Fact]
+    public async Task SetStatus_Reactivation_SkipsAnAccountWithARejectedPurchase()
+    {
+        using var scope = App.Services.CreateScope();
+        var provider = scope.ServiceProvider;
+        var job_context = provider.GetRequiredService<IJobContext>();
+        var account_moq = provider.GetRequiredService<PanelUserRepositoryMoq>();
+        var vpn_account_moq = provider.GetRequiredService<VpnAccountRepositoryMoq>();
+        var wallet_moq = provider.GetRequiredService<WalletRepositoryMoq>();
+        var application = provider.GetRequiredService<IUserManagementApplication>();
+
+        account_moq.Data["User99"].Role = AccountRole.Admin;
+        job_context.InjectJobContext(99, "User99", "User99");
+
+        // the panel user was deactivated (account 6 → Deactivated) and its
+        // purchase (renewal 4 ← debit 8) was revoked by a receipt rejection
+        var user6_account = vpn_account_moq.Data.Single(a => a.Id == 6);
+        user6_account.Status = VpnAccountStatus.Deactivated;
+        account_moq.Data["User6"].Status = PanelUserStatus.Deactivated;
+        wallet_moq.Data[6].Single(w => w.Id == 8).Status = BalanceStatus.Rejected;
+
+        var synced_ids = new List<int>();
+        vpn_account_moq.OnSetStatusFrom += (ids, _, _) => synced_ids.AddRange(ids);
+
+        (await application.SetStatus("User6", PanelUserStatus.Active)).Code.Should().Be(200);
+
+        // D4: a hand-driven path never opens a debt-blocked account
+        Assert.Equal(VpnAccountStatus.Deactivated, user6_account.Status);
+        Assert.Empty(synced_ids);
+
+        // once the debt is settled the same reactivation goes through
+        wallet_moq.Data[6].Single(w => w.Id == 8).Status = BalanceStatus.Completed;
+        (await application.SetStatus("User6", PanelUserStatus.Deactivated)).Code.Should().Be(200);
+        (await application.SetStatus("User6", PanelUserStatus.Active)).Code.Should().Be(200);
+
+        Assert.Equal(VpnAccountStatus.Active, user6_account.Status);
+        synced_ids.Should().Equal(6);
+    }
+
+    [Fact]
+    public async Task SetAccountStatus_BlockedIsSystemOnly_AndActiveIsRefusedWhileDebtBlocked()
+    {
+        using var scope = App.Services.CreateScope();
+        var provider = scope.ServiceProvider;
+        var job_context = provider.GetRequiredService<IJobContext>();
+        var account_moq = provider.GetRequiredService<PanelUserRepositoryMoq>();
+        var vpn_account_moq = provider.GetRequiredService<VpnAccountRepositoryMoq>();
+        var wallet_moq = provider.GetRequiredService<WalletRepositoryMoq>();
+        var application = provider.GetRequiredService<IUserManagementApplication>();
+
+        account_moq.Data["User99"].Role = AccountRole.Admin;
+        job_context.InjectJobContext(99, "User99", "User99");
+
+        var user6_account = vpn_account_moq.Data.Single(a => a.Id == 6);
+        user6_account.Status = VpnAccountStatus.Blocked;
+
+        // the purchase of account 6 (renewal 4 ← debit 8) is rejected
+        wallet_moq.Data[6].Single(w => w.Id == 8).Status = BalanceStatus.Rejected;
+
+        (await Assert.ThrowsAsync<UserException>(() => application.SetAccountStatus(6, VpnAccountStatus.Blocked)))
+            .UserMessage.Should().Contain("تسویه بدهی");
+        (await Assert.ThrowsAsync<UserException>(() => application.SetAccountStatus(6, VpnAccountStatus.Active)))
+            .UserMessage.Should().Contain("مسدود");
+
+        // suspending a blocked account is still a management call (D13)
+        (await application.SetAccountStatus(6, VpnAccountStatus.Suspended)).Code.Should().Be(200);
+
+        // with the purchase restored the manual activation is allowed again
+        wallet_moq.Data[6].Single(w => w.Id == 8).Status = BalanceStatus.Completed;
+        user6_account.Status = VpnAccountStatus.Suspended;
+
+        (await application.SetAccountStatus(6, VpnAccountStatus.Active)).Code.Should().Be(200);
+        Assert.Equal(VpnAccountStatus.Active, user6_account.Status);
+    }
 }

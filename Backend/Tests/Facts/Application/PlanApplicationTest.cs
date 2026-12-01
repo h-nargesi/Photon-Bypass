@@ -1,5 +1,8 @@
 ﻿using FluentAssertions;
+using Microsoft.Extensions.Options;
 using Moq;
+using PhotonBypass.Application.Billing;
+using PhotonBypass.Application.Management.Model;
 using PhotonBypass.Application.Plan;
 using PhotonBypass.Domain;
 using PhotonBypass.Domain.Account;
@@ -299,8 +302,13 @@ public class PlanApplicationTest : UnitLevelServiceInitializer
         using var scope = App.Services.CreateScope();
         var plan_app = scope.ServiceProvider.GetRequiredService<IPlanApplication>();
         var job_context = scope.ServiceProvider.GetRequiredService<IJobContext>();
+        var wallet_moq = scope.ServiceProvider.GetRequiredService<WalletRepositoryMoq>();
 
-        // User3's last activity is a day beyond the 7-day window (D6)
+        // D11 gates the purchase before the stale probe: a debt-free balance
+        // lets the request reach the realm check (User3 last connected one day
+        // beyond the 7-day window, D6)
+        wallet_moq.Data[3] = [];
+
         job_context.InjectJobContext(3, "User3", "User3");
 
         var func = () => plan_app.Renewal(3, 2, 120, 25, null);
@@ -413,6 +421,11 @@ public class PlanApplicationTest : UnitLevelServiceInitializer
         using var scope = App.Services.CreateScope();
         var job_context = scope.ServiceProvider.GetRequiredService<IJobContext>();
         var plan_app = scope.ServiceProvider.GetRequiredService<IPlanApplication>();
+        var wallet_moq = scope.ServiceProvider.GetRequiredService<WalletRepositoryMoq>();
+
+        // an empty wallet (exactly at the floor 0) still issues an invoice with
+        // the full payable — only a balance below the threshold is refused (D11)
+        wallet_moq.Data[3] = [];
 
         // User3 is stale (D6): the realm re-pick travels with the invoice
         job_context.InjectJobContext(3, "User3", "User3");
@@ -426,7 +439,7 @@ public class PlanApplicationTest : UnitLevelServiceInitializer
         Assert.NotNull(result);
         Assert.Equal(2, result.Code / 100);
         Assert.NotNull(result.Data);
-        Assert.Equal(-800, result.Data.CurrentPrice);
+        Assert.Equal(0, result.Data.CurrentPrice);
         Assert.NotNull(result.Data.InvoiceCode);
     }
 
@@ -607,11 +620,15 @@ public class PlanApplicationTest : UnitLevelServiceInitializer
         var job_context = scope.ServiceProvider.GetRequiredService<IJobContext>();
         var plan_app = scope.ServiceProvider.GetRequiredService<IPlanApplication>();
         var invoice_moq = scope.ServiceProvider.GetRequiredService<InvoiceRepositoryMoq>();
+        var wallet_moq = scope.ServiceProvider.GetRequiredService<WalletRepositoryMoq>();
 
         job_context.InjectJobContext(6, "User6", "User6");
 
         scope.ServiceProvider.GetRequiredService<VpnAccountRepositoryMoq>()
             .Data.RemoveAll(account => account.UserId == 6);
+
+        // User6's seed wallet is below the floor: D11 refuses a purchase there
+        wallet_moq.Data[6] = [];
 
         var result = await plan_app.NewAccount(username: null, realm_id: 1, users: 1, days: 30, gigabytes: 25);
 
@@ -634,8 +651,11 @@ public class PlanApplicationTest : UnitLevelServiceInitializer
         using var scope = App.Services.CreateScope();
         var job_context = scope.ServiceProvider.GetRequiredService<IJobContext>();
         var plan_app = scope.ServiceProvider.GetRequiredService<IPlanApplication>();
+        var wallet_moq = scope.ServiceProvider.GetRequiredService<WalletRepositoryMoq>();
 
         job_context.InjectJobContext(6, "User6", "User6");
+
+        wallet_moq.Data[6] = [];
 
         // D3: the VPN username must start with the owner's panel username
         var func = () => plan_app.NewAccount(username: " somebody-else", realm_id: 1, users: 1, days: 30, gigabytes: 25);
@@ -649,8 +669,11 @@ public class PlanApplicationTest : UnitLevelServiceInitializer
         using var scope = App.Services.CreateScope();
         var job_context = scope.ServiceProvider.GetRequiredService<IJobContext>();
         var plan_app = scope.ServiceProvider.GetRequiredService<IPlanApplication>();
+        var wallet_moq = scope.ServiceProvider.GetRequiredService<WalletRepositoryMoq>();
 
         job_context.InjectJobContext(6, "User6", "User6");
+
+        wallet_moq.Data[6] = [];
 
         // User6 already owns the "User6" VPN username
         var func = () => plan_app.NewAccount(username: "User6", realm_id: 1, users: 1, days: 30, gigabytes: 25);
@@ -785,5 +808,82 @@ public class PlanApplicationTest : UnitLevelServiceInitializer
         // free incremental suffix
         job_context.InjectJobContext(2, "User2", "User2");
         (await plan_app.SuggestUsername()).Data.Should().Be("User22");
+    }
+
+    [Fact]
+    public async Task Purchase_BelowThreshold_IsRefused_EstimateAndTopUpStayOpen()
+    {
+        using var scope = App.Services.CreateScope();
+        var provider = scope.ServiceProvider;
+        var job_context = provider.GetRequiredService<IJobContext>();
+        var plan_app = provider.GetRequiredService<IPlanApplication>();
+        var billing_app = provider.GetRequiredService<IBillingApplication>();
+
+        // User3 sits at −800 and User6 at −1600: below the floor (T = 0 while
+        // the rule is off) no purchase invoice is issued (Docs/15 D11)
+        job_context.InjectJobContext(3, "User3", "User3");
+        (await Assert.ThrowsAsync<UserException>(() => plan_app.Renewal(3, 2, 120, 25, null)))
+            .UserMessage.Should().Be("ابتدا بدهی را تسویه کنید!");
+
+        job_context.InjectJobContext(6, "User6", "User6");
+        (await Assert.ThrowsAsync<UserException>(() => plan_app.NewAccount(null, 1, 1, 30, 25)))
+            .UserMessage.Should().Be("ابتدا بدهی را تسویه کنید!");
+
+        // the estimate and the top-up are the way out of the debt
+        job_context.InjectJobContext(3, "User3", "User3");
+        Assert.NotNull(await plan_app.Estimate(3, 2, 120, 25));
+        Assert.NotNull((await billing_app.IssueTopUp(800)).Data);
+    }
+
+    [Fact]
+    public async Task Purchase_ThresholdFollowsTheConfiguredValue()
+    {
+        using var scope = App.Services.CreateScope();
+        var provider = scope.ServiceProvider;
+        var options = provider.GetRequiredService<IOptions<ManagementOptions>>();
+        var job_context = provider.GetRequiredService<IJobContext>();
+        var plan_app = provider.GetRequiredService<IPlanApplication>();
+
+        job_context.InjectJobContext(3, "User3", "User3");
+
+        try
+        {
+            // −800 is above a −5000 threshold: the old netting path is back
+            options.Value.WalletDeactivationThreshold = -5_000;
+
+            var result = await plan_app.Renewal(3, 2, 120, 25, 1);
+
+            Assert.Equal(2, result.Code / 100);
+            Assert.Equal(-800, result.Data!.CurrentPrice);
+
+            // −800 is below a −500 threshold
+            options.Value.WalletDeactivationThreshold = -500;
+
+            (await Assert.ThrowsAsync<UserException>(() => plan_app.Renewal(3, 2, 120, 25, 1)))
+                .UserMessage.Should().Be("ابتدا بدهی را تسویه کنید!");
+        }
+        finally
+        {
+            options.Value.WalletDeactivationThreshold = null;
+        }
+    }
+
+    [Fact]
+    public async Task Renewal_BlockedAccount_IsRefusedWithTheDebtMessage()
+    {
+        using var scope = App.Services.CreateScope();
+        var provider = scope.ServiceProvider;
+        var job_context = provider.GetRequiredService<IJobContext>();
+        var plan_app = provider.GetRequiredService<IPlanApplication>();
+        var vpn_account_moq = provider.GetRequiredService<VpnAccountRepositoryMoq>();
+
+        // User2 pays (balance 1500) for an account the cascade blocked
+        job_context.InjectJobContext(2, "User2", "User2");
+        vpn_account_moq.Data.Single(account => account.Username == "User2").Status = VpnAccountStatus.Blocked;
+
+        (await Assert.ThrowsAsync<UserException>(() => plan_app.Renewal(2, 2, 120, 25, null)))
+            .UserMessage.Should().Be("ابتدا بدهی را تسویه کنید!");
+
+        Assert.Equal(VpnAccountStatus.Blocked, vpn_account_moq.Data.Single(account => account.Username == "User2").Status);
     }
 }

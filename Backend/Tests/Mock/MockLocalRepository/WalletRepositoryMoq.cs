@@ -83,26 +83,51 @@ internal class WalletRepositoryMoq : Mock<IWalletRepository>, IUnitLevelService
             .Returns<int>(threshold =>
             {
                 var result = Data
-                    .Where(p => p.Value
-                        .Where(w => w.Status is BalanceStatus.Completed or BalanceStatus.Verifying)
-                        .Sum(w => w.Amount * (int)w.Direction) < threshold)
+                    .Where(p => CountedBalance(p.Value, true) < threshold)
                     .Select(p => p.Key)
                     .ToList();
 
                 return Task.FromResult(result);
             });
 
-        Setup(x => x.GetBalance(It.IsAny<int>()))
-            .Returns<int>(user_id =>
-            {
-                var balance = 0;
-                if (Data.TryGetValue(user_id, out var list))
-                {
-                    balance = list.Where(w => w.Status is BalanceStatus.Completed or BalanceStatus.Verifying)
-                        .Sum(x => x.Amount * (int)x.Direction);
-                }
+        Setup(x => x.GetBalance(It.IsAny<int>(), It.IsAny<bool>()))
+            .Returns<int, bool>((user_id, include_verifying) =>
+                Task.FromResult(Data.TryGetValue(user_id, out var list) ? CountedBalance(list, include_verifying) : 0));
 
-                return Task.FromResult(balance);
+        Setup(x => x.GetBalances(It.IsAny<IEnumerable<int>>()))
+            .Returns<IEnumerable<int>>(user_ids =>
+            {
+                var result = user_ids.Distinct()
+                    .Where(Data.ContainsKey)
+                    .ToDictionary(user_id => user_id, user_id => CountedBalance(Data[user_id], true));
+
+                return Task.FromResult(result);
+            });
+
+        Setup(x => x.SetInvoiceRowsStatus(It.IsAny<int>(), It.IsAny<BalanceDirection>(), It.IsAny<BalanceStatus>(), It.IsAny<BalanceStatus>()))
+            .Returns<int, BalanceDirection, BalanceStatus, BalanceStatus>((invoice_code, direction, from, to) =>
+            {
+                var rows = Data.Values.SelectMany(x => x)
+                    .Where(r => r.InvoiceCode == invoice_code && r.Direction == direction && r.Status == from)
+                    .ToList();
+
+                SetStatus(db_context, rows, from, to);
+
+                return Task.FromResult(rows.Count);
+            });
+
+        Setup(x => x.SetRowsStatus(It.IsAny<IEnumerable<int>>(), It.IsAny<BalanceStatus>(), It.IsAny<BalanceStatus>()))
+            .Returns<IEnumerable<int>, BalanceStatus, BalanceStatus>((ids, from, to) =>
+            {
+                var mask_id = ids.ToHashSet();
+
+                var rows = Data.Values.SelectMany(x => x)
+                    .Where(r => mask_id.Contains(r.Id) && r.Status == from)
+                    .ToList();
+
+                SetStatus(db_context, rows, from, to);
+
+                return Task.FromResult(rows.Count);
             });
 
         Setup(x => x.Save(It.IsAny<WalletEntity>()))
@@ -123,6 +148,25 @@ internal class WalletRepositoryMoq : Mock<IWalletRepository>, IUnitLevelService
             });
 
         Setup(x => x.DbContext).Returns(db_context);
+    }
+
+    /// <summary>Mirror of <c>WalletRepository.CountedRowSql</c> (Docs/15 note 4).</summary>
+    public static int CountedBalance(List<WalletEntity> rows, bool include_verifying)
+    {
+        var has_rejected = rows.Any(w => w.Status == BalanceStatus.Rejected);
+
+        return rows.Where(w => w.Status is BalanceStatus.Completed or BalanceStatus.Rejected
+                                      || (w.Status == BalanceStatus.Verifying && include_verifying && !has_rejected))
+            .Sum(w => w.Amount * (int)w.Direction);
+    }
+
+    private static void SetStatus(TransactionalMockDbContext db_context, List<WalletEntity> rows, BalanceStatus from, BalanceStatus to)
+    {
+        foreach (var row in rows)
+        {
+            row.Status = to;
+            db_context.RegisterUndo(() => row.Status = from);
+        }
     }
 
     private static void Add(TransactionalMockDbContext db_context, Dictionary<int, List<WalletEntity>> data,

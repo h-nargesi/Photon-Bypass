@@ -46,4 +46,12 @@ public interface IVpnAccountRepository : IEditableRepository<VpnAccountEntity>
     Task UpdateWarningTimes(IEnumerable<int> account_ids);
 
     Task SetStatus(IEnumerable<int> account_ids, VpnAccountStatus status);
+
+    /// <summary>
+    /// Conditional status move (Docs/15 review phase): only accounts currently
+    /// in <paramref name="from"/> change, which keeps "Blocked replaces only
+    /// Active" and "Active only from Blocked" safe against a concurrent
+    /// <c>set-account-status</c>. Returns the affected count.
+    /// </summary>
+    Task<int> SetStatusFrom(IEnumerable<int> account_ids, VpnAccountStatus from, VpnAccountStatus to);
 }

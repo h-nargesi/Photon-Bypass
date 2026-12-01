@@ -114,10 +114,11 @@ describe('DefaultHeaderComponent', () => {
     expect(element.querySelector('a[routerLink="/users"]')).not.toBeNull();
     expect(element.querySelector('a[routerLink="/servers"]')).toBeNull();
     expect(element.querySelector('a[routerLink="/wallet"]')).toBeNull();
+    expect(element.querySelector('a[routerLink="/receipts"]')).toBeNull();
     expect(fixture.componentInstance.isManager).toBeTrue();
   });
 
-  it('the admin sees users, servers and wallet, and the selector without sub users', async () => {
+  it('the admin sees users, servers, wallet and receipts, and the selector without sub users', async () => {
     await answerUser({
       username: 'boss',
       fullname: 'Boss',
@@ -135,6 +136,7 @@ describe('DefaultHeaderComponent', () => {
     expect(element.querySelector('a[routerLink="/users"]')).not.toBeNull();
     expect(element.querySelector('a[routerLink="/servers"]')).not.toBeNull();
     expect(element.querySelector('a[routerLink="/wallet"]')).not.toBeNull();
+    expect(element.querySelector('a[routerLink="/receipts"]')).not.toBeNull();
 
     // the admin always reaches the user-list selector (Docs/20 step 22)
     expect(component.canSelectTarget).toBeTrue();

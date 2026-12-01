@@ -1,4 +1,5 @@
 ﻿using PhotonBypass.Domain.Account.Entity;
+using PhotonBypass.Domain.Account.Model;
 using PhotonBypass.Domain.Repository;
 
 namespace PhotonBypass.Domain.Account;
@@ -19,5 +20,21 @@ public interface IWalletRepository : IEditableRepository<WalletEntity>
 
     Task<List<int>> GetUserIdsBelowThreshold(int threshold);
 
-    Task<int> GetBalance(int user_id);
+    /// <summary>
+    /// Counted balance of one user (Docs/15 review phase, note 4): Completed
+    /// and Rejected rows always count; Verifying rows count while
+    /// <paramref name="include_verifying"/> is set and the user has no
+    /// rejected purchase. The strict balance (<c>false</c>) is what the debt
+    /// cascade computes its shortfall on.
+    /// </summary>
+    Task<int> GetBalance(int user_id, bool include_verifying = true);
+
+    /// <summary>Counted balance per user (the <c>include_verifying</c> rule); users without rows are absent.</summary>
+    Task<Dictionary<int, int>> GetBalances(IEnumerable<int> user_ids);
+
+    /// <summary>CAS: moves every wallet row of one invoice in a direction from one status to another; returns the affected count.</summary>
+    Task<int> SetInvoiceRowsStatus(int invoice_code, BalanceDirection direction, BalanceStatus from, BalanceStatus to);
+
+    /// <summary>CAS: moves the given wallet rows from one status to another; returns the affected count.</summary>
+    Task<int> SetRowsStatus(IEnumerable<int> ids, BalanceStatus from, BalanceStatus to);
 }

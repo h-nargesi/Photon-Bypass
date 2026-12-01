@@ -71,6 +71,7 @@ public class TelegramMediaServiceTest
         await service.SendResetPasswordLink(Account(null), "code");
         await service.InvalidPasswordAlert(Account(null));
         await service.FinishServiceAlert(Account(null), "plan", "3 روز");
+        await service.ReceiptRejected(Account(null), new ReceiptRejectedNotice { Amount = 1 });
 
         bot.Sent.Should().BeEmpty();
     }
@@ -100,6 +101,34 @@ public class TelegramMediaServiceTest
 
         bot.Sent.Should().ContainSingle().Which.ChatId.Should().Be(OperationsChatId);
         bot.Sent[0].Text.Should().Contain("tg-user");
+    }
+
+    [Fact]
+    public async Task ReceiptRejected_CarriesAmountsBalanceAndBlockedAccounts()
+    {
+        await CreateService().ReceiptRejected(Account(UserChatId), new ReceiptRejectedNotice
+        {
+            Amount = 1_500,
+            InvoiceCode = 123456,
+            Balance = -300,
+            BlockedUsernames = ["tg-user", "tg-user2"],
+        });
+
+        bot.Sent.Should().ContainSingle().Which.ChatId.Should().Be(UserChatId);
+        bot.Sent[0].Text.Should().Contain("123456")
+            .And.Contain("1,500 تومان")
+            .And.Contain("-300 تومان")
+            .And.Contain("اکانت‌های مسدودشده: tg-user، tg-user2")
+            .And.Contain("Fast Bypass");
+    }
+
+    [Fact]
+    public async Task ReceiptRejected_WithoutBlockedAccounts_HasNoAccountsLine()
+    {
+        await CreateService().ReceiptRejected(Account(UserChatId), new ReceiptRejectedNotice { Amount = 1, InvoiceCode = 2 });
+
+        bot.Sent.Should().ContainSingle();
+        bot.Sent[0].Text.Should().NotContain("اکانت‌های مسدودشده");
     }
 
     [Fact]

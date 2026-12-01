@@ -13,4 +13,7 @@ public interface IEmailService
     Task SendWelcomeEmail(string fullname, string email, string username);
 
     Task SendRenewalSuccessEmail(string fullname, string email, string plan_title, int price, string expiration);
+
+    /// <summary>Receipt rejected by the admin (Docs/15 review phase, D9) — the email twin of the social notice.</summary>
+    Task SendReceiptRejected(string fullname, string email, ReceiptRejectedNotice notice);
 }

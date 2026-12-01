@@ -194,4 +194,16 @@ class VpnAccountRepository(LocalDbContext context) : EditableRepository<VpnAccou
 
         return ExecuteAsync(sql, new { account_ids, status = (byte)status });
     }
+
+    public Task<int> SetStatusFrom(IEnumerable<int> account_ids, VpnAccountStatus from, VpnAccountStatus to)
+    {
+        var sql = $"""
+                   update {TableName}
+                   set {nameof(VpnAccountEntity.Status)} = @to
+                   where {nameof(VpnAccountEntity.Id)} in @account_ids
+                     and {nameof(VpnAccountEntity.Status)} = @from
+                   """;
+
+        return ExecuteAsync(sql, new { account_ids, from = (byte)from, to = (byte)to });
+    }
 }

@@ -17,6 +17,7 @@ namespace PhotonBypass.Application.Account;
 class UserManagementApplication(
     IPanelUserRepository panel_user_repo,
     Lazy<IVpnAccountRepository> vpn_account_repo,
+    Lazy<IRenewalRepository> renewal_repo,
     Lazy<IRealmRepository> realm_repo,
     Lazy<IPlanStateRepository> plan_state_repo,
     Lazy<IAccountApplication> account_app,
@@ -33,6 +34,8 @@ class UserManagementApplication(
     private IPanelUserRepository PanelUserRepo { get; } = panel_user_repo;
 
     private Lazy<IVpnAccountRepository> VpnAccountRepo { get; } = vpn_account_repo;
+
+    private Lazy<IRenewalRepository> RenewalRepo { get; } = renewal_repo;
 
     private Lazy<IRealmRepository> RealmRepo { get; } = realm_repo;
 
@@ -359,22 +362,38 @@ class UserManagementApplication(
         await PanelUserRepo.Save(account);
 
         // Docs/22 D12: panel deactivation carries the VPN accounts with it
-        // (old whole-account semantics), but a manager-suspended account
-        // keeps its suspension across a later reactivation (Docs/20 D13)
+        // (old whole-account semantics), but a manager-suspended or a
+        // debt-blocked account keeps its own state across both directions
+        // (Docs/20 D13, Docs/15 review phase): only Active → Deactivated on
+        // the way out, only Deactivated → Active on the way back, and never
+        // back for an account that still has a rejected purchase
+        List<VpnAccountEntity> changed;
+
         if (status == PanelUserStatus.Deactivated)
         {
-            await VpnAccountRepo.Value.SetStatus(
-                (await VpnAccountRepo.Value.GetByUser(account.Id)).Select(vpn_account => vpn_account.Id),
-                VpnAccountStatus.Deactivated);
+            changed = (await VpnAccountRepo.Value.GetByUser(account.Id))
+                .Where(vpn_account => vpn_account.Status == VpnAccountStatus.Active)
+                .ToList();
+
+            await VpnAccountRepo.Value.SetStatusFrom(changed.Select(vpn_account => vpn_account.Id),
+                VpnAccountStatus.Active, VpnAccountStatus.Deactivated);
         }
         else if (was_deactivated)
         {
-            var vpn_accounts = await VpnAccountRepo.Value.GetByUser(account.Id);
+            var vpn_accounts = (await VpnAccountRepo.Value.GetByUser(account.Id))
+                .Where(vpn_account => vpn_account.Status == VpnAccountStatus.Deactivated)
+                .ToList();
 
-            await VpnAccountRepo.Value.SetStatus(
-                vpn_accounts.Where(vpn_account => vpn_account.Status == VpnAccountStatus.Deactivated)
-                    .Select(vpn_account => vpn_account.Id),
-                VpnAccountStatus.Active);
+            var debt_blocked = await RenewalRepo.Value.GetAccountIdsWithRejectedPurchase(vpn_accounts.Select(vpn_account => vpn_account.Id));
+
+            changed = vpn_accounts.Where(vpn_account => !debt_blocked.Contains(vpn_account.Id)).ToList();
+
+            await VpnAccountRepo.Value.SetStatusFrom(changed.Select(vpn_account => vpn_account.Id),
+                VpnAccountStatus.Deactivated, VpnAccountStatus.Active);
+        }
+        else
+        {
+            changed = [];
         }
 
         // the cached target area only depends on the Deactivated flag — drop
@@ -386,13 +405,14 @@ class UserManagementApplication(
 
         await SaveHistory(account.Id, PersianStatusHistory(status));
 
-        Log.Information("Panel-user status changed by {0}: target={1}, status={2}", actor.Username, account.Username, status);
+        Log.Information("Panel-user status changed by {0}: target={1}, status={2}, vpn-accounts-changed={3}",
+            actor.Username, account.Username, status, changed.Count);
 
-        // best-effort immediate VPN sync of every account the user owns:
-        // adapters skip clients already in the desired state, and the hourly
-        // sweep reconciles any failure — closing live sessions is the radius
-        // server's own job (D-D)
-        await SyncAccountStatuses(account, status == PanelUserStatus.Active);
+        // best-effort immediate VPN sync of the accounts this call changed
+        // only: adapters skip clients already in the desired state, and the
+        // hourly sweep reconciles any failure — closing live sessions is the
+        // radius server's own job (D-D)
+        await SyncAccountStatuses(account, changed, status == PanelUserStatus.Active);
 
         return ApiResult.Success(PersianStatusMessage(status));
     }
@@ -418,6 +438,22 @@ class UserManagementApplication(
             {
                 throw Forbidden("این اکانت VPN متعلق به زیرمجموعهی شما نیست!", actor);
             }
+        }
+
+        // Docs/15 review phase (D4): Blocked is system-only — the debt
+        // cascade alone sets it, and an account with a rejected purchase is
+        // unblocked by settling the debt, never by hand
+        if (status == VpnAccountStatus.Blocked)
+        {
+            throw new UserException("این وضعیت فقط از طریق تسویه بدهی تغییر می‌کند!",
+                $"Blocked is a system-only VPN-account status (Docs/15 D4): account-id={account.Id}");
+        }
+
+        if (status == VpnAccountStatus.Active &&
+            (await RenewalRepo.Value.GetAccountIdsWithRejectedPurchase([account.Id])).Contains(account.Id))
+        {
+            throw new UserException("این اکانت به علت بدهی مسدود است؛ ابتدا بدهی را تسویه کنید!",
+                $"A debt-blocked VPN account is activated by settling the wallet debt only (Docs/15 D4): account-id={account.Id}");
         }
 
         if (account.Status == status)
@@ -463,17 +499,15 @@ class UserManagementApplication(
         return ApiResult.Success(PersianAccountStatusMessage(status));
     }
 
-    private async Task SyncAccountStatuses(PanelUserEntity account, bool activate)
+    private async Task SyncAccountStatuses(PanelUserEntity account, List<VpnAccountEntity> vpn_accounts, bool activate)
     {
+        if (vpn_accounts.Count == 0)
+        {
+            return;
+        }
+
         try
         {
-            var vpn_accounts = await VpnAccountRepo.Value.GetByUser(account.Id);
-
-            if (vpn_accounts.Count == 0)
-            {
-                return;
-            }
-
             var usernames = vpn_accounts.Select(vpn_account => vpn_account.Username).ToList();
 
             if (activate)
@@ -647,6 +681,7 @@ class UserManagementApplication(
         {
             VpnAccountStatus.Active => "اکانت VPN فعال شد.",
             VpnAccountStatus.Suspended => "سرویس VPN اکانت غیرفعال شد.",
+            VpnAccountStatus.Blocked => "اکانت VPN به علت بدهی مسدود است.",
             _ => "اکانت VPN غیرفعال شد.",
         };
     }
@@ -657,6 +692,7 @@ class UserManagementApplication(
         {
             VpnAccountStatus.Active => "اکانت VPN فعال شد.",
             VpnAccountStatus.Suspended => "سرویس VPN اکانت غیرفعال شد.",
+            VpnAccountStatus.Blocked => "اکانت VPN به علت بدهی مسدود است.",
             _ => "اکانت VPN غیرفعال شد.",
         };
     }

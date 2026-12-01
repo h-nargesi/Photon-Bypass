@@ -2,6 +2,7 @@ export * from './basics/app-config';
 export * from './basics/prices';
 export * from './data-model/history-record';
 export * from './data-model/paged-result';
+export * from './data-model/receipt';
 export * from './data-model/server';
 export * from './data-model/traffic-data';
 export * from './data-model/user-info';

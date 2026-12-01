@@ -23,7 +23,9 @@ public interface IWalletApplication
     /// <summary>
     /// Records a manual Completed credit/debit on the target's wallet with the
     /// acting admin as <c>ActorId</c>. Negative balances are allowed (D5);
-    /// the deactivation threshold rule runs afterwards.
+    /// a credit restores the target's rejected purchases oldest-first
+    /// (Docs/15 review phase, D6) and the deactivation threshold rule runs
+    /// afterwards.
     /// </summary>
     Task<ApiResult> Adjust(BalanceDirection direction, int amount, string? description);
 
@@ -41,6 +43,8 @@ class WalletApplication(
     Lazy<IAccountApplication> account_app,
     Lazy<IHistoryRepository> history_repo,
     Lazy<IWalletThresholdService> wallet_threshold_srv,
+    Lazy<IDebtCascadeService> debt_cascade,
+    IAccountSettlementGate settlement_gate,
     Lazy<ISelfServiceGuard> self_service_guard,
     Lazy<IJobContext> job_context) : IWalletApplication
 {
@@ -61,6 +65,10 @@ class WalletApplication(
     private Lazy<IHistoryRepository> HistoryRepo { get; } = history_repo;
 
     private Lazy<IWalletThresholdService> WalletThresholdSrv { get; } = wallet_threshold_srv;
+
+    private Lazy<IDebtCascadeService> DebtCascade { get; } = debt_cascade;
+
+    private IAccountSettlementGate SettlementGate { get; } = settlement_gate;
 
     private Lazy<ISelfServiceGuard> SelfServiceGuard { get; } = self_service_guard;
 
@@ -96,15 +104,15 @@ class WalletApplication(
         var actor = await SelfServiceGuard.Value.ResolvePayingActor();
         var target = await AccountApp.Value.GetActiveUser(JobContext.Value.Target);
 
-        await WalletRepo.Save(new WalletEntity
+        // serialized with the receipt review of the same payer: both pick the
+        // purchases to restore from the strict balance
+        var cascade = await SettlementGate.RunExclusively(target.Id,
+            () => SaveAdjustment(target.Id, actor.Id, direction, amount, description));
+
+        if (cascade != null)
         {
-            UserId = target.Id,
-            Amount = amount,
-            Direction = direction,
-            Status = BalanceStatus.Completed,
-            Description = description,
-            ActorId = actor.Id,
-        });
+            await DebtCascade.Value.ApplyAfterCommit(cascade, JobContext.Value.Username);
+        }
 
         // A debit can push the account below the deactivation threshold (D5:
         // negative balance is allowed — the threshold rule is the antidote).
@@ -124,6 +132,43 @@ class WalletApplication(
             actor.Id, target.Id, direction, amount);
 
         return ApiResult.Success("تراکنش کیف پول ثبت شد.");
+    }
+
+    /// <summary>The credit/debit row and — for a credit — the restore step, in one transaction.</summary>
+    private async Task<DebtCascadeResult?> SaveAdjustment(int target_id, int actor_id, BalanceDirection direction, int amount, string description)
+    {
+        DebtCascadeResult? cascade = null;
+
+        await WalletRepo.DbContext.BeginTransactionAsync();
+
+        try
+        {
+            await WalletRepo.Save(new WalletEntity
+            {
+                UserId = target_id,
+                Amount = amount,
+                Direction = direction,
+                Status = BalanceStatus.Completed,
+                Description = description,
+                ActorId = actor_id,
+            });
+
+            // D6: an admin credit is real money — rejected purchases come
+            // back oldest-first in the same transaction as the credit row
+            if (direction == BalanceDirection.Credit)
+            {
+                cascade = await DebtCascade.Value.RestoreForCredit(target_id);
+            }
+
+            await WalletRepo.DbContext.CommitAsync();
+        }
+        catch
+        {
+            await WalletRepo.DbContext.RollbackAsync();
+            throw;
+        }
+
+        return cascade;
     }
 
     public async Task<ApiResult<PagedResult<WalletTransactionModel>>> GetHistory(int page)

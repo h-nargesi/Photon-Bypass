@@ -50,6 +50,15 @@ CREATE NONCLUSTERED INDEX IX_Wallet_UserId
 ON Wallet (UserId);
 GO
 
+-- Wallet (UserId, Status) INCLUDE (Amount, Direction): the counted-balance
+-- aggregate (Docs/15 note 4 — Completed/Rejected rows plus Verifying rows of
+-- a user without a rejected purchase) on every dashboard read, receipt review
+-- and cascade step. Covers the per-user "has a rejected purchase" probe too.
+IF NOT EXISTS (SELECT * FROM sys.indexes WHERE name = 'IX_Wallet_UserId_Status')
+CREATE NONCLUSTERED INDEX IX_Wallet_UserId_Status
+ON Wallet (UserId, Status) INCLUDE (Amount, Direction);
+GO
+
 -- Wallet (InvoiceCode): GetInvoice / GenerateNewInvoiceCode lookups. NOT unique on purpose:
 -- one invoice spans several wallet rows (debit/credit items); code generation uniqueness is
 -- guaranteed by the InvoiceSequence sequence (C4/P0), not by a row-level constraint.

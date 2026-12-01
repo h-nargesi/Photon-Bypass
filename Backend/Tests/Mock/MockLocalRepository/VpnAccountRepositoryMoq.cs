@@ -23,6 +23,8 @@ internal class VpnAccountRepositoryMoq : Mock<IVpnAccountRepository>, IUnitLevel
 
     public event Action<IEnumerable<int>, VpnAccountStatus>? OnSetStatus;
 
+    public event Action<IEnumerable<int>, VpnAccountStatus, VpnAccountStatus>? OnSetStatusFrom;
+
     public List<VpnAccountEntity> Data;
 
     private readonly PanelUserRepositoryMoq panel_user_moq;
@@ -207,6 +209,22 @@ internal class VpnAccountRepositoryMoq : Mock<IVpnAccountRepository>, IUnitLevel
 
                 OnSetStatus?.Invoke(account_ids, status);
                 return Task.CompletedTask;
+            });
+
+        Setup(x => x.SetStatusFrom(It.IsAny<IEnumerable<int>>(), It.IsAny<VpnAccountStatus>(), It.IsAny<VpnAccountStatus>()))
+            .Returns<IEnumerable<int>, VpnAccountStatus, VpnAccountStatus>((account_ids, from, to) =>
+            {
+                var id_mask = account_ids.ToHashSet();
+
+                var changed = Data.Where(account => id_mask.Contains(account.Id) && account.Status == from).ToList();
+
+                foreach (var account in changed)
+                {
+                    account.Status = to;
+                }
+
+                OnSetStatusFrom?.Invoke(changed.Select(account => account.Id), from, to);
+                return Task.FromResult(changed.Count);
             });
 
         Setup(x => x.DbContext).Returns(db_context);

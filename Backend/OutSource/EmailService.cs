@@ -233,6 +233,25 @@ class EmailService(IEmailHandler handler, IOptions<BrandingOptions> branding_opt
         await handler.Send(message);
     }
 
+    public async Task SendReceiptRejected(string fullname, string email, ReceiptRejectedNotice notice)
+    {
+        var bodies = await LoadTemplatePairAsync("ReceiptRejected");
+
+        // the blocked-accounts line only exists when the cascade blocked something
+        var accounts = string.Join("، ", notice.BlockedUsernames);
+        bodies = (RenderSection(bodies.Html, "accounts", accounts), RenderSection(bodies.Text, "accounts", accounts));
+
+        var message = await CreateMessageAsync(fullname, email, $"رد رسید | {branding_options.Value.Title}",
+            RenderPair(bodies,
+                ("{fullname}", fullname, true),
+                ("{code}", notice.InvoiceCode.ToString(), false),
+                ("{amount}", notice.Amount.ToString("N0"), false),
+                ("{balance}", notice.Balance.ToString("N0"), false),
+                ("{accounts}", accounts, true)));
+
+        await handler.Send(message);
+    }
+
     /// <summary>
     /// Keeps the <c>&lt;!--if:key--&gt;�&lt;!--end:key--&gt;</c> block (without the
     /// markers) when the section value exists, or removes the whole block

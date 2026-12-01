@@ -78,6 +78,20 @@ describe('WalletComponent (Docs/20 phase 6)', () => {
     expect(component.directionTitle(history.items[0])).toBe('واریز');
   });
 
+  it('a purchase revoked by the debt cascade renders its rejected label (Docs/15 review phase)', () => {
+    fixture.detectChanges();
+    flushHistory();
+
+    const rejected: WalletTransaction = {
+      ...history.items[0],
+      direction: BalanceDirection.Debit,
+      status: BalanceStatus.Rejected,
+    };
+
+    expect(component.statusTitle(rejected)).toBe('باطل‌شده (بدهی)');
+    expect(component.directionTitle(rejected)).toBe('کسر');
+  });
+
   it('a target switch asks the server for that account', () => {
     fixture.detectChanges();
     flushHistory();

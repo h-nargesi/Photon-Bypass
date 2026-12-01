@@ -138,14 +138,14 @@ flowchart LR
 
 در `JobInterval` (موازی با Task.WaitAll):
 - **`InactiveAbandonedUsers`** (`AccountMonitoringService`): اکانت‌های رهاشده پس از `MaxDaysDeactivatePlanToDisable=7` روز غیرفعال می‌شوند و پس از `MaxDaysDeactivatePlanToDelete=40` روز از radius حذف می‌شوند (آبشار ۴۰روزه اکانت را `Deactivated` می‌کند — `SetDeactivated`).
-- **`DeactivateInvalidRadiusUsers`** (`AccountRadiusSyncService`): فقط اکانت‌های خودِ پنل — نام‌هایی که ردیف `PlanState` دارند (`Suspended`/`Deactivated`، یا `Active` متعلق به realm دیگر = کپی قدیمی) — روی هر سرور با `SweepDeactivateUsers` غیرفعال می‌شوند (مالکیت = وجود در `PlanState`، Docs/17 D17)؛ هر نام بیرون از `PlanState` (کلاینت دستی/`probe`ی اپراتور) هرگز لمس نمی‌شود و فقط وقتی چیزی واقعاً خاموش شد یک خط لاگ نوشته می‌شود. این sweep تضمین می‌کند تعلیق/غیرفعال‌سازی مدیریتی حتی اگر sync فوری شکست خورده باشد حداکثر ظرف یک ساعت روی همه‌ی سرورها اعمال شود.
-- **`NotifSendServices`** (`AccountMonitoringService`): هشدار پایان پلن به‌صورت ایمیل/واتساپ با throttle `DelayBetweenWarnings=20h` — لیست ورودی از قبل `Status != Deactivated` فیلتر می‌شود.
+- **`DeactivateInvalidRadiusUsers`** (`AccountRadiusSyncService`): فقط اکانت‌های خودِ پنل — نام‌هایی که ردیف `PlanState` دارند (`Suspended`/`Deactivated`/`Blocked`، یا `Active` متعلق به realm دیگر = کپی قدیمی) — روی هر سرور با `SweepDeactivateUsers` غیرفعال می‌شوند (مالکیت = وجود در `PlanState`، Docs/17 D17)؛ هر نام بیرون از `PlanState` (کلاینت دستی/`probe`ی اپراتور) هرگز لمس نمی‌شود و فقط وقتی چیزی واقعاً خاموش شد یک خط لاگ نوشته می‌شود. این sweep تضمین می‌کند تعلیق/غیرفعال‌سازی مدیریتی حتی اگر sync فوری شکست خورده باشد حداکثر ظرف یک ساعت روی همه‌ی سرورها اعمال شود — و شکست سنکرونِ فوریِ آبشار بدهی (§9) را هم جبران می‌کند؛ هرگز چیزی را دوباره فعال نمی‌کند.
+- **`NotifSendServices`** (`AccountMonitoringService`): هشدار پایان پلن به‌صورت ایمیل/واتساپ با throttle `DelayBetweenWarnings=20h` — لیست ورودی از قبل `Status is not (Deactivated or Blocked)` فیلتر می‌شود.
 
 ```mermaid
 flowchart TB
     PS[All PlanState] --> A{InactiveAbandonedUsers}
     PS --> B{DeactivateInvalidRadiusUsers}
-    MON[monitored list: Status != 2] --> A
+    MON[monitored list: Status not in 2, 3] --> A
     MON --> C{NotifSendServices}
     A -->|>7 day inactive| DA[Deactivate in Radius]
     A -->|>40 day inactive| RM[Remove from Radius + SetDeactivated]
@@ -165,10 +165,36 @@ flowchart TB
 | `Deactivated=2` | ❌ (401 از `CheckUserPassword`/`RebuildTargetArea`) | غیرفعال | ❌ (از `GetActiveUser` رد می‌شود) |
 
 - ترنزیشن آزاد بین هر سه وضعیت (شامل 2→1: بازگرداندن لاگین بدون فعال‌سازی VPN)؛ same-status → موفق بدون عارضه جانبی.
-- بعد از ذخیره، sync فوری best-effort (`ActivateUsers`/`DeactivateUsers`) داخل try/catch اجرا می‌شود — شکست فقط `Log.Error` می‌دهد و sweep ساعتی آشتی می‌کند؛ بستن اتصال‌های زنده کار خود سرور مدیریت کاربر است (D-D).
+- **آبشار روی اکانت‌های VPN (Docs/15 فاز بررسی)**: غیرفعال‌سازی پنل فقط اکانت‌های `Active` را `Deactivated` می‌کند و فعال‌سازی فقط `Deactivated → Active` (CAS `SetStatusFrom`)؛ اکانت‌های `Suspended` (مدیر) و `Blocked` (بدهی) در هر دو جهت دست‌نخورده می‌مانند و اکانتی که خریدِ ردشده دارد در فعال‌سازی رد می‌شود (تا تسویه بدهی).
+- بعد از ذخیره، sync فوری best-effort (`ActivateUsers`/`DeactivateUsers`) فقط روی اکانت‌های تغییرکرده داخل try/catch اجرا می‌شود — شکست فقط `Log.Error` می‌دهد و sweep ساعتی آشتی می‌کند؛ بستن اتصال‌های زنده کار خود سرور مدیریت کاربر است (D-D).
 - ترنزیشن‌های درگیر `Deactivated` کش `TargetArea|{username}` را بی‌اعتبر می‌کنند.
 - قاعده‌ی نگاشت در کد: «portal-accessible» = `Status in (0,1)` (لاگین/دسترسی/بازیابی رمز) و «VPN-valid» = `Status = 0` (کانفیگ فعال، برآورد ظرفیت، قاعده‌ی آستانه‌ی کیف پول).
-- قاعده‌ی کیف پول (`WalletThresholdService`): فقط اکانت‌های `Active` را لمس می‌کند — بازیابی موجودی هرگز VPNِ تعلیق‌شده توسط مدیر را روشن نمی‌کند.
+- قاعده‌ی کیف پول (`WalletThresholdService`): فقط اکانت‌های `Active` را لمس می‌کند — بازیابی موجودی هرگز VPNِ تعلیق‌شده توسط مدیر یا مسدودِ بدهی را روشن نمی‌کند.
+
+## 9. Receipt review + debt cascade (بررسی رسید و آبشار بدهی — Docs/15 فاز بررسی)
+
+ادمین در `/receipts` صف رسیدهای بررسی‌نشده را می‌بیند (تصویر یا متن + موجودی پرداخت‌کننده) و تایید یا رد می‌کند؛ هر دو زیر `IAccountSettlementGate` روی پرداخت‌کننده سریال و در تراکنش‌اند، سنکرون Radius و History بعد از commit:
+
+```mermaid
+flowchart TB
+    R[Admin rejects receipt] --> T1[Invoice Verifying → Failed<br/>credit row Verifying → Failed]
+    T1 --> S{strict balance<br/>Completed + Rejected < T?}
+    S -->|no| C1[commit]
+    S -->|yes: shortfall A| RV[reject newest Completed purchases<br/>until Σ ≥ A — whole, never the Renewal row]
+    RV --> BL[their Active accounts → Blocked]
+    BL --> C1
+    C1 --> RS[radius DeactivateUsers — best-effort, hourly sweep reconciles]
+    C1 --> H1[History: payer «رسید رد شد.» + «N خرید … باطل شد.»<br/>one blocked row per account owner]
+    C1 --> N[social-first notice, email fallback]
+    A2[Admin approves receipt<br/>or Wallet adjust Credit] --> T2[credit → Completed]
+    T2 --> RST[restore rejected purchases oldest-first<br/>newest ones covering A' stay rejected]
+    RST --> UB[account → Active once none of its purchases is rejected]
+    UB --> C2[commit → radius ActivateUsers + History]
+```
+
+- رد خرید پول برنمی‌گرداند (ردیف دبیت `Rejected` می‌شود و می‌شمارد)؛ با اولین رد، رسیدهای `Verifying` دیگرِ همان پرداخت‌کننده هم از موجودی خارج می‌شوند (note 4).
+- اکانت `Blocked`: تمدید/خرید/دانلود کانفیگ با «ابتدا بدهی را تسویه کنید!» رد می‌شود؛ toggle دستی آن را عوض نمی‌کند؛ فقط پول واقعی (تایید رسید یا اعتبار ادمین) بازش می‌کند.
+- بن خرید (D11): با موجودی شمرده‌شده زیر آستانه، `Renewal`/`NewAccount` اصلاً فاکتور صادر نمی‌کنند؛ شارژ آزاد است.
 
 ## 8. Multi-account delegation (تکلیف زیرمجموعه)
 

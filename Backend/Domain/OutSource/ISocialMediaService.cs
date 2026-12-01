@@ -1,4 +1,5 @@
 ﻿using PhotonBypass.Domain.Account.Entity;
+using PhotonBypass.Domain.OutSource.Model;
 
 namespace PhotonBypass.Domain.OutSource;
 
@@ -19,6 +20,9 @@ public interface ISocialMediaService
     Task InvalidPasswordAlert(PanelUserEntity account);
 
     Task FinishServiceAlert(PanelUserEntity account, string plan_title, string remains_title);
+
+    /// <summary>Receipt rejected by the admin (Docs/15 review phase, D9); unblocking sends nothing.</summary>
+    Task ReceiptRejected(PanelUserEntity account, ReceiptRejectedNotice notice);
 
     Task AlarmServerCapacity(IReadOnlyList<string> alarms);
 

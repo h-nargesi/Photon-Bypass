@@ -39,9 +39,9 @@
 | `UserTypes` | `Domain/Account/Model/UserTypes.cs` | `[Flags] byte` | `None=0`, `OldUser=1`, `AllowMonthly=2` |
 | `AccountRole` | `Domain/Account/Model/AccountRole.cs` | `byte` | `User=0`, `Manager=1`, `Admin=2` (Docs/20 D2/D9) |
 | `PanelUserStatus` | `Domain/Account/Model/PanelUserStatus.cs` | `byte` | `Active=0`, `Deactivated=2` — فقط محور پنل (Docs/22 D12): ۲ = بلاک لاگین (401). |
-| `VpnAccountStatus` | `Domain/Account/Model/VpnAccountStatus.cs` | `byte` | `Active=0`, `Suspended=1`, `Deactivated=2` — محور VPN per-account (Docs/22 D12): ۱ = فقط VPN خاموش (تمدید همان اکانت مسدود)؛ ۲ = ترمینال (رهاشدگی ۴۰ روزه). |
+| `VpnAccountStatus` | `Domain/Account/Model/VpnAccountStatus.cs` | `byte` | `Active=0`, `Suspended=1`, `Deactivated=2`, `Blocked=3` — محور VPN per-account (Docs/22 D12): ۱ = فقط VPN خاموش (تمدید همان اکانت مسدود)؛ ۲ = ترمینال (رهاشدگی ۴۰ روزه)؛ ۳ = وضعیت سیستمیِ بدهی پس از رد رسید (Docs/15 فاز بررسی، D4): فقط آبشار بدهی می‌گذارد/برمی‌دارد، تمدید/خرید/دانلود کانفیگ با «ابتدا بدهی را تسویه کنید!» رد می‌شود. |
 | `BalanceDirection` | `Domain/Account/Model/BalanceDirection.cs` | `short` | Credit / Debit |
-| `BalanceStatus` | `Domain/Account/Model/BalanceStatus.cs` | `byte` | وضعیت تراکنش/فاکتور (مثل `Failed`, `Completed`) |
+| `BalanceStatus` | `Domain/Account/Model/BalanceStatus.cs` | `byte` | وضعیت تراکنش/فاکتور: `Pending=0`, `Completed=1`, `Failed=2`, `Canceled=3`, `Verifying=4`, `Rejected=5` — `Rejected` فقط روی ردیف دبیتِ خریدِ باطل‌شده‌ی آبشار بدهی (Docs/15 D3): در موجودی می‌شمارد و با پول واقعی به `Completed` برمی‌گردد. |
 | `EventCategory` | `Domain/Account/Model/EventCategory.cs` | `byte` | دسته‌ی رویداد تاریخچه (مثل `Transaction`) |
 | `EventType` | `Domain/Account/Model/EventType.cs` | `byte` | نوع رویداد (مثل `Information`) |
 | `ServerFeature` | `Domain/Servers/Types/ServerFeature.cs` | `[Flags]` | `Radius=0xFF` (`RadiusDesk=0x1`, `UserManager=0x2`)؛ `Nas=0xFF00` (`Ikev2=0x100`, `Sstp=0x200`, `Ovpn=0x400`, `V2ray=0x800`) |

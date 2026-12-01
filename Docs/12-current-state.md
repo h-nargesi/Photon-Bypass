@@ -1,18 +1,19 @@
 # Docs/12-current-state.md — Implementation state & starting points
 
-> **English summary**: The customer-facing flow is functional: auth/JWT, account CRUD, renewal + card-to-card receipt billing (P2), dual-Radius + x-ui sync, the 60-min Quartz job, email notifications, the Telegram social channel (one-time-code chat binding + runtime channel selection — Docs/21), dynamic Roslyn pricing, and the role-based management panel on the single Portal host (users/servers/wallet admin — Docs/20). Incomplete: `SetOVpnCertificate` (throws `NotImplementedException`, deferred to the OpenVPN phase) and WhatsApp/Google-Auth (WhatsApp now needs only an adapter on the channel-neutral interface). For each gap there is a "where to start" pointer.
+> **English summary**: The customer-facing flow is functional: auth/JWT, account CRUD, renewal + card-to-card receipt billing (P2) with the admin receipt review and debt cascade (approve/reject, `Rejected` purchase rows, `Blocked` VPN accounts — Docs/15 review phase), dual-Radius + x-ui sync, the 60-min Quartz job, email notifications, the Telegram social channel (one-time-code chat binding + runtime channel selection — Docs/21), dynamic Roslyn pricing, and the role-based management panel on the single Portal host (users/servers/wallet/receipts admin — Docs/20). Incomplete: `SetOVpnCertificate` (throws `NotImplementedException`, deferred to the OpenVPN phase) and WhatsApp/Google-Auth (WhatsApp now needs only an adapter on the channel-neutral interface). For each gap there is a "where to start" pointer.
 
 ## Implemented / active (پیاده‌سازی‌شده)
 
 - **Auth & JWT**: صدور/اعتبارسنجی توکن، `AccessService` چنداکانتی، فراموشی/بازنشانی پسورد (`Docs/08`).
 - **Account CRUD**: get-user, full-info, edit-user, change-pass, history.
 - **Renewal + Billing (P2)**: برآورد قیمت، تمدید با تراکنش، صدور فاکتور/شارژ (`pay`/`get-invoice`)، ثبت رسید کارت‌به‌کارت و تسویه کیف پول — درگاه و `payment-callback` در بازطراحی P2 حذف شدند (`Docs/04`, `Docs/08`, `Docs/15`).
+- **بررسی رسید + آبشار بدهی (Docs/15 فاز بررسی، IDEAS 6)**: صف ادمین `/receipts` (تصویر/متن + موجودی)، `approve-receipt`/`reject-receipt`، آبشار دو-فازی (`DebtCascadeService`: باطل‌کردن جدیدترین خریدها تا پوشش کسری، مسدودکردن اکانت‌ها، بازگرداندن قدیمی‌اول با پول واقعی)، قاعده‌ی ردیف‌های شمرده‌شده، بن خرید D11، اطلاع رد (social-first/ایمیل).
 - **Dual-Radius sync**: dispatch با keyed DI روی RadiusDesk و UserManager؛ `RunJob` موازی (`Docs/06`).
 - **`JobInterval`** (Quartz، ۶۰ دقیقه): `UpdateTrafficData`, `NotifSendServices`, `DeactivateInvalidRadiusUsers`, `InactiveAbandonedUsers`, `CheckUserServerBalance`.
 - **Email**: فراموشی پسورد، گواهی، هشدار پایان (`EmailService`/`EmailHandler`).
 - **کانال تلگرام (Docs/21)**: آداپتور واقعی `ISocialMediaService` با انتخاب runtime کانال (`SocialMediaOptions:Channel`)، اتصال chat با کد یک‌بارمصرف و دیپ‌لینک (`TelegramLink` + poller)، کد بازیابی/هشدارها به chat متصل (تلگرام‌اول، fallback ایمیل)، endpointهای پروفایل `telegram-link` و کارت اتصال فرانت. پیش‌فرض `Channel=None` (no-op) — فعال‌سازی استقرار: Docs/19 §۳-الف.
 - **`PriceCalculator`** پویا (Roslyn) با refresh خودکار روی `PriceRepository.OnSave` (`Docs/05`).
-- **Frontend**: صفحات اصلی Home/Login/Register/Forgot/Reset/Dashboard/History/Edit/Change-pass/Renewal/Payment + صفحات مدیریتی نقش‌دار `/users` `/servers` `/wallet` (Docs/20 فاز ۶).
+- **Frontend**: صفحات اصلی Home/Login/Register/Forgot/Reset/Dashboard/History/Edit/Change-pass/Renewal/Payment + صفحات مدیریتی نقش‌دار `/users` `/servers` `/wallet` `/receipts` (Docs/20 فاز ۶؛ receipts lazy، Docs/15 فاز بررسی).
 - **پنل مدیریت نقش‌دار (Docs/20)**: `AccountRole` + وضعیت دو-محوری `PanelUserStatus`/`VpnAccountStatus` (Docs/22 D12) + policyهای Manager/Admin، مدیریت کاربران، CRUD سرورها، تراکنش شفاف/تاریخچه کیف پول ادمین، غیرفعال‌سازی دووضعیتی — همه روی هاست واحد Portal.
 - **MSSQL schema + `TotalPlanState` view** (`Docs/09`).
 

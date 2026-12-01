@@ -37,6 +37,8 @@ public static class ServiceFactory
         builder.Services.AddLazyTransient<IPlanUsageReader, PlanUsageReader>();
         builder.Services.AddLazyTransient<IBillingApplication, BillingApplication>();
         builder.Services.AddLazyTransient<IWalletApplication, WalletApplication>();
+        builder.Services.AddLazyTransient<IReceiptReviewApplication, ReceiptReviewApplication>();
+        builder.Services.AddLazyTransient<IDebtCascadeService, DebtCascadeService>();
         builder.Services.AddLazySingleton<IAccountSettlementGate, AccountSettlementGate>();
         builder.Services.AddLazyTransient<IVpnApplication, VpnApplication>();
         builder.Services.AddLazyTransient<IServerManagementService, ServerManagementService>();

@@ -8,8 +8,22 @@ namespace PhotonBypass.Infra.Repository;
 
 class WalletRepository(LocalDbContext context) : EditableRepository<WalletEntity>(context), IWalletRepository
 {
-    private static readonly string CountedInBalanceStatusSql =
-        $"{(sbyte)BalanceStatus.Completed}, {(sbyte)BalanceStatus.Verifying}";
+    /// <summary>
+    /// Counted-row rule (Docs/15 review phase, note 4): Completed and Rejected
+    /// rows always count — rejecting a purchase does not return money (D1) —
+    /// and a Verifying row counts only while its user has no rejected
+    /// purchase: once one exists, every unreviewed receipt waits for the
+    /// admin (D7).
+    /// </summary>
+    private const string RowAlias = "w";
+
+    private static readonly string CountedRowSql = $"""
+                                                   ({RowAlias}.{nameof(WalletEntity.Status)} in ({(sbyte)BalanceStatus.Completed}, {(sbyte)BalanceStatus.Rejected})
+                                                    or ({RowAlias}.{nameof(WalletEntity.Status)} = {(sbyte)BalanceStatus.Verifying} and @include_verifying = 1
+                                                        and not exists (select 1 from {TableName} r
+                                                                        where r.{nameof(WalletEntity.UserId)} = {RowAlias}.{nameof(WalletEntity.UserId)}
+                                                                          and r.{nameof(WalletEntity.Status)} = {(sbyte)BalanceStatus.Rejected})))
+                                                   """;
 
     public async Task<List<WalletEntity>> GetTransactions(int user_id)
     {
@@ -81,27 +95,81 @@ class WalletRepository(LocalDbContext context) : EditableRepository<WalletEntity
     public async Task<List<int>> GetUserIdsBelowThreshold(int threshold)
     {
         var sql = $"""
-                   select {nameof(WalletEntity.UserId)}
-                   from {TableName}
-                   where {nameof(WalletEntity.Status)} in ({CountedInBalanceStatusSql})
-                   group by {nameof(WalletEntity.UserId)}
-                   having sum({nameof(WalletEntity.Amount)} * {nameof(WalletEntity.Direction)}) < @threshold
+                   select {RowAlias}.{nameof(WalletEntity.UserId)}
+                   from {TableName} {RowAlias}
+                   where {CountedRowSql}
+                   group by {RowAlias}.{nameof(WalletEntity.UserId)}
+                   having sum({RowAlias}.{nameof(WalletEntity.Amount)} * {RowAlias}.{nameof(WalletEntity.Direction)}) < @threshold
                    """;
 
-        var result = await QueryAsync<int>(sql, new { threshold });
+        var result = await QueryAsync<int>(sql, new { threshold, include_verifying = 1 });
 
         return [.. result];
     }
 
-    public Task<int> GetBalance(int user_id)
+    public Task<int> GetBalance(int user_id, bool include_verifying = true)
     {
         var sql = $"""
-                   select sum({nameof(WalletEntity.Amount)} * {nameof(WalletEntity.Direction)}) as Balance
-                   from {TableName}
-                   where {nameof(WalletEntity.UserId)} = @user_id
-                     and {nameof(WalletEntity.Status)} in ({CountedInBalanceStatusSql})
+                   select isnull(sum({RowAlias}.{nameof(WalletEntity.Amount)} * {RowAlias}.{nameof(WalletEntity.Direction)}), 0) as Balance
+                   from {TableName} {RowAlias}
+                   where {RowAlias}.{nameof(WalletEntity.UserId)} = @user_id
+                     and {CountedRowSql}
                    """;
 
-        return ExecuteScalarAsync<int>(sql, new { user_id });
+        return ExecuteScalarAsync<int>(sql, new { user_id, include_verifying = include_verifying ? 1 : 0 });
+    }
+
+    public async Task<Dictionary<int, int>> GetBalances(IEnumerable<int> user_ids)
+    {
+        var id_list = user_ids.ToArray();
+
+        if (id_list.Length < 1)
+        {
+            return [];
+        }
+
+        var sql = $"""
+                   select {RowAlias}.{nameof(WalletEntity.UserId)}, sum({RowAlias}.{nameof(WalletEntity.Amount)} * {RowAlias}.{nameof(WalletEntity.Direction)}) as Balance
+                   from {TableName} {RowAlias}
+                   where {RowAlias}.{nameof(WalletEntity.UserId)} in @user_ids
+                     and {CountedRowSql}
+                   group by {RowAlias}.{nameof(WalletEntity.UserId)}
+                   """;
+
+        var result = await QueryAsync(sql, new { user_ids = id_list, include_verifying = 1 });
+
+        return result.ToDictionary(k => (int)k.UserId, v => (int)v.Balance);
+    }
+
+    public Task<int> SetInvoiceRowsStatus(int invoice_code, BalanceDirection direction, BalanceStatus from, BalanceStatus to)
+    {
+        var sql = $"""
+                   update {TableName}
+                   set {nameof(WalletEntity.Status)} = @to
+                   where {nameof(WalletEntity.InvoiceCode)} = @invoice_code
+                     and {nameof(WalletEntity.Direction)} = @direction
+                     and {nameof(WalletEntity.Status)} = @from
+                   """;
+
+        return ExecuteAsync(sql, new { invoice_code, direction = (short)direction, from = (byte)from, to = (byte)to });
+    }
+
+    public Task<int> SetRowsStatus(IEnumerable<int> ids, BalanceStatus from, BalanceStatus to)
+    {
+        var id_list = ids.ToArray();
+
+        if (id_list.Length < 1)
+        {
+            return Task.FromResult(0);
+        }
+
+        var sql = $"""
+                   update {TableName}
+                   set {nameof(WalletEntity.Status)} = @to
+                   where {nameof(WalletEntity.Id)} in @ids
+                     and {nameof(WalletEntity.Status)} = @from
+                   """;
+
+        return ExecuteAsync(sql, new { ids = id_list, from = (byte)from, to = (byte)to });
     }
 }

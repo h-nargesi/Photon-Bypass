@@ -1,6 +1,6 @@
 # Docs/15-payment-p2.md — طراحی فاز P2: پرداخت کارت‌به‌کارت و کیف پول
 
-> **English summary**: Final design and implementation spec for audit phase P2, replacing the original "fix frontend payment contract" scope with the product owner's design (`Architecture/peyment-P2.md`). Two payment paths (wallet top-up, direct plan payment), manual card-to-card with receipt registration as the only money-in channel (no gateway, no OCR in P2), a `Verifying` transaction state whose credit counts immediately, invoice netting against wallet balance, and a backend-only wallet-threshold deactivation rule. Admin approval/rejection is deferred to the (not-yet-started) admin panel phase. All findings below were verified against code on 1405/07 (2026-10).
+> **English summary**: Final design and implementation spec for audit phase P2, replacing the original "fix frontend payment contract" scope with the product owner's design (`Architecture/peyment-P2.md`). Two payment paths (wallet top-up, direct plan payment), manual card-to-card with receipt registration as the only money-in channel (no gateway, no OCR in P2), a `Verifying` transaction state whose credit counts immediately, invoice netting against wallet balance, and a backend-only wallet-threshold deactivation rule. The admin approval/rejection that P2 deferred landed later as the receipt-review phase (IDEAS 6 — the last section of this file: receipt queue, approve/reject, and the debt cascade). All findings below were verified against code on 1405/07 (2026-10).
 >
 > **فارسی**: طراحی نهایی و مشخصات اجرایی فاز P2 ممیزی. دامنه از «اصلاح قرارداد API پرداخت فرانتند» به طرح جدید صاحب محصول ارتقا یافت. مسیرهای پرداخت، مدل داده، قرارداد API، حسابداری هر مسیر، تست‌ها و دیپلوی اینجا ثبت شده است.
 
@@ -134,14 +134,14 @@ Canceled  → تسویه از کیف پول (پول بیرونی وارد نشد
 
 ## خارج از دامنه P2 (فازهای بعد)
 
-- پنل ادمین: صفحات و endpoint های تایید/رد، کسر در رد (`Verifying→Failed`)، تکمیل (`Verifying→Completed`).
+- پنل ادمین: صفحات و endpoint های تایید/رد، کسر در رد (`Verifying→Failed`)، تکمیل (`Verifying→Completed`). — **انجام شد** در فاز بررسی رسید (بند آخر همین فایل).
 - OCR رسید با Tesseract (لوکال؛ فقط ارقام مبلغ/کد رهگیری ارزش استخراج دارد).
 - ادغام درگاه پرداخت آنلاین.
 - آیتم‌های ممیزی خارج از پرداخت: H10/H11 (احراز هویت فرانتند)، H13، H14.
 
 ## ریسک‌های پذیرفته‌شده
 
-- تا قبل از فاز ادمین، رسید جعلی اعتبار دائمی دارد (مدل اعتمادِ طرح صاحب محصول؛ قاعده آستانه پادزهر عملیاتی آن است).
+- تا قبل از فاز ادمین، رسید جعلی اعتبار دائمی دارد (مدل اعتمادِ طرح صاحب محصول؛ قاعده آستانه پادزهر عملیاتی آن است). — از فاز بررسی رسید: با رد ادمین، اعتبار پس گرفته می‌شود و خریدِ مربوطه باطل می‌شود.
 - OldUser های با مانده منفی، به‌محض فعال‌شدن تنظیم آستانه، غیرفعال می‌شوند — تنظیم باید آگاهانه روشن شود.
 - `Docs/08-portal-api.md` و `Docs/09-database.md` بعد از پیاده‌سازی این فاز باید به‌روز شوند.
 
@@ -176,3 +176,90 @@ Canceled  → تسویه از کیف پول (پول بیرونی وارد نشد
 - App: `BillingApplication` (بازنویسی کامل)، `PlanApplication` (بازآرایی)، `ManagementOptions` (+PaymentCards/WalletDeactivationThreshold/ReceiptMaxBytes)
 - Portal: `BillingController` (`pay`، `get-invoice`، `register-receipt` مولتی‌پارت، `settle-wallet`)
 - Frontend: `app-api-url.ts`، `payment.component.*`، `payment-service.ts`، `payment-modal.*`، `renewal.component.*`، `user-plan-info.ts`، `texts/payment.json`
+
+## فاز بررسی رسید (IDEAS 6) — ثبت تصمیمات و پیاده‌سازی (۱۴۰۵/۰۹)
+
+> **English summary**: The admin receipt review landed: a receipt queue with the stored image, approve and reject, and a two-phase debt cascade. Rejecting a receipt removes its credit and revokes the newest purchase debit rows until the strict balance covers the shortfall below the threshold, blocking their VPN accounts on the dataplane; an approval — or any other real-money credit — restores the revoked purchases oldest-first and unblocks the accounts. Decisions D1–D13, the counted-row rule, the API, edge cases and open items are recorded below. Implemented and tested 1405/09; the HTTP scenario runs the whole cascade against the User-Manager test router.
+
+### وضعیت‌های جدید
+
+| مقدار | معنی |
+|---|---|
+| `BalanceStatus.Rejected = 5` | **فقط** روی ردیف دبیتِ خرید پلن: خریدی که آبشار بدهی باطل کرده. در موجودی **همچنان شمرده می‌شود** (D1) و با رسیدن پول واقعی به `Completed` برمی‌گردد. هرگز روی ردیف اعتبار نوشته نمی‌شود. |
+| `VpnAccountStatus.Blocked = 3` | وضعیت سیستمیِ اکانت پس از رد رسید (D4): رکورد `Renewal` دست‌نخورده می‌ماند، تمدید/خرید جدید با «ابتدا بدهی را تسویه کنید!» رد می‌شود، دانلود کانفیگ همان پیام را می‌دهد و فقط آبشار آن را می‌گذارد یا برمی‌دارد (`set-account-status` آن را می‌پذیرد نمی‌کند). |
+
+### قاعده‌ی ردیف‌های شمرده‌شده (note 4)
+
+یک قطعه SQL (`WalletRepository.CountedRowSql`) مبنای `GetBalance`، `GetBalances` و `GetUserIdsBelowThreshold` است و در `WalletRepositoryMoq.CountedBalance` آینه شده:
+
+```
+Status in (Completed, Rejected)
+or (Status = Verifying and @include_verifying = 1
+    and not exists (select 1 from Wallet r where r.UserId = w.UserId and r.Status = Rejected))
+```
+
+- ردیف‌های `Completed` و `Rejected` همیشه می‌شمارند (رد خرید پول برنمی‌گرداند — D1).
+- ردیف `Verifying` فقط تا وقتی می‌شمارد که کاربر **هیچ خریدِ باطل‌شده‌ای نداشته باشد**؛ با اولین رد، همه‌ی رسیدهای بررسی‌نشده‌ی همان پرداخت‌کننده از موجودی خارج می‌شوند و تا بررسی مدیر می‌مانند (D7). این قاعده در هر ۳ مصرف‌کننده‌ی موجودی (`IssuePlanInvoice` netting، `AllowWallet`، `SettleWalletCore`، `CheckMoneyNeed`) از طریق `GetBalance` اعمال می‌شود.
+- **موجودی سخت‌گیرانه** (`GetBalance(user_id, include_verifying: false)` = `Completed + Rejected`) مبنای محاسبه‌ی کسری در آبشار است؛ وگرنه اعتبارهای `Verifying` که بعد از رد از شمارش خارج می‌شوند کسری را کوچک‌تر نشان می‌دادند و کمتر از حد باطل می‌شد.
+- ایندکس `IX_Wallet_UserId_Status (UserId, Status) INCLUDE (Amount, Direction)` در `Indexes.sql` (idempotent) پشتیبان aggregate است.
+
+### تصمیمات (D1–D13)
+
+| # | موضوع | تصمیم |
+|---|---|---|
+| D1 | رد رسید | اعتبار `Verifying → Failed`؛ **پول برنمی‌گردد**. اگر موجودی سخت‌گیرانه زیر آستانه برود، خریدهای `Completed` از **جدیدترین** باطل می‌شوند تا مجموع کسری را بپوشانند؛ خریدِ مرزی **کامل** باطل می‌شود (نه نسبتی). |
+| D2 | ترتیب | رد: جدیدترین اول. بازگرداندن: قدیمی‌ترین اول؛ جدیدترین‌هایی که مجموعشان کسری را می‌پوشاند ردشده می‌مانند (`k` = کوچک‌ترین عددی که Σᵢ₌₁..ᵏ ≥ A′). |
+| D3 | دامنه | فقط ردیف دبیتِ خرید (`Renewal.WalletDebit`) و `VpnAccount.Status` تغییر می‌کنند؛ `Renewal` (زمان/ترافیک/تاریخ انقضا) هرگز دست نمی‌خورد. |
+| D4 | مسدودسازی | `Blocked` **فقط** جای `Active` را می‌گیرد (Suspended/Deactivated وضعیت خود را نگه می‌دارند) و فقط آبشار آن را می‌گذارد/برمی‌دارد؛ `set-account-status` با `Blocked` رد می‌شود و `Active` روی اکانتی با خریدِ ردشده رد می‌شود. فقط غیرفعال‌سازی روی سرور VPN (بدون تغییر counter/انقضا). |
+| D5 | رفع مسدودی | اکانت وقتی از `Blocked` خارج می‌شود که **هیچ خریدِ ردشده‌ای** (از هر پرداخت‌کننده‌ای) نداشته باشد؛ فاکتور `Pending` هرگز مانع نیست. |
+| D6 | بازگرداندن | تایید رسید و **هر اعتبار واقعی** (`WalletApplication.Adjust` اعتباری) همان بازگرداندن قدیمی‌اول را اجرا می‌کنند؛ دبیت هرگز. |
+| D7 | رسیدهای دیگر | آبشار هرگز رسید دیگری را رد نمی‌کند؛ آن‌ها `Verifying` می‌مانند و از موجودی خارج‌اند (note 4). |
+| D8 | صف رسید | فقط فاکتورهای `ReceiptAt IS NOT NULL`، قدیمی‌اول، صفحه‌بندی سمت سرور (20)، تصویر در ردیف نمی‌آید (`HasImage`). `PlanNotDelivered` = رسید پلن بدون renewal پرداخت‌شده توسط آن. |
+| D9 | اطلاع‌رسانی | رد: social-first با fallback ایمیل (Docs/21 D5)، best-effort. تایید: هیچ پیامی (D13). |
+| D10 | تایید | فقط `Verifying → Completed` روی فاکتور و ردیف اعتبار؛ renewal دوباره اجرا نمی‌شود (اگر خرید با شکست مواجه شده بود، راه بازیابی فاکتور جدید است). |
+| D11 | بن خرید | تا وقتی موجودی شمرده‌شده < آستانه (`WalletDeactivationThreshold ?? 0`): بدون `Renewal` و بدون `NewAccount`؛ شارژ آزاد؛ `Estimate` دروازه ندارد. **فرض:** برای همه‌ی کاربران (قاعده‌ی صاحب محصول عام بود)؛ محدودکردن به «کاربران دارای خرید ردشده» فقط `EnsureAboveThreshold` را تغییر می‌دهد. |
+| D12 | ثبت | History پرداخت‌کننده («رسید تایید شد.» / «رسید رد شد.» با `Price`، «N خرید به علت بدهی باطل شد.») + یک ردیف به‌ازای هر اکانت مسدود/بازشده (Target = صاحب اکانت، `VpnAccountId`). |
+| D13 | کانال تایید | تایید فقط ردیف History است — بدون ایمیل و بدون پیام social. |
+
+### دو فاز بودن آبشار (`IDebtCascadeService`)
+
+مرحله‌ی repository (`BlockForDebt` / `RestoreForCredit`) **داخل تراکنش بازِ فراخواننده** اجرا می‌شود (DbContext scoped به تراکنش می‌چسبد)؛ سنکرون Radius و History **بعد از commit** در `ApplyAfterCommit` و هر گام best-effort (`Log.Error`) — sweep ساعتی (`DeactivateInvalidRadiusUsers` فقط `Active` را معتبر می‌داند) شکست سنکرون را جبران می‌کند و هرگز دوباره فعال نمی‌کند. حرکت‌های وضعیت CAS هستند: `WalletRepository.SetRowsStatus/SetInvoiceRowsStatus`، `InvoiceRepository.TransitionStatus`، `VpnAccountRepository.SetStatusFrom(from → to)`. هر بررسی رسید زیر `IAccountSettlementGate.RunExclusively(payer)` سریال شده است.
+
+### API (ادمین؛ `ServiceFactory.AdminPolicy`)
+
+| Endpoint | شرح |
+|---|---|
+| `GET /api/billing/receipts?status=&page=` | صف رسید؛ `status` = مقدار `BalanceStatus` (پیش‌فرض `4` = بررسی‌نشده) یا `all`؛ هر ردیف `balance` شمرده‌شده‌ی پرداخت‌کننده را هم دارد (`GetBalances` گروهی). |
+| `GET /api/billing/receipt-image?code=` | بایت‌های تصویر با content-type استخراج‌شده از magic bytes (`ReceiptImage.Sniff`: JPEG/PNG/WEBP، وگرنه `application/octet-stream`). |
+| `POST /api/billing/approve-receipt` `{code}` | D10 + بازگرداندن (D6) + آستانه. پیام «رسید تایید شد.» |
+| `POST /api/billing/reject-receipt` `{code}` | D1 + D9 + آستانه. پیام «رسید رد شد.» + تعداد خریدهای باطل‌شده و اکانت‌های مسدودشده. |
+
+خطاها (فارسی برای کاربر، انگلیسی در detail): فاکتور ناموجود؛ «برای این فاکتور رسیدی ثبت نشده است!»؛ «این رسید قبلاً بررسی شده است!» (دو بار تایید، رد بعد از تایید، و باخت رقابت CAS)؛ صف/تصویر/بررسی برای غیر ادمین 403.
+
+### تغییرات همراه
+
+- `UserManagementApplication.SetStatus`: غیرفعال‌سازی پنل فقط `Active → Deactivated` را آبشار می‌کند و فعال‌سازی فقط `Deactivated → Active` — Suspended/Blocked دست‌نخورده می‌مانند (باگ قبلی: همه‌ی اکانت‌ها Deactivated و برگشت به Active می‌شدند) و اکانتی که خرید ردشده دارد در فعال‌سازی رد می‌شود. سنکرون فوری Radius فقط اکانت‌های تغییرکرده را می‌گیرد.
+- `JobInterval`: اکانت‌های `Blocked` از لیست مانیتورینگ (هشدار پایان/ترک سرویس) خارج شدند — `WalletThresholdService` از قبل فقط `Active` را لمس می‌کند.
+- متن‌های وضعیت: `management.wallet.status.Rejected`، `management.users.status.blocked`؛ دکمه‌ی toggle در `/users` برای `Blocked` غیرفعال است.
+
+### فایل‌های کلیدی
+
+- Domain: `BalanceStatus` (+Rejected)، `VpnAccountStatus` (+Blocked)، `PurchaseDebitRow`، `ReceiptRowModel`، `ReceiptSearchFilter`، `ReceiptRejectedNotice`؛ `IWalletRepository` (`GetBalance(include_verifying)`، `GetBalances`، `SetInvoiceRowsStatus`، `SetRowsStatus`)، `IRenewalRepository` (`GetPurchasesByDebitStatus`، `GetAccountIdsWithRejectedPurchase`)، `IInvoiceRepository` (`Search`، `GetReceiptImage`)، `IVpnAccountRepository.SetStatusFrom`، `ISocialMediaService.ReceiptRejected`، `IEmailService.SendReceiptRejected`
+- Infra: `WalletRepository`، `RenewalRepository`، `InvoiceRepository`، `VpnAccountRepository`؛ `Database/LocalDatabase/Indexes.sql`
+- App: `DebtCascadeService`، `ReceiptReviewApplication`، `ReceiptImage`، `WalletApplication.Adjust`، `PlanApplication.EnsureAboveThreshold` + گارد `Blocked`، `VpnApplication.GetActiveAccount`، `UserManagementApplication`، `JobInterval`
+- OutSource: `TelegramMediaService.ReceiptRejected`، `EmailService.SendReceiptRejected` + قالب‌های `ReceiptRejected.{html,txt}`
+- Portal: `BillingController` (`receipts`، `receipt-image`، `approve-receipt`، `reject-receipt`)
+- Frontend: `management/receipts/*` (مسیر lazy `/receipts` با `adminGuard`، لینک نوار)، `@models/data-model/receipt.ts`، `users.component.*`، `texts/management.json`، `texts/global.json`
+
+### موارد مرزی
+
+- کاربر با موجودی منفی **بدون** خرید ردشده، با D11 دیگر نمی‌تواند مستقیم تمدید/خرید کند (قبلاً netting منفی مجاز بود) — اول شارژ می‌کند.
+- `WalletDeactivationThreshold` منفی: آستانه همان مقدار است؛ `null` = کف صفر. اگر مجموع خریدهای `Completed` کسری را نپوشاند، بقیه‌ی کسری به قاعده‌ی آستانه واگذار می‌شود.
+- اکانتی که در حین غیرفعال‌بودن پنل، خریدش باطل شده (`Deactivated`، نه `Blocked`) با تسویه بدهی `Active` نمی‌شود (آبشار فقط `Blocked` را باز می‌کند)؛ بعد از تسویه، فعال‌سازی پنل یا `set-account-status = Active` آن را باز می‌کند.
+- `/users`: toggle برای `Blocked` غیرفعال؛ تغییر وضعیت به `Blocked` از سمت سرور هم رد می‌شود.
+
+### موارد باز
+
+- **دامنه‌ی D11** فرض شده و باید با صاحب محصول تأیید شود (بند D11).
+- تراکنش‌های ثبت‌شده‌ی `SetStatus` پنل (ذخیره‌ی کاربر + تغییر اکانت‌ها) در یک تراکنش نیستند (رفتار قبلی، خارج از دامنه).
+- `Select`های CoreUI در صفحات wallet/users از `cFormControl` استفاده می‌کنند که فقط `input/textarea` را match می‌کند (`FormSelectDirective`/`cSelect` درست است؛ صفحه‌ی receipts از آن استفاده می‌کند).

@@ -11,11 +11,15 @@ export enum PanelUserStatus {
   Deactivated = 2,
 }
 
-/// VPN-account status (backend `VpnAccountStatus`, Docs/22 D12).
+/// VPN-account status (backend `VpnAccountStatus`, Docs/22 D12). `Blocked` is
+/// the system-only debt state after a receipt rejection (Docs/15 review
+/// phase): only settling the wallet debt clears it, so the manual toggle
+/// never offers it.
 export enum VpnAccountStatus {
   Active = 0,
   Suspended = 1,
   Deactivated = 2,
+  Blocked = 3,
 }
 
 /// One VPN account of the user (backend `UserVpnAccountModel`, Docs/22 D2).
