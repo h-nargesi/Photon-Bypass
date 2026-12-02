@@ -36,6 +36,12 @@ internal class HistoryRepositoryMoq : Mock<IHistoryRepository>, IUnitLevelServic
                 .Select(g => g.OrderByDescending(h => h.Id).First())
                 .ToDictionary(h => h.Target)));
 
+        Setup(x => x.GetLastByTitle(It.IsAny<int>(), It.IsAny<string>()))
+            .Returns<int, string>((user_id, title) => Task.FromResult(Data
+                .Where(h => h.Target == user_id && h.Title == title)
+                .OrderByDescending(h => h.Id)
+                .FirstOrDefault()));
+
         Setup(x => x.Save(It.IsAny<HistoryEntity>()))
             .Returns<HistoryEntity>(entity =>
             {

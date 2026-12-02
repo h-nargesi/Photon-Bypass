@@ -1,4 +1,6 @@
 ﻿using FluentAssertions;
+using Microsoft.Extensions.Hosting;
+using Moq;
 using PhotonBypass.Application.Billing;
 using PhotonBypass.Application.Management;
 using PhotonBypass.Application.Management.Model;
@@ -16,6 +18,13 @@ namespace PhotonBypass.Test.Facts.Application;
 
 public class BillingApplicationTest : UnitLevelServiceInitializer
 {
+    private readonly Mock<IWalletThresholdService> _walletThresholdMoq = new();
+
+    protected override void AddClassTestServices(IHostApplicationBuilder builder)
+    {
+        builder.Services.AddTransient(_ => _walletThresholdMoq.Object);
+    }
+
     [Fact]
     public async Task IssueTopUp_ValueBounds()
     {
@@ -498,7 +507,7 @@ public class BillingApplicationTest : UnitLevelServiceInitializer
     }
 
     [Fact]
-    public async Task RegisterReceipt_Plan_RenewalFailure_CreditKept()
+    public async Task RegisterReceipt_PlanRenewalFailure_CreditKept()
     {
         using var scope = App.Services.CreateScope();
         var job_context = scope.ServiceProvider.GetRequiredService<IJobContext>();
@@ -525,6 +534,61 @@ public class BillingApplicationTest : UnitLevelServiceInitializer
         Assert.Equal(100, await wallet_repo.GetBalance(99));
 
         Assert.Empty((await wallet_repo.GetTransactions(99)).Where(w => w.Direction == BalanceDirection.Debit));
+    }
+
+    [Fact]
+    public async Task RegisterReceipt_EvaluatesThePayer_ForBothInvoiceKinds()
+    {
+        using var scope = App.Services.CreateScope();
+        var job_context = scope.ServiceProvider.GetRequiredService<IJobContext>();
+        var billing_app = scope.ServiceProvider.GetRequiredService<IBillingApplication>();
+
+        job_context.InjectJobContext(99, "User99", "User99");
+
+        var plan_code = (await billing_app.IssuePlanInvoice(180, "User99t|2u|120d|50g", "پلن تست")).Data!.Value;
+
+        (await billing_app.RegisterReceipt(plan_code, null, null, null, "receipt text")).Code.Should().Be(200);
+
+        var top_up_code = (await billing_app.IssueTopUp(500)).Data!.Value;
+
+        (await billing_app.RegisterReceipt(top_up_code, null, null, null, "receipt text")).Code.Should().Be(200);
+
+        _walletThresholdMoq.Verify(srv => srv.Evaluate(99), Times.Exactly(2));
+        _walletThresholdMoq.Verify(srv => srv.CheckAndApply(), Times.Never);
+    }
+
+    [Fact]
+    public async Task RegisterReceipt_PlanRenewalFailure_StillEvaluatesThePayer()
+    {
+        using var scope = App.Services.CreateScope();
+        var job_context = scope.ServiceProvider.GetRequiredService<IJobContext>();
+        var billing_app = scope.ServiceProvider.GetRequiredService<IBillingApplication>();
+
+        job_context.InjectJobContext(99, "User99", "User99");
+
+        var code = (await billing_app.IssuePlanInvoice(100, "User99t|2u|120d|50g", "پلن تست")).Data!.Value;
+
+        Func<Task> act = () => billing_app.RegisterReceipt(code, null, null, null, "receipt text");
+
+        await act.Should().ThrowAsync<UserException>();
+        _walletThresholdMoq.Verify(srv => srv.Evaluate(99), Times.Once);
+    }
+
+    [Fact]
+    public async Task SettleWallet_EvaluatesThePayer()
+    {
+        using var scope = App.Services.CreateScope();
+        var job_context = scope.ServiceProvider.GetRequiredService<IJobContext>();
+        var billing_app = scope.ServiceProvider.GetRequiredService<IBillingApplication>();
+
+        job_context.InjectJobContext(2, "User2", "User2");
+
+        var code = (await billing_app.IssuePlanInvoice(180, "User2t|2u|120d|50g", "پلن تست")).Data!.Value;
+
+        (await billing_app.SettleWallet(code)).Code.Should().Be(200);
+
+        _walletThresholdMoq.Verify(srv => srv.Evaluate(2), Times.Once);
+        _walletThresholdMoq.Verify(srv => srv.CheckAndApply(), Times.Never);
     }
 
     [Fact]

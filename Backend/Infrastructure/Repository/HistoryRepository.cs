@@ -37,6 +37,21 @@ class HistoryRepository(LocalDbContext context, Lazy<IPanelUserRepository> panel
         return result.ToDictionary(h => h.Target);
     }
 
+    public async Task<HistoryEntity?> GetLastByTitle(int user_id, string title)
+    {
+        var sql = $"""
+                   select top 1 *
+                   from {TableName}
+                   where {nameof(HistoryEntity.Title)} = @title
+                       and {nameof(HistoryEntity.Target)} = @user_id
+                   order by {nameof(HistoryEntity.Id)} desc
+                   """;
+
+        var result = await QueryAsync<HistoryEntity>(sql, new { user_id, title });
+
+        return result.FirstOrDefault();
+    }
+
     public async Task Save(string issuer_name, HistoryEntity entity)
     {
         entity.Issuer = await panel_user_repo.Value.GetActiveUserId(issuer_name);

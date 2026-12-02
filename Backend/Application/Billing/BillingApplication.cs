@@ -248,12 +248,20 @@ class BillingApplication(
         Log.Information("Receipt registered: user-id={0}, code={1}, has-image={2}, amount={3}",
             invoice.UserId, invoice.Code, has_image, invoice.Payable);
 
-        if (invoice.Kind == InvoiceKind.Plan)
+        await SettlementGate.RunExclusively(invoice.UserId, async () =>
         {
-            await SettlementGate.RunExclusively(invoice.UserId, () => RunRenewalAfterReceipt(invoice, credit));
-        }
-
-        await WalletThresholdSrv.Value.CheckAndApply();
+            try
+            {
+                if (invoice.Kind == InvoiceKind.Plan)
+                {
+                    await RunRenewalAfterReceipt(invoice, credit);
+                }
+            }
+            finally
+            {
+                await WalletThresholdSrv.Value.Evaluate(invoice.UserId);
+            }
+        });
 
         await HistoryRepo.Value.Save(JobContext.Value.Username, new HistoryEntity
         {
@@ -327,7 +335,7 @@ class BillingApplication(
                 $"Settlement renewal failed: code={invoice.Code}");
         }
 
-        await WalletThresholdSrv.Value.CheckAndApply();
+        await WalletThresholdSrv.Value.Evaluate(invoice.UserId);
 
         await HistoryRepo.Value.Save(JobContext.Value.Username, new HistoryEntity
         {
