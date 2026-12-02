@@ -22,8 +22,11 @@ public interface IUserManagementApplication
 
     Task<ApiResult> SetRole(string target, AccountRole role);
 
-    /// <summary>Attach (<paramref name="owner"/> set) or detach (null) the target's owner.</summary>
+    /// <summary>Attach (<paramref name="owner"/> set) or detach (null) the target's owner. Does not move the group (Docs/28).</summary>
     Task<ApiResult> SetOwner(string target, string? owner);
+
+    /// <summary>Moves one non-admin user to a group. Admin only (Docs/28).</summary>
+    Task<ApiResult> SetGroup(string target, int group_id);
 
     Task<ApiResult> SetSelfService(string target, bool allow);
 

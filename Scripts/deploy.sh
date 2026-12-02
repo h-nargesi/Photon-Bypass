@@ -44,7 +44,7 @@ LOG_DIR="$SCRIPT_DIR/logs"
 # in the master context, every other file starts with USE FastBypass).
 # The guard below aborts on any .sql in Database/LocalDatabase that is not
 # listed here, so new scripts cannot silently miss production deploys.
-MANIFEST="Database.sql Realm.sql Price.sql PanelUser.sql Server.sql VpnAccount.sql \
+MANIFEST="Database.sql Realm.sql Price.sql UserGroup.sql PricingPlan.sql PanelUser.sql Server.sql VpnAccount.sql \
 Wallet.sql History.sql ResetPassword.sql TelegramLink.sql TrafficData.sql Renewal.sql \
 Invoice.sql InvoiceSequence.sql Indexes.sql TotalPlanState.sql PlanState.sql"
 

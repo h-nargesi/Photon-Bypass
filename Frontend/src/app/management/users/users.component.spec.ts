@@ -264,6 +264,8 @@ describe('UsersComponent (Docs/20 phase 6)', () => {
     component.create_allow_self_service = false;
     component.create_role = AccountRole.Manager;
     component.create_owner = '  boss  ';
+    http.expectOne(req => req.method === 'GET' && req.url === '/api/user-group/list')
+      .flush({ code: 200, data: [] }, { status: 200, statusText: 'OK' });
     component.submitCreate();
 
     const request = http.expectOne(
@@ -551,7 +553,7 @@ describe('UsersComponent (Docs/20 phase 6)', () => {
     flushList();
 
     expect(keys(component.menuItems(component.rows[0]))).toEqual([
-      'details', 'password', 'self-service', 'status', 'role', 'owner',
+      'details', 'password', 'self-service', 'status', 'role', 'owner', 'group',
     ]);
 
     // D9/D13: the server refuses self password/status/role changes

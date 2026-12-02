@@ -1,4 +1,5 @@
 ﻿using PhotonBypass.Application.Plan.Model;
+using PhotonBypass.Domain.Plan;
 using PhotonBypass.Result;
 
 namespace PhotonBypass.Application.Plan;
@@ -39,4 +40,6 @@ public interface IPlanApplication
     /// of the VPN username carried by the action.
     /// </summary>
     Task<ApiResult<RenewalResult>> SettlePurchase(int payer_user_id, int? payment_id, string action, int? invoice_code = null);
+
+    Task<ApiResult<List<RenewalReportRow>>> Renewals(string? username, string? sort);
 }

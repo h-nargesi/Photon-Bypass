@@ -19,6 +19,8 @@ IF OBJECT_ID('PanelUser') IS NULL BEGIN
 		IsEmailValid		BIT				NOT NULL	CONSTRAINT DF_PanelUser_IsEmailValid DEFAULT 0,
 		-- Docs/22 D10: price calculation stays on the panel user (realm-independent).
 		CalculationMethod	INT					NULL	CONSTRAINT FK_PanelUser_CalculationMethod_Price FOREIGN KEY REFERENCES Price (Id),
+		-- Docs/28: null only for the admin. Every other user belongs to one group.
+		GroupId				INT					NULL	CONSTRAINT FK_PanelUser_GroupId_UserGroup FOREIGN KEY REFERENCES UserGroup (Id),
 		UserType			INT				NOT NULL	CONSTRAINT DF_PanelUser_UserType DEFAULT 0,
 		-- Docs/20 D2/D9: 0=User, 1=Manager, 2=Admin
 		Role				TINYINT			NOT NULL	CONSTRAINT DF_PanelUser_Role DEFAULT 0,
@@ -52,4 +54,19 @@ GO
 IF NOT EXISTS (SELECT * FROM sys.indexes WHERE name = 'UK_PanelUser_TelegramChatId')
 CREATE UNIQUE NONCLUSTERED INDEX UK_PanelUser_TelegramChatId
 ON PanelUser(TelegramChatId) WHERE TelegramChatId IS NOT NULL;
+GO
+
+-- Re-run on a database created before Docs/28: the CREATE above is skipped
+-- once the table exists, so the column arrives here. The startup sweep then
+-- puts every non-admin with an empty group into "website".
+IF OBJECT_ID('UserGroup') IS NOT NULL
+   AND OBJECT_ID('PanelUser') IS NOT NULL
+   AND COL_LENGTH('PanelUser', 'GroupId') IS NULL
+ALTER TABLE PanelUser ADD GroupId INT NULL
+	CONSTRAINT FK_PanelUser_GroupId_UserGroup FOREIGN KEY REFERENCES UserGroup (Id);
+GO
+
+IF COL_LENGTH('PanelUser', 'GroupId') IS NOT NULL
+   AND NOT EXISTS (SELECT * FROM sys.indexes WHERE name = 'IX_PanelUser_GroupId')
+CREATE INDEX IX_PanelUser_GroupId ON PanelUser(GroupId) WHERE GroupId IS NOT NULL;
 GO

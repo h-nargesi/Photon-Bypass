@@ -26,7 +26,8 @@ class UserManagementApplication(
     Lazy<ISelfServiceGuard> self_service_guard,
     Lazy<IAccessService> access,
     Lazy<IAccountRadiusSyncService> account_radius_srv,
-    Lazy<IJobContext> job_context) : IUserManagementApplication
+    Lazy<IJobContext> job_context,
+    IUserGroupAssignment group_assignment) : IUserManagementApplication
 {
     private const int ListPageSize = 20;
 
@@ -55,6 +56,8 @@ class UserManagementApplication(
     private Lazy<IAccountRadiusSyncService> AccountRadiusSrv { get; } = account_radius_srv;
 
     private Lazy<IJobContext> JobContext { get; } = job_context;
+
+    private IUserGroupAssignment GroupAssignment { get; } = group_assignment;
 
     public async Task<ApiResult<PagedResult<UserRowModel>>> GetList(string? search, int page)
     {
@@ -99,6 +102,8 @@ class UserManagementApplication(
             AllowSelfService = row.AllowSelfService,
             Status = row.Status,
             Owner = row.Owner,
+            GroupId = actor.Role == AccountRole.Admin ? row.GroupId : null,
+            GroupTitle = actor.Role == AccountRole.Admin ? row.GroupTitle : null,
             Balance = balances?.GetValueOrDefault(row.Id),
             Created = row.Created,
             CreatedTitle = row.Created.ToPersianString(),
@@ -195,6 +200,7 @@ class UserManagementApplication(
         // Docs/22 D9: a panel user is created bare — its VPN account (and
         // credentials) arrive with the first purchase
         account.Password = PasswordHasher.Hash(model.Password);
+        await GroupAssignment.AssignOnCreate(account, actor, model.GroupId);
 
         await PanelUserRepo.Save(account);
 
@@ -309,6 +315,25 @@ class UserManagementApplication(
         Log.Information("Owner changed by {0}: target={1}, owner={2}", actor.Username, account.Username, new_owner?.Username);
 
         return ApiResult.Success(new_owner == null ? "کاربر از زیر دست جدا شد." : "کاربر به مدیر جدید منتقل شد.");
+    }
+
+    public async Task<ApiResult> SetGroup(string target, int group_id)
+    {
+        var actor = await RequireAdmin();
+        var account = await GetTarget(target);
+
+        EnsureNotAdmin(account, "حساب ادمین گروه کاربری ندارد!");
+
+        var group = await GroupAssignment.RequireGroup(group_id);
+
+        account.GroupId = group.Id;
+
+        await PanelUserRepo.Save(account);
+        await SaveHistory(account.Id, $"گروه کاربری به «{group.Title}» تغییر کرد.");
+
+        Log.Information("User group changed by {0}: target={1}, group={2}", actor.Username, account.Username, group.Code);
+
+        return ApiResult.Success("گروه کاربر تغییر کرد.");
     }
 
     public async Task<ApiResult> SetSelfService(string target, bool allow)

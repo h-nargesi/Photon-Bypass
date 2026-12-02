@@ -16,4 +16,10 @@ public class CreateUserModel : RegisterModel
 
     /// <summary>Requested role (admin only; Admin is refused — D9 has no promotion path).</summary>
     public AccountRole? Role { get; set; }
+
+    /// <summary>
+    /// Initial group (admin only, Docs/28). Applied when the new user has no
+    /// owner; an owner fixes the group to the owner's group.
+    /// </summary>
+    public int? GroupId { get; set; }
 }

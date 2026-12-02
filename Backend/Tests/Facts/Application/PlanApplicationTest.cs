@@ -511,7 +511,7 @@ public class PlanApplicationTest : UnitLevelServiceInitializer
         var invoice = invoice_moq.Data.Single(i => i.Code == result.Data.InvoiceCode);
         Assert.Equal(99, invoice.UserId);
         Assert.Equal(2, invoice.VpnAccountId);
-        Assert.Equal("User2t|2u|120d|25g", invoice.Action);
+        Assert.Equal("User2t|2u|70d|25g", invoice.Action);
 
         Assert.Equal(estimate.Price, invoice.TotalPrice);
     }
@@ -840,7 +840,6 @@ public class PlanApplicationTest : UnitLevelServiceInitializer
     {
         using var scope = App.Services.CreateScope();
         var provider = scope.ServiceProvider;
-        var options = provider.GetRequiredService<IOptions<ManagementOptions>>();
         var job_context = provider.GetRequiredService<IJobContext>();
         var plan_app = provider.GetRequiredService<IPlanApplication>();
 
@@ -848,24 +847,32 @@ public class PlanApplicationTest : UnitLevelServiceInitializer
 
         try
         {
-            // −800 is above a −5000 threshold: the old netting path is back
-            options.Value.WalletDeactivationThreshold = -5_000;
+            // −800 is above a −5000 group floor: the purchase is issued
+            UseGroupThreshold(provider, "User3", -5_000);
 
             var result = await plan_app.Renewal(3, 2, 120, 25, 1);
 
             Assert.Equal(2, result.Code / 100);
             Assert.Equal(-800, result.Data!.CurrentPrice);
 
-            // −800 is below a −500 threshold
-            options.Value.WalletDeactivationThreshold = -500;
+            // −800 is below a −500 group floor
+            UseGroupThreshold(provider, "User3", -500);
 
             (await Assert.ThrowsAsync<UserException>(() => plan_app.Renewal(3, 2, 120, 25, 1)))
                 .UserMessage.Should().Be("ابتدا بدهی را تسویه کنید!");
         }
         finally
         {
-            options.Value.WalletDeactivationThreshold = null;
+            UseGroupThreshold(provider, "User3", null);
         }
+    }
+
+    private static void UseGroupThreshold(IServiceProvider provider, string username, int? threshold)
+    {
+        var groups = provider.GetRequiredService<UserGroupRepositoryMoq>();
+        groups.Data[0].Threshold = threshold;
+        provider.GetRequiredService<PanelUserRepositoryMoq>().Data[username].GroupId =
+            threshold == null ? null : groups.Data[0].Id;
     }
 
     [Fact]

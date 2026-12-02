@@ -40,6 +40,10 @@ export class UsersService extends ApiBaseService {
     return this.job(`${USER_API_URL}/set-owner`, { target, owner });
   }
 
+  setGroup(target: string, groupId: number): Observable<ApiResult> {
+    return this.job(`${USER_API_URL}/set-group`, { target, groupId });
+  }
+
   setSelfService(target: string, allow: boolean): Observable<ApiResult> {
     return this.job(`${USER_API_URL}/set-self-service`, { target, allow });
   }

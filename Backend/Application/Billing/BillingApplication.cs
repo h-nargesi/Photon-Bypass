@@ -90,10 +90,9 @@ class BillingApplication(
         return ApiResult<int?>.Success(code);
     }
 
-    public async Task<ApiResult<int?>> IssuePlanInvoice(int estimate, string action, string title, int? vpn_account_id = null)
+    public async Task<ApiResult<int?>> IssuePlanInvoice(int estimate, string action, string title, int? vpn_account_id = null, PlanQuote? quote = null, int? actor_id = null)
     {
         var user_id = RequireUserId();
-
         var balance = await WalletRepo.GetBalance(user_id);
 
         var wallet_deduction = Math.Max(Math.Min(balance, estimate), 0);
@@ -118,6 +117,12 @@ class BillingApplication(
                 WalletDeduction = wallet_deduction,
                 Payable = payable,
                 Action = action,
+                PlanId = quote?.PlanId,
+                QuoteUsers = quote?.Connections,
+                QuoteDays = quote?.Days,
+                QuoteTraffic = quote?.TrafficBytes,
+                QuoteBandwidth = quote?.Bandwidth,
+                ActorId = actor_id,
                 Status = BalanceStatus.Pending,
             });
 

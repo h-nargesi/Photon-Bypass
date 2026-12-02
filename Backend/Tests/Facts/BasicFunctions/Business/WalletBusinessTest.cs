@@ -8,12 +8,11 @@ namespace PhotonBypass.Test.Facts.BasicFunctions.Business;
 public class WalletBusinessTest
 {
     [Theory]
-    // negative balance always needs money, even for an old user (Docs/15)
-    [InlineData(UserTypes.None, -5, 10, 15, true)]
-    [InlineData(UserTypes.OldUser, -5, 10, 15, true)]
-    // new user below the estimate must pay the difference; old user is trusted
-    [InlineData(UserTypes.None, 5, 10, 5, true)]
-    [InlineData(UserTypes.OldUser, 5, 10, 0, false)]
+        // Docs/28: every user, including a stored OldUser bit, pays the difference
+        [InlineData(UserTypes.None, -5, 10, 15, true)]
+        [InlineData(UserTypes.OldUser, -5, 10, 15, true)]
+        [InlineData(UserTypes.None, 5, 10, 5, true)]
+        [InlineData(UserTypes.OldUser, 5, 10, 5, true)]
     // balance at or above the estimate never needs money
     [InlineData(UserTypes.None, 15, 10, 0, false)]
     [InlineData(UserTypes.OldUser, 15, 10, 0, false)]

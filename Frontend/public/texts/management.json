@@ -18,7 +18,8 @@
       "self-service": "کاربر مستقل (دسترسی به کیف پول و تمدید)",
       "role": "نقش",
       "owner": "مدیر مسئول",
-      "owner-holder": "username"
+      "owner-holder": "username",
+      "group": "گروه کاربری"
     },
     "roles": {
       "user": "کاربر",
@@ -79,7 +80,8 @@
       "deactivate": "غیرفعال‌سازی کامل",
       "activate": "فعال‌سازی کامل",
       "set-role": "تغییر نقش",
-      "set-owner": "تغییر مدیر مسئول"
+      "set-owner": "تغییر مدیر مسئول",
+      "set-group": "تغییر گروه"
     },
     "modals": {
       "create-title": "ساخت کاربر",
@@ -89,7 +91,9 @@
       "role-title": "تغییر نقش",
       "role-caption": "نقش جدید برای «{0}»:",
       "owner-title": "تغییر مدیر مسئول",
-      "owner-caption": "نام کاربری مدیر جدید برای «{0}» (خالی = جدا کردن):"
+      "owner-caption": "نام کاربری مدیر جدید برای «{0}» (خالی = جدا کردن):",
+      "group-title": "تغییر گروه",
+      "group-caption": "گروه جدید برای «{0}»:"
     },
     "detail": {
       "profile": "اطلاعات پروفایل",
@@ -297,6 +301,42 @@
     "actions": {
       "approve": "تأیید رسید",
       "reject": "رد رسید"
+    }
+  },
+  "renewals": {
+    "title": "گزارش تمدیدها",
+    "columns": {
+      "username": "اکانت",
+      "connections": "اتصال",
+      "days": "روز",
+      "traffic": "ترافیک",
+      "bandwidth": "پهنای‌باند",
+      "price": "مبلغ",
+      "created": "زمان"
+    }
+  },
+  "groups": {
+    "title": "گروه‌های کاربری",
+    "hint": "گروه فقط برای ادمین است. آستانه خالی یعنی خاموش؛ عدد باید صفر یا منفی باشد. گروه وب‌سایت حذف نمی‌شود.",
+    "create": "گروه جدید",
+    "columns": {
+      "code": "شناسه",
+      "title": "عنوان",
+      "threshold": "آستانه"
+    },
+    "fields": {
+      "code": "شناسه",
+      "title": "عنوان",
+      "threshold": "آستانه (خالی = خاموش)"
+    },
+    "system": "سیستمی",
+    "actions": {
+      "edit": "ویرایش",
+      "delete": "حذف"
+    },
+    "messages": {
+      "saved": "گروه ذخیره شد.",
+      "deleted": "گروه حذف شد."
     }
   }
 }

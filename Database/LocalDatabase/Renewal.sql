@@ -8,7 +8,7 @@ CREATE TABLE Renewal (
 	-- VpnAccount.RealmId (the old RestrictedRealmId snapshot column is gone).
 	VpnAccountId		INT				NOT NULL	CONSTRAINT FK_Renewal_VpnAccountId FOREIGN KEY REFERENCES VpnAccount (Id)
 													ON DELETE CASCADE,
-	SimultaneousUser	TINYINT			NOT NULL,
+	SimultaneousUser	TINYINT				NULL,
 	TrafficLimit		BIGINT				NULL,
 	TimeLimitInDays		SMALLINT			NULL,
 	RateLimitInMeg		TINYINT				NULL,

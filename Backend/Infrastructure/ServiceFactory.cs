@@ -32,6 +32,9 @@ public static class ServiceFactory
         builder.Services.WireServerConfigProtection();
 
         builder.Services.AddLazyTransient<IPanelUserRepository, PanelUserRepository>();
+        builder.Services.AddLazyTransient<IUserGroupRepository, UserGroupRepository>();
+        builder.Services.AddSingleton<UserGroupBackfill>();
+        builder.Services.AddHostedService(provider => provider.GetRequiredService<UserGroupBackfill>());
         builder.Services.AddLazyTransient<IVpnAccountRepository, VpnAccountRepository>();
         builder.Services.AddLazyTransient<IHistoryRepository, HistoryRepository>();
         builder.Services.AddLazyTransient<IResetPassRepository, ResetPassRepository>();
@@ -42,6 +45,7 @@ public static class ServiceFactory
         builder.Services.AddLazyTransient<IPlanStateRepository, PlanStateRepository>();
         builder.Services.AddLazyTransient<IRealmRepository, RealmRepository>();
         builder.Services.AddLazyTransient<IPriceRepository, PriceRepository>();
+        builder.Services.AddLazyTransient<IPricingPlanRepository, PricingPlanRepository>();
         builder.Services.AddLazyTransient<IWalletRepository, WalletRepository>();
         builder.Services.AddLazyTransient<IInvoiceRepository, InvoiceRepository>();
         builder.Services.AddLazyTransient<IAccountRadiusSyncService, AccountRadiusSyncService>();

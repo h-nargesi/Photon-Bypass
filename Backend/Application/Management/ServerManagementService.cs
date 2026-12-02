@@ -379,7 +379,7 @@ partial class ServerManagementService(
 
         double? rate_bound = plan.RateLimitInMeg.HasValue
             ? (double)plan.RateLimitInMeg.Value * BytesPerMegabitPerSecond * CapacityWindowSeconds *
-              Math.Max((int)plan.SimultaneousUser, 1)
+              Math.Max((int)(plan.SimultaneousUser ?? 1), 1)
             : null;
 
         return (quota_bound, rate_bound) switch

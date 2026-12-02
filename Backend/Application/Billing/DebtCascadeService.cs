@@ -1,6 +1,5 @@
-using Microsoft.Extensions.Options;
+using PhotonBypass.Application.Account;
 using PhotonBypass.Application.Billing.Model;
-using PhotonBypass.Application.Management.Model;
 using PhotonBypass.Domain;
 using PhotonBypass.Domain.Account;
 using PhotonBypass.Domain.Account.Entity;
@@ -44,7 +43,8 @@ class DebtCascadeService(
     IVpnAccountRepository vpn_account_repo,
     Lazy<IAccountRadiusSyncService> account_radius_srv,
     Lazy<IHistoryRepository> history_repo,
-    IOptions<ManagementOptions> options) : IDebtCascadeService
+    IGroupThreshold group_threshold,
+    Lazy<IPanelUserRepository> panel_user_repo) : IDebtCascadeService
 {
     private const string BlockedHistoryTitle = "مسدود";
 
@@ -62,10 +62,9 @@ class DebtCascadeService(
 
     private Lazy<IHistoryRepository> HistoryRepo { get; } = history_repo;
 
-    private IOptions<ManagementOptions> Options { get; } = options;
+    private IGroupThreshold GroupThreshold { get; } = group_threshold;
 
-    /// <summary>Threshold T (Docs/15 note 1): the configured value, or 0 when the rule is off.</summary>
-    private int Threshold => Options.Value.WalletDeactivationThreshold ?? 0;
+    private Lazy<IPanelUserRepository> PanelUserRepo { get; } = panel_user_repo;
 
     public async Task<DebtCascadeResult> BlockForDebt(int user_id)
     {
@@ -195,7 +194,10 @@ class DebtCascadeService(
     /// <summary>A = max(0, T − strict balance) of the payer (Docs/15 note 2).</summary>
     private async Task<int> Shortfall(int user_id)
     {
-        return Math.Max(0, Threshold - await WalletRepo.GetBalance(user_id, include_verifying: false));
+        var user = await PanelUserRepo.Value.GetActiveUser(user_id);
+        var floor = await GroupThreshold.PurchaseFloor(user?.GroupId);
+
+        return Math.Max(0, floor - await WalletRepo.GetBalance(user_id, include_verifying: false));
     }
 
     private async Task MoveAccounts(List<PurchaseDebitRow> purchases, VpnAccountStatus from, VpnAccountStatus to)

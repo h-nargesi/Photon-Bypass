@@ -119,6 +119,7 @@ public class UserManagementApplicationTest : UnitLevelServiceInitializer
         var application = scope.ServiceProvider.GetRequiredService<IUserManagementApplication>();
 
         account_moq.Data["User5"].Role = AccountRole.Manager;
+        account_moq.Data["User5"].GroupId = 1;
         job_context.InjectJobContext(5, "User5", "User5");
 
         PanelUserEntity? created = null;
@@ -137,6 +138,7 @@ public class UserManagementApplicationTest : UnitLevelServiceInitializer
         Assert.NotNull(created);
         Assert.Equal(5, created!.Owner);
         Assert.Equal(AccountRole.User, created.Role);
+        Assert.Equal(1, created.GroupId);
         Assert.True(created.UserType.HasFlag(UserTypes.AllowSelfService));
 
         // a manager cannot pick a role or an owner (Docs/20 §3)
@@ -163,6 +165,7 @@ public class UserManagementApplicationTest : UnitLevelServiceInitializer
 
         account_moq.Data["User99"].Role = AccountRole.Admin;
         account_moq.Data["User5"].Role = AccountRole.Manager;
+        account_moq.Data["User5"].GroupId = 1;
         job_context.InjectJobContext(99, "User99", "User99");
 
         // D9: no admin creation, no promotion path
@@ -195,12 +198,45 @@ public class UserManagementApplicationTest : UnitLevelServiceInitializer
         Assert.Equal(2, result.Code / 100);
         Assert.Equal(AccountRole.Manager, created!.Role);
         Assert.Equal(account_moq.Data["User5"].Id, created.Owner);
+        Assert.Equal(1, created.GroupId);
 
         // initial password is mandatory (D12)
         await Assert.ThrowsAsync<UserException>(() => application.Create(new CreateUserModel
         {
             Username = "no_pass", Password = "", Email = "np@gmail.com", Mobile = "+989120000013",
         }));
+
+        // no owner and no explicit group: the website group
+        PanelUserEntity? website_user = null;
+        account_moq.OnSave += account => website_user = account;
+        var website = await application.Create(new CreateUserModel
+        {
+            Username = "web_user", Password = "Passw0rd1", Email = "wu@gmail.com", Mobile = "+989120000014",
+        });
+        Assert.Equal(2, website.Code / 100);
+        Assert.Equal(1, website_user!.GroupId);
+
+        // an explicit group applies only when there is no owner
+        var groups = scope.ServiceProvider.GetRequiredService<UserGroupRepositoryMoq>();
+        groups.Data.Add(new UserGroupEntity { Id = 2, Code = "partners", Title = "شرکا", Created = DateTime.UtcNow });
+        PanelUserEntity? grouped = null;
+        account_moq.OnSave += account => grouped = account;
+        var explicit_group = await application.Create(new CreateUserModel
+        {
+            Username = "partner_user", Password = "Passw0rd1", Email = "pu@gmail.com", Mobile = "+989120000015",
+            GroupId = 2,
+        });
+        Assert.Equal(2, explicit_group.Code / 100);
+        Assert.Equal(2, grouped!.GroupId);
+
+        // a manager with no group cannot create a user
+        account_moq.Data["User5"].GroupId = null;
+        job_context.InjectJobContext(5, "User5", "User5");
+        var missing = await Assert.ThrowsAsync<UserException>(() => application.Create(new CreateUserModel
+        {
+            Username = "orphan", Password = "Passw0rd1", Email = "or@gmail.com", Mobile = "+989120000016",
+        }));
+        Assert.Contains("گروه", missing.UserMessage);
     }
 
     [Fact]
@@ -247,13 +283,16 @@ public class UserManagementApplicationTest : UnitLevelServiceInitializer
 
         account_moq.Data["User99"].Role = AccountRole.Admin;
         account_moq.Data["User5"].Role = AccountRole.Manager;
+        account_moq.Data["User5"].GroupId = 1;
+        account_moq.Data["User4"].GroupId = 1;
         job_context.InjectJobContext(99, "User99", "User99");
 
-        // attach: the owner must be an active manager
+        // attach: the owner must be an active manager; the group stays put
         var attach = await application.SetOwner("User4", "User5");
 
         Assert.Equal(2, attach.Code / 100);
         Assert.Equal(account_moq.Data["User5"].Id, account_moq.Data["User4"].Owner);
+        Assert.Equal(1, account_moq.Data["User4"].GroupId);
 
         // detach
         var detach = await application.SetOwner("User4", null);
@@ -301,6 +340,7 @@ public class UserManagementApplicationTest : UnitLevelServiceInitializer
         var application = scope.ServiceProvider.GetRequiredService<IUserManagementApplication>();
 
         account_moq.Data["User5"].Role = AccountRole.Manager;
+        account_moq.Data["User5"].GroupId = 1;
         job_context.InjectJobContext(5, "User5", "User5");
 
         // the manager's login-time area, filled before the subordinate existed

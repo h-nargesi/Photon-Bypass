@@ -66,10 +66,11 @@ import { PaginatorInt } from '../../history/paginator-int';
 import { MenuItem } from './menu-item';
 import { UserAccountRowComponent } from './user-account-row.component';
 import { UserDetailModalComponent } from './user-detail-modal.component';
+import { GroupsService, UserGroupRow } from '../groups/groups.service';
 import { UsersService } from './users.service';
 
 /// Menu keys whose dialog must not stack on the open user card.
-const dialog_actions = new Set(['password', 'role', 'owner']);
+const dialog_actions = new Set(['password', 'role', 'owner', 'group']);
 
 @Component({
   selector: 'app-users',
@@ -132,6 +133,10 @@ export class UsersComponent implements OnInit {
   create_allow_self_service = true;
   create_role: AccountRole = AccountRole.User;
   create_owner = '';
+  create_group_id: number | null = null;
+  groups: UserGroupRow[] = [];
+  group_visible = false;
+  new_group_id: number | null = null;
 
   password_visible = false;
   role_visible = false;
@@ -152,6 +157,7 @@ export class UsersComponent implements OnInit {
 
   constructor(
     private readonly service: UsersService,
+    private readonly groups_service: GroupsService,
     private readonly user_service: UserService,
     private readonly router: Router,
     private readonly messages: MessageService,
@@ -176,6 +182,12 @@ export class UsersComponent implements OnInit {
 
   ngOnInit(): void {
     this.load();
+  }
+
+  private loadGroups(): void {
+    if (!this.isAdmin || this.groups.length > 0) return;
+
+    this.groups_service.list().subscribe((rows) => (this.groups = rows ?? []));
   }
 
   load(page: number = this.page): void {
@@ -288,6 +300,12 @@ export class UsersComponent implements OnInit {
           label: 'management.users.actions.set-owner',
           run: (target) => this.openOwner(target),
         },
+        {
+          key: 'group',
+          icon: this.icons.cilApplicationsSettings,
+          label: 'management.users.actions.set-group',
+          run: (target) => this.openGroup(target),
+        },
       );
     }
 
@@ -347,6 +365,8 @@ export class UsersComponent implements OnInit {
     this.create_allow_self_service = true;
     this.create_role = AccountRole.User;
     this.create_owner = '';
+    this.create_group_id = null;
+    this.loadGroups();
     this.create_visible = true;
   }
 
@@ -369,6 +389,7 @@ export class UsersComponent implements OnInit {
     if (this.isAdmin) {
       model.role = this.create_role;
       model.owner = this.create_owner.trim() || undefined;
+      if (!model.owner && this.create_group_id) model.groupId = this.create_group_id;
     }
 
     this.busy = true;
@@ -466,6 +487,28 @@ export class UsersComponent implements OnInit {
         this.owner_visible = false;
         this.load();
       });
+  }
+
+  // --- group (admin only; does not follow a later owner change) ---
+
+  openGroup(row: UserRow): void {
+    this.selected = row;
+    this.new_group_id = row.groupId ?? this.groups[0]?.id ?? null;
+    this.loadGroups();
+    this.group_visible = true;
+  }
+
+  submitGroup(): void {
+    if (!this.selected || this.busy || !this.new_group_id) return;
+
+    this.busy = true;
+    this.service.setGroup(this.selected.username, this.new_group_id).subscribe((result) => {
+      this.busy = false;
+      if (result.status() !== ResultStatus.success) return;
+
+      this.group_visible = false;
+      this.load();
+    });
   }
 
   // --- toggles (D13 + set-self-service matrix) ---

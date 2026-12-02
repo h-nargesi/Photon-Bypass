@@ -26,6 +26,8 @@ class PlanApplication(
     Lazy<IPlanStateRepository> plan_repo,
     Lazy<IPlanUsageReader> plan_usage_reader,
     IPriceCalculator price_calc,
+    IPlanPurchase plan_purchase,
+    Lazy<IInvoiceRepository> invoice_repo,
     Lazy<IWalletRepository> wallet_repo,
     Lazy<IPanelUserRepository> panel_user_repo,
     Lazy<IVpnAccountRepository> vpn_account_repo,
@@ -37,6 +39,7 @@ class PlanApplication(
     Lazy<ISelfServiceGuard> self_service_guard,
     Lazy<IJobContext> job_context,
     Lazy<IEmailService> email_srv,
+    IGroupThreshold group_threshold,
     IOptions<ManagementOptions> options)
     : IPlanApplication
 {
@@ -50,6 +53,8 @@ class PlanApplication(
     private Lazy<IPlanStateRepository> PlanRepo { get; } = plan_repo;
     private Lazy<IPlanUsageReader> PlanUsageReader { get; } = plan_usage_reader;
     private IPriceCalculator PriceCalc { get; } = price_calc;
+    private IPlanPurchase PlanPurchase { get; } = plan_purchase;
+    private Lazy<IInvoiceRepository> InvoiceRepo { get; } = invoice_repo;
     private Lazy<IWalletRepository> WalletRepo { get; } = wallet_repo;
     private Lazy<IPanelUserRepository> PanelUserRepo { get; } = panel_user_repo;
     private Lazy<IVpnAccountRepository> VpnAccountRepo { get; } = vpn_account_repo;
@@ -62,6 +67,7 @@ class PlanApplication(
     private Lazy<IJobContext> JobContext { get; } = job_context;
     private Lazy<IEmailService> EmailSrv { get; } = email_srv;
     private IOptions<ManagementOptions> Options { get; } = options;
+    private IGroupThreshold GroupThreshold { get; } = group_threshold;
 
     public async Task<ApiResult<List<RealmChoiceModel>>> GetRealms()
     {
@@ -140,29 +146,16 @@ class PlanApplication(
 
         var account = await GetRenewableAccount(account_id);
         var owner = await GetOwner(account);
-
-        var renew = new RenewalEntity
-        {
-            VpnAccountId = account.Id,
-            SimultaneousUser = users,
-            TimeLimitInDays = days,
-            TrafficLimit = gigabytes * StaticValues.BytesInGigLong,
-        };
-
-        if (renew.RenewalValidation(owner, out var user_exception))
-        {
-            throw user_exception;
-        }
-
-        var result = await PriceCalc.CalculatePrice(owner.CalculationMethod ?? 0, users,
-            renew.TimeLimitInDays ?? days, gigabytes);
+        var payer = await SelfServiceGuard.Value.ResolvePayingActor();
+        var quote = await PlanPurchase.Quote(payer, owner, account.RealmId, plan_id: 0,
+            users, days, gigabytes, bandwidth: null, state: null);
 
         return ApiResult<EstimateResult>.Success(new EstimateResult
         {
-            Days = renew.TimeLimitInDays,
-            Gigabytes = renew.TrafficLimit / StaticValues.BytesInGigLong,
-            SimultaneousUserCount = renew.SimultaneousUser,
-            Price = result,
+            Days = quote.Days,
+            Gigabytes = quote.TrafficBytes / StaticValues.BytesInGigLong,
+            SimultaneousUserCount = quote.Connections,
+            Price = quote.Price,
         });
     }
 
@@ -170,11 +163,12 @@ class PlanApplication(
     {
         // D4: the invoice and the wallet debit always belong to the paying
         // actor; the renewal itself is applied to the target account.
-        var payer = await SelfServiceGuard.Value.ResolvePayingActor();
+        var actor = await SelfServiceGuard.Value.ResolvePayingActor();
+        var account = await GetRenewableAccount(account_id);
+        var owner = await GetOwner(account);
+        var payer = PayingUser(actor, owner);
 
         await EnsureAboveThreshold(payer);
-
-        var account = await GetRenewableAccount(account_id);
 
         JobContext.Value.InjectJobContext(payer.Id, payer.Username, account.Username);
 
@@ -186,30 +180,15 @@ class PlanApplication(
                 $"Realm re-selection is required for a stale account (Docs/22 D6): account-id={account.Id}, user={account.Username}");
         }
 
-        var renewal = new RenewalEntity
-        {
-            TimeLimitInDays = days,
-            TrafficLimit = gigabytes * StaticValues.BytesInGigLong,
-            SimultaneousUser = count,
-        };
+        var state = await PlanRepo.Value.GetPlanState(account.Id);
+        var quote = await PlanPurchase.Quote(actor, owner, realm_id ?? account.RealmId, 0,
+            count, days, gigabytes, null, state);
 
-        if (renewal.RenewalValidation(payer, out var validation_exception))
-        {
-            Log.Information(@"[user: {0}] Plan renewal request rejected before invoice:
-    request=(account:{1}, count:{2}, days={3}, gigabytes={4})
-    message={5}",
-                JobContext.Value.Username, account.Username, count, days, gigabytes, validation_exception.Message);
+        var action = BuildAction(account.Username, quote.Connections ?? count, quote.Days ?? days,
+            (int)((quote.TrafficBytes ?? 0) / StaticValues.BytesInGigLong), realm_id);
 
-            throw validation_exception;
-        }
-
-        var estimate = await PriceCalc.CalculatePrice(payer.CalculationMethod ?? 0, count,
-            renewal.TimeLimitInDays ?? days, gigabytes);
-
-        var action = BuildAction(account.Username, count, days, gigabytes, realm_id);
-
-        var invoice_code = await BillingApp.Value.IssuePlanInvoice(estimate,
-            action, renewal.GetPlanTitle(), account.Id);
+        var invoice_code = await BillingApp.Value.IssuePlanInvoice(quote.Price,
+            action, TitleOf(quote), account.Id, quote, actor.Id);
 
         if (invoice_code.Code / 100 != 2)
         {
@@ -231,41 +210,31 @@ class PlanApplication(
 
     public async Task<ApiResult<RenewalResult>> NewAccount(string? username, int realm_id, byte count, short days, int gigabytes, string? target = null)
     {
-        var payer = await SelfServiceGuard.Value.ResolvePayingActor();
+        var actor = await SelfServiceGuard.Value.ResolvePayingActor();
+
+        // Docs/20 on-behalf: the account belongs to the target user.
+        // An admin pays from the target's wallet (Docs/29); everyone else pays
+        // from the acting user's wallet.
+        var owner = string.IsNullOrWhiteSpace(target)
+            ? actor
+            : await GetOwnerUser(target);
+        var payer = PayingUser(actor, owner);
 
         await EnsureAboveThreshold(payer);
-
-        // Docs/20 on-behalf: the account belongs to the target user, the
-        // invoice to the paying actor (Docs/22 D8)
-        var owner = string.IsNullOrWhiteSpace(target)
-            ? payer
-            : await GetOwnerUser(target);
 
         var vpn_username = await ResolveNewUsername(owner, username);
 
         await EnsureRealmSelectable(realm_id);
 
-        var renewal = new RenewalEntity
-        {
-            TimeLimitInDays = days,
-            TrafficLimit = gigabytes * StaticValues.BytesInGigLong,
-            SimultaneousUser = count,
-        };
-
-        if (renewal.RenewalValidation(payer, out var validation_exception))
-        {
-            throw validation_exception;
-        }
-
-        var estimate = await PriceCalc.CalculatePrice(payer.CalculationMethod ?? 0, count,
-            renewal.TimeLimitInDays ?? days, gigabytes);
+        var quote = await PlanPurchase.Quote(actor, owner, realm_id, 0, count, days, gigabytes, null, state: null);
 
         JobContext.Value.InjectJobContext(payer.Id, payer.Username, owner.Username);
 
-        var action = BuildNewAccountAction(vpn_username, count, days, gigabytes, realm_id, owner.Username);
+        var action = BuildNewAccountAction(vpn_username, quote.Connections ?? count, quote.Days ?? days,
+            (int)((quote.TrafficBytes ?? 0) / StaticValues.BytesInGigLong), realm_id, owner.Username);
 
-        var invoice_code = await BillingApp.Value.IssuePlanInvoice(estimate,
-            action, renewal.GetPlanTitle());
+        var invoice_code = await BillingApp.Value.IssuePlanInvoice(quote.Price,
+            action, TitleOf(quote), quote: quote, actor_id: actor.Id);
 
         if (invoice_code.Code / 100 != 2)
         {
@@ -283,6 +252,18 @@ class PlanApplication(
             CurrentPrice = await WalletRepo.Value.GetBalance(payer.Id),
             InvoiceCode = invoice_code.Data,
         });
+    }
+
+    public async Task<ApiResult<List<RenewalReportRow>>> Renewals(string? username, string? sort)
+    {
+        var actor = await SelfServiceGuard.Value.ResolveActor();
+
+        if (actor.Role != AccountRole.Admin)
+        {
+            throw new UserException("گزارش تمدید فقط برای ادمین است!", $"Renewal report refused for {actor.Username}", 403);
+        }
+
+        return ApiResult<List<RenewalReportRow>>.Success(await RenewalRepo.Value.Search(username, sort, 200));
     }
 
     public async Task<ApiResult<RenewalResult>> SettlePurchase(int payer_user_id, int? payment_id, string action, int? invoice_code = null)
@@ -392,19 +373,16 @@ class PlanApplication(
             VpnPassword = HashHandler.GenerateHashCode(),
         };
 
+        var settled = await ReadQuote(invoice_code);
         var renewal = new RenewalEntity
         {
             VpnAccountId = account.Id,
-            TimeLimitInDays = days,
-            TrafficLimit = gigabytes * StaticValues.BytesInGigLong,
-            SimultaneousUser = count,
+            TimeLimitInDays = settled?.QuoteDays ?? days,
+            TrafficLimit = settled?.QuoteTraffic ?? gigabytes * StaticValues.BytesInGigLong,
+            RateLimitInMeg = settled?.QuoteBandwidth,
+            SimultaneousUser = settled?.QuoteUsers ?? count,
             WalletCredit = payment_id,
         };
-
-        if (renewal.RenewalValidation(payer, out var user_exception))
-        {
-            throw user_exception;
-        }
 
         // first plan of the account: expiry starts now, the quota is its own share
         renewal.ExpirationDate = renewal.TimeLimitInDays.HasValue
@@ -412,8 +390,9 @@ class PlanApplication(
             : null;
         renewal.CumulativeTrafficLeft = renewal.TrafficLimit;
 
-        var estimate = await PriceCalc.CalculatePrice(payer.CalculationMethod ?? 0, count,
-            renewal.TimeLimitInDays ?? days, gigabytes);
+        var estimate = settled != null
+            ? settled.TotalPrice
+            : (await PlanPurchase.Quote(payer, owner, new_realm, 0, count, days, gigabytes, null, null)).Price;
         var balance = await WalletRepo.Value.GetBalance(payer.Id);
 
         if (payer.CheckMoneyNeed(balance, estimate, out _))
@@ -443,6 +422,7 @@ class PlanApplication(
                 Direction = BalanceDirection.Debit,
                 Status = BalanceStatus.Completed,
                 InvoiceCode = invoice_code,
+                ActorId = settled?.ActorId,
                 Description = renewal.GetPlanTitle(),
             };
             await WalletRepo.Value.Save(wallet_debit);
@@ -526,13 +506,14 @@ class PlanApplication(
 
         var current_state = await PlanRepo.Value.GetPlanState(account.Id);
 
+        var settled = await ReadQuote(invoice_code);
         var renew = new RenewalEntity
         {
             VpnAccountId = account.Id,
-            TimeLimitInDays = days,
-            TrafficLimit = gigabytes * StaticValues.BytesInGigLong,
-            RateLimitInMeg = null,
-            SimultaneousUser = count,
+            TimeLimitInDays = settled?.QuoteDays ?? days,
+            TrafficLimit = settled?.QuoteTraffic ?? gigabytes * StaticValues.BytesInGigLong,
+            RateLimitInMeg = settled?.QuoteBandwidth,
+            SimultaneousUser = settled?.QuoteUsers ?? count,
             WalletCredit = payment_id,
         };
 
@@ -547,16 +528,6 @@ class PlanApplication(
         if (stale && realm_id.HasValue)
         {
             await EnsureRealmSelectable(realm_id.Value);
-        }
-
-        if (renew.RenewalValidation(payer, out var user_exception))
-        {
-            Log.Information(@"[user: {0}] Plan current state:
-    request=(target:{1}, count:{2}, days={3}, gigabytes={4})
-    message={5}",
-                JobContext.Value.Username, account.Username, count, days, gigabytes, user_exception.Message);
-
-            throw user_exception;
         }
 
         if (current_state != null)
@@ -581,8 +552,9 @@ class PlanApplication(
             renew.CumulativeTrafficLeft = renew.TrafficLimit;
         }
 
-        var estimate = await PriceCalc.CalculatePrice(payer.CalculationMethod ?? 0, count,
-            renew.TimeLimitInDays ?? days, gigabytes);
+        var estimate = settled != null
+            ? settled.TotalPrice
+            : (await PlanPurchase.Quote(payer, await GetOwner(account), realm_id ?? account.RealmId, 0, count, days, gigabytes, null, current_state)).Price;
         var balance = await WalletRepo.Value.GetBalance(payer.Id);
 
         if (payer.CheckMoneyNeed(balance, estimate, out _))
@@ -615,6 +587,7 @@ class PlanApplication(
                 Direction = BalanceDirection.Debit,
                 Status = BalanceStatus.Completed,
                 InvoiceCode = invoice_code,
+                ActorId = settled?.ActorId,
                 Description = renew.GetPlanTitle(),
             };
             await WalletRepo.Value.Save(wallet_debit);
@@ -829,7 +802,7 @@ class PlanApplication(
 
     /// <summary>
     /// D11 (Docs/15 review phase): while the payer's counted balance is below
-    /// the threshold (<c>WalletDeactivationThreshold ?? 0</c>) no renewal and
+    /// the payer's group floor (<c>Threshold ?? 0</c>, Docs/28) no renewal and
     /// no new-account purchase is issued; a top-up stays the way out. The
     /// in-depth twin for an already-issued invoice is the money-need check of
     /// the settlement.
@@ -837,8 +810,9 @@ class PlanApplication(
     private async Task EnsureAboveThreshold(PanelUserEntity payer)
     {
         var balance = await WalletRepo.Value.GetBalance(payer.Id);
+        var floor = await GroupThreshold.PurchaseFloor(payer.GroupId);
 
-        if (balance < (Options.Value.WalletDeactivationThreshold ?? 0))
+        if (balance < floor)
         {
             throw new UserException(DebtMessage,
                 $"Purchase refused below the wallet threshold (Docs/15 D11): payer={payer.Username}, balance={balance}");
@@ -898,6 +872,42 @@ class PlanApplication(
             throw new UserException("این سرور در حال حاضر قابل انتخاب نیست؛ لطفاً سرور دیگری انتخاب کنید!",
                 $"Realm is not selectable (Docs/22 D4): realm-id={realm_id}");
         }
+    }
+
+    /// <summary>
+    /// Admin renewal pays from the target user's wallet. The target must be
+    /// allowed to hold one. Every other actor pays from their own wallet.
+    /// </summary>
+    private static PanelUserEntity PayingUser(PanelUserEntity actor, PanelUserEntity owner)
+    {
+        if (actor.Role != AccountRole.Admin || actor.Id == owner.Id) return actor;
+
+        if (!owner.UserType.HasFlag(UserTypes.AllowSelfService))
+        {
+            throw new UserException("این کاربر کیف پول ندارد!",
+                $"Admin renewal refused because the target has no self-service wallet: target={owner.Username}");
+        }
+
+        return owner;
+    }
+
+    private async Task<InvoiceEntity?> ReadQuote(int? invoice_code)
+    {
+        if (invoice_code == null) return null;
+
+        return await InvoiceRepo.Value.GetByCode(invoice_code.Value);
+    }
+
+    private static string TitleOf(PlanQuote quote)
+    {
+        var renewal = new RenewalEntity
+        {
+            SimultaneousUser = quote.Connections ?? 0,
+            TimeLimitInDays = quote.Days,
+            TrafficLimit = quote.TrafficBytes,
+        };
+
+        return renewal.GetPlanTitle();
     }
 
     private static string BuildAction(string target_name, byte count, short days, int gigabytes, int? realm_id,

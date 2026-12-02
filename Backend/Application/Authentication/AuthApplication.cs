@@ -28,7 +28,8 @@ class AuthApplication(
     Lazy<IEmailService> email_srv,
     IMemoryCache reset_limit_cache,
     IOptions<ManagementOptions> options,
-    IOptions<SocialMediaOptions> social_options)
+    IOptions<SocialMediaOptions> social_options,
+    IUserGroupAssignment group_assignment)
     : IAuthApplication
 {
     /// <summary>Reset-code requests allowed per identifier inside the window.</summary>
@@ -434,6 +435,7 @@ class AuthApplication(
 
         account.Password = PasswordHasher.Hash(model.Password ?? string.Empty);
         account.UserType |= UserTypes.AllowSelfService;
+        await group_assignment.AssignOnCreate(account, actor: null, explicit_group_id: null);
 
         await PanelUserRepo.Save(account);
 

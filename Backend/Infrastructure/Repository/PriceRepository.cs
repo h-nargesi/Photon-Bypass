@@ -9,7 +9,7 @@ class PriceRepository(LocalDbContext context) : EditableRepository<PriceEntity>(
     public async Task<List<PriceEntity>> GetVisibles()
     {
         var result = await FindAsync(statement =>
-            statement.Where($"{nameof(PriceEntity.State)} = 2"));
+            statement.Where($"{nameof(PriceEntity.State)} = {(int)PriceStates.Active}"));
 
         return [.. result];
     }

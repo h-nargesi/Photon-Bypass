@@ -14,13 +14,14 @@ internal class WalletRepositoryMoq : Mock<IWalletRepository>, IUnitLevelService
 {
     public readonly Dictionary<int, List<WalletEntity>> Data;
 
-    public WalletRepositoryMoq(TransactionalMockDbContext db_context, PanelUserRepositoryMoq panel_user_moq)
-        : this(db_context, panel_user_moq, FilePath)
+    public WalletRepositoryMoq(TransactionalMockDbContext db_context, PanelUserRepositoryMoq panel_user_moq,
+        UserGroupRepositoryMoq group_moq)
+        : this(db_context, panel_user_moq, group_moq, FilePath)
     {
     }
 
     protected WalletRepositoryMoq(TransactionalMockDbContext db_context, PanelUserRepositoryMoq panel_user_moq,
-        string file_path)
+        UserGroupRepositoryMoq group_moq, string file_path)
     {
         var raw_text = File.ReadAllText(file_path)
             .PrepareAllDateTimes();
@@ -79,12 +80,39 @@ internal class WalletRepositoryMoq : Mock<IWalletRepository>, IUnitLevelService
                 return Task.FromResult(result);
             });
 
-        Setup(x => x.GetUserIdsBelowThreshold(It.IsAny<int>()))
-            .Returns<int>(threshold =>
+        Setup(x => x.GetUserIdsBelowGroupThreshold())
+            .Returns(() =>
             {
-                var result = Data
-                    .Where(p => CountedBalance(p.Value, true) < threshold)
-                    .Select(p => p.Key)
+                var thresholds = group_moq.Data.ToDictionary(group => group.Id, group => group.Threshold);
+
+                var result = panel_user_moq.Data.Values
+                    .Where(user =>
+                    {
+                        if (user.GroupId is not int group_id
+                            || !thresholds.TryGetValue(group_id, out var threshold)
+                            || threshold == null)
+                        {
+                            return false;
+                        }
+
+                        var rows = Data.TryGetValue(user.Id, out var found) ? found : [];
+
+                        return CountedBalance(rows, true) < threshold;
+                    })
+                    .Select(user => user.Id)
+                    .ToList();
+
+                return Task.FromResult(result);
+            });
+
+        Setup(x => x.GetUserIdsWithGroupThreshold())
+            .Returns(() =>
+            {
+                var ruled = group_moq.Data.Where(group => group.Threshold != null).Select(group => group.Id).ToHashSet();
+
+                var result = panel_user_moq.Data.Values
+                    .Where(user => user.GroupId is int group_id && ruled.Contains(group_id))
+                    .Select(user => user.Id)
                     .ToList();
 
                 return Task.FromResult(result);

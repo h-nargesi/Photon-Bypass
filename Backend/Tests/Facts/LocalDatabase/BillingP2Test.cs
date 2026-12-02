@@ -106,12 +106,28 @@ public class BillingP2Test : OutSourceLevelServiceInitializer
         var wallet_repo = scope.ServiceProvider.GetRequiredService<IWalletRepository>();
         var account_ids = await GetTestAccountIds(scope.ServiceProvider);
 
-        var below_zero = await wallet_repo.GetUserIdsBelowThreshold(0);
+        var groups = scope.ServiceProvider.GetRequiredService<IUserGroupRepository>();
+        var users = scope.ServiceProvider.GetRequiredService<IPanelUserRepository>();
+        var website = await groups.GetByCode(UserGroupEntity.WebsiteCode);
+        website!.Threshold = 0;
+        await groups.Save(website);
+
+        foreach (var name in new[] { "Alpha", "Beta" })
+        {
+            var user = await users.GetUser(name);
+            user!.GroupId = website.Id;
+            await users.Save(user);
+        }
+
+        var below_zero = await wallet_repo.GetUserIdsBelowGroupThreshold();
 
         Assert.Contains(account_ids["Beta"], below_zero);
         Assert.DoesNotContain(account_ids["Alpha"], below_zero);
 
-        var below_deep = await wallet_repo.GetUserIdsBelowThreshold(-1000);
+        website.Threshold = -1000;
+        await groups.Save(website);
+
+        var below_deep = await wallet_repo.GetUserIdsBelowGroupThreshold();
 
         Assert.Empty(below_deep);
     }

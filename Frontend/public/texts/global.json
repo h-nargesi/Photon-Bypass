@@ -11,7 +11,9 @@
       "users": "کاربران",
       "servers": "سرورها",
       "wallet": "کیف پول",
-      "receipts": "رسیدها"
+      "receipts": "رسیدها",
+      "groups": "گروه‌ها",
+      "renewals": "تمدیدها"
     },
     "walet": {
       "title": "کیف پول:",

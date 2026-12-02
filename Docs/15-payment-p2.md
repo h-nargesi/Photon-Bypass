@@ -80,7 +80,7 @@ Canceled  → تسویه از کیف پول (پول بیرونی وارد نشد
 ### تنظیمات (`ManagementOptions` + `appsettings.json`)
 
 - `PaymentCards`: لیست {BankName, CardNumber, HolderName} — نمایش در صفحه فاکتور
-- `WalletDeactivationThreshold`: int? — null/≤0 = قاعده خاموش
+- آستانه از گروه صاحب کیف خوانده می‌شود (Docs/28 D4). `WalletDeactivationThreshold` روی تنظیمات دیگر خوانده نمی‌شود. `null` روی گروه = تور خاموش و کف خرید ۰.
 - `ReceiptMaxBytes`: پیش‌فرض 2MB
 
 ## قرارداد API هدف (`BillingController`)

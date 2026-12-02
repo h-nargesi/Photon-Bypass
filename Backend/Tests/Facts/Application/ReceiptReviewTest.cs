@@ -62,6 +62,17 @@ public class ReceiptReviewTest : UnitLevelServiceInitializer
     /// purchase, newest = highest debit id (9001..). A later receipt credit
     /// gets an auto-id above the seed max, so it never reorders them.
     /// </summary>
+    private static void UseGroupFloor(IServiceProvider provider, int? threshold)
+    {
+        var groups = provider.GetRequiredService<UserGroupRepositoryMoq>();
+        groups.Data[0].Threshold = threshold;
+
+        if (provider.GetRequiredService<PanelUserRepositoryMoq>().Data.TryGetValue("User10", out var user))
+        {
+            user.GroupId = threshold == null ? null : groups.Data[0].Id;
+        }
+    }
+
     private static void SeedPurchases(IServiceProvider provider, params Purchase[] purchases)
     {
         var wallet_moq = provider.GetRequiredService<WalletRepositoryMoq>();
@@ -372,7 +383,6 @@ public class ReceiptReviewTest : UnitLevelServiceInitializer
     {
         using var scope = App.Services.CreateScope();
         var provider = scope.ServiceProvider;
-        var options = provider.GetRequiredService<IOptions<ManagementOptions>>();
         var cascade = provider.GetRequiredService<IDebtCascadeService>();
 
         SeedPurchases(provider, new Purchase(9001, 300, PayerId));
@@ -388,7 +398,7 @@ public class ReceiptReviewTest : UnitLevelServiceInitializer
             Description = "manual debit",
         });
 
-        options.Value.WalletDeactivationThreshold = null;
+        UseGroupFloor(provider, null);
 
         var result = await cascade.BlockForDebt(PayerId);
 
@@ -398,7 +408,7 @@ public class ReceiptReviewTest : UnitLevelServiceInitializer
         try
         {
             // a configured negative threshold: −100 is above −500, nothing to cover
-            options.Value.WalletDeactivationThreshold = -500;
+            UseGroupFloor(provider, -500);
             WalletRow(provider, 9001).Status = BalanceStatus.Completed;
 
             result = await cascade.BlockForDebt(PayerId);
@@ -408,7 +418,7 @@ public class ReceiptReviewTest : UnitLevelServiceInitializer
         }
         finally
         {
-            options.Value.WalletDeactivationThreshold = null;
+            UseGroupFloor(provider, null);
         }
     }
 

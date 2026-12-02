@@ -15,8 +15,6 @@ public class PlanPricingTest : UnitLevelServiceInitializer
         using var scope = App.Services.CreateScope();
         var job_context = scope.ServiceProvider.GetRequiredService<IJobContext>();
         var plan_app = scope.ServiceProvider.GetRequiredService<IPlanApplication>();
-        var calculator = scope.ServiceProvider.GetRequiredService<IPriceCalculator>();
-
         job_context.InjectJobContext(99, "User99", "User10");
 
         var estimate = (await plan_app.Estimate(10, 2, 30, 50)).Data;
@@ -24,8 +22,7 @@ public class PlanPricingTest : UnitLevelServiceInitializer
         Assert.NotNull(estimate);
         Assert.Equal(100, estimate.Days);
         Assert.Equal(50, estimate.Gigabytes);
-        Assert.Equal(await calculator.CalculatePrice(3, 2, 100, 50), estimate.Price);
-        Assert.NotEqual(await calculator.CalculatePrice(3, 2, 30, 50), estimate.Price);
+        Assert.Equal(180, estimate.Price);
     }
 
     [Theory]
@@ -37,15 +34,13 @@ public class PlanPricingTest : UnitLevelServiceInitializer
         using var scope = App.Services.CreateScope();
         var job_context = scope.ServiceProvider.GetRequiredService<IJobContext>();
         var plan_app = scope.ServiceProvider.GetRequiredService<IPlanApplication>();
-        var calculator = scope.ServiceProvider.GetRequiredService<IPriceCalculator>();
-
         job_context.InjectJobContext(99, "User99", "User10");
 
         var estimate = (await plan_app.Estimate(10, users, 30, 50)).Data;
 
         Assert.NotNull(estimate);
         Assert.Equal(expected_days, estimate.Days);
-        Assert.Equal(await calculator.CalculatePrice(3, users, expected_days, 50), estimate.Price);
+        Assert.Equal(60 + users * 10 + 2 * 50, estimate.Price);
     }
 
     [Fact]
@@ -103,7 +98,7 @@ public class PlanPricingTest : UnitLevelServiceInitializer
         var code = (await plan_app.Renewal(10, 2, 30, 50, 1)).Data!.InvoiceCode!.Value;
 
         var invoice = invoice_moq.Data.Single(i => i.Code == code);
-        Assert.Equal(260, invoice.TotalPrice);
+        Assert.Equal(180, invoice.TotalPrice);
 
         var settle_result = await billing_app.SettleWallet(code);
 
@@ -117,6 +112,6 @@ public class PlanPricingTest : UnitLevelServiceInitializer
 
         var wallet_repo = scope.ServiceProvider.GetRequiredService<PhotonBypass.Domain.Account.IWalletRepository>();
 
-        Assert.Equal(1000 - 260, await wallet_repo.GetBalance(10));
+        Assert.Equal(1000 - 180, await wallet_repo.GetBalance(10));
     }
 }

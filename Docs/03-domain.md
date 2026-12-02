@@ -36,7 +36,8 @@
 
 | Enum | File | Kind | Values |
 |---|---|---|---|
-| `UserTypes` | `Domain/Account/Model/UserTypes.cs` | `[Flags] byte` | `None=0`, `OldUser=1`, `AllowMonthly=2` |
+| `UserGroup` | `Domain/Account/Entity/UserGroupEntity.cs` | | `Code`، عنوان، `Threshold` (Docs/28). عضویت روی `PanelUser.GroupId` است. |
+| `UserTypes` | `Domain/Account/Model/UserTypes.cs` | `[Flags] byte` | `None=0`, `OldUser=1` (رزرو، خوانده نمی‌شود — Docs/28 D5), `AllowMonthly=2`, `AllowSelfService=4` |
 | `AccountRole` | `Domain/Account/Model/AccountRole.cs` | `byte` | `User=0`, `Manager=1`, `Admin=2` (Docs/20 D2/D9) |
 | `PanelUserStatus` | `Domain/Account/Model/PanelUserStatus.cs` | `byte` | `Active=0`, `Deactivated=2` — فقط محور پنل (Docs/22 D12): ۲ = بلاک لاگین (401). |
 | `VpnAccountStatus` | `Domain/Account/Model/VpnAccountStatus.cs` | `byte` | `Active=0`, `Suspended=1`, `Deactivated=2`, `Blocked=3` — محور VPN per-account (Docs/22 D12): ۱ = فقط VPN خاموش (تمدید همان اکانت مسدود)؛ ۲ = ترمینال (رهاشدگی ۴۰ روزه)؛ ۳ = وضعیت سیستمیِ بدهی پس از رد رسید (Docs/15 فاز بررسی، D4): فقط آبشار بدهی می‌گذارد/برمی‌دارد، تمدید/خرید/دانلود کانفیگ با «ابتدا بدهی را تسویه کنید!» رد می‌شود. |

@@ -13,7 +13,7 @@ public class RenewalEntity : IRenewalEntity, IBaseEntity
     /// <summary>VPN account this renewal stacks on (Docs/22 D5); realm lives on the account.</summary>
     public int VpnAccountId { get; set; }
 
-    public byte SimultaneousUser { get; set; }
+    public byte? SimultaneousUser { get; set; }
 
     public long? TrafficLimit { get; set; }
 

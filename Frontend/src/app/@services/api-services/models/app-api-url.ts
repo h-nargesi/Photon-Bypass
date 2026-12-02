@@ -6,6 +6,7 @@ export const CONNECTION_API_URL: string = '/connection';
 export const PLAN_API_URL: string = '/plan';
 export const BILLING_API_URL: string = '/billing';
 export const USER_API_URL: string = '/user';
+export const USER_GROUP_API_URL: string = '/user-group';
 export const SERVER_API_URL: string = '/server';
 export const REALM_API_URL: string = '/realm';
 export const WALLET_API_URL: string = '/wallet';

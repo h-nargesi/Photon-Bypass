@@ -238,6 +238,20 @@
             [ngModelOptions]="{ standalone: true }"
             [placeholder]="'management.users.fields.owner-holder' | translate" />
         </c-input-group>
+
+        @if (!create_owner.trim()) {
+          <c-input-group class="mt-3">
+            <span cInputGroupText>
+              {{ "management.users.fields.group" | translate }}
+            </span>
+            <select cFormControl [(ngModel)]="create_group_id" [ngModelOptions]="{ standalone: true }">
+              <option [ngValue]="null">website</option>
+              @for (group of groups; track group.id) {
+                <option [ngValue]="group.id">{{ group.title }}</option>
+              }
+            </select>
+          </c-input-group>
+        }
       }
     </form>
   </c-modal-body>
@@ -293,6 +307,30 @@
       {{ "management.modals.cancel" | translate }}
     </button>
     <button cButton color="primary" [disabled]="busy" (click)="submitRole()">
+      {{ "management.modals.submit" | translate }}
+    </button>
+  </c-modal-footer>
+</c-modal>
+
+<!-- set group (admin) -->
+<c-modal [(visible)]="group_visible">
+  <c-modal-header>
+    <h5 cModalTitle>{{ "management.users.modals.group-title" | translate }}</h5>
+    <button cButtonClose (click)="group_visible = false"></button>
+  </c-modal-header>
+  <c-modal-body>
+    <p>{{ "management.users.modals.group-caption" | translate : [selected?.username ?? ''] }}</p>
+    <select cFormControl [(ngModel)]="new_group_id">
+      @for (group of groups; track group.id) {
+        <option [ngValue]="group.id">{{ group.title }}</option>
+      }
+    </select>
+  </c-modal-body>
+  <c-modal-footer>
+    <button cButton color="secondary" (click)="group_visible = false">
+      {{ "management.modals.cancel" | translate }}
+    </button>
+    <button cButton color="primary" [disabled]="busy" (click)="submitGroup()">
       {{ "management.modals.submit" | translate }}
     </button>
   </c-modal-footer>

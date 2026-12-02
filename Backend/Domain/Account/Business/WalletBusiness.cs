@@ -1,5 +1,4 @@
 using PhotonBypass.Domain.Account.Entity;
-using PhotonBypass.Domain.Account.Model;
 
 namespace PhotonBypass.Domain.Account.Business;
 
@@ -7,7 +6,10 @@ public static class WalletBusiness
 {
     public static bool CheckMoneyNeed(this PanelUserEntity account, int balance, int estimate, out int money_need)
     {
-        if (balance < 0 || !account.UserType.HasFlag(UserTypes.OldUser) && balance < estimate)
+        // Docs/28: OldUser no longer skips payment. A purchase finishes only
+        // when the balance covers the whole price. The group threshold is a
+        // separate floor, applied by the caller.
+        if (balance < estimate)
         {
             money_need = estimate - balance;
             return true;

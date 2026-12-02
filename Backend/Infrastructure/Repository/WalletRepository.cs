@@ -92,20 +92,38 @@ class WalletRepository(LocalDbContext context) : EditableRepository<WalletEntity
         return result.ToDictionary(k => (int)k.Id, v => (int)v.Amount);
     }
 
-    public async Task<List<int>> GetUserIdsBelowThreshold(int threshold)
+    public async Task<List<int>> GetUserIdsBelowGroupThreshold()
     {
-        var sql = $"""
-                   select {RowAlias}.{nameof(WalletEntity.UserId)}
-                   from {TableName} {RowAlias}
-                   where {CountedRowSql}
-                   group by {RowAlias}.{nameof(WalletEntity.UserId)}
-                   having sum({RowAlias}.{nameof(WalletEntity.Amount)} * {RowAlias}.{nameof(WalletEntity.Direction)}) < @threshold
-                   """;
-
-        var result = await QueryAsync<int>(sql, new { threshold, include_verifying = 1 });
+        var result = await QueryAsync<int>(SweepSql("isnull(b.Balance, 0) < g.Threshold"), new { include_verifying = 1 });
 
         return [.. result];
     }
+
+    public async Task<List<int>> GetUserIdsWithGroupThreshold()
+    {
+        var result = await QueryAsync<int>(SweepSql("1 = 1"), new { include_verifying = 1 });
+
+        return [.. result];
+    }
+
+    /// <summary>
+    /// Users with a numeric group threshold. <paramref name="predicate"/> filters the balance.
+    /// Users with no wallet rows count as balance 0.
+    /// </summary>
+    private static string SweepSql(string predicate) => $"""
+                   select u.{nameof(PanelUserEntity.Id)}
+                   from PanelUser u
+                   inner join UserGroup g on g.{nameof(UserGroupEntity.Id)} = u.{nameof(PanelUserEntity.GroupId)}
+                   left join (
+                       select {RowAlias}.{nameof(WalletEntity.UserId)},
+                              sum({RowAlias}.{nameof(WalletEntity.Amount)} * {RowAlias}.{nameof(WalletEntity.Direction)}) as Balance
+                       from {TableName} {RowAlias}
+                       where {CountedRowSql}
+                       group by {RowAlias}.{nameof(WalletEntity.UserId)}
+                   ) b on b.{nameof(WalletEntity.UserId)} = u.{nameof(PanelUserEntity.Id)}
+                   where g.{nameof(UserGroupEntity.Threshold)} is not null
+                     and {predicate}
+                   """;
 
     public Task<int> GetBalance(int user_id, bool include_verifying = true)
     {

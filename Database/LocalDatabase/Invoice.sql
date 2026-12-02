@@ -15,6 +15,12 @@ CREATE TABLE Invoice (
 	WalletDeduction		INT				NOT NULL	CONSTRAINT DF_Invoice_WalletDeduction DEFAULT 0,
 	Payable				INT				NOT NULL	CONSTRAINT DF_Invoice_Payable DEFAULT 0,
 	Action				NVARCHAR(400)		NULL,
+	PlanId				INT					NULL,
+	QuoteUsers			TINYINT				NULL,
+	QuoteDays			SMALLINT			NULL,
+	QuoteTraffic		BIGINT				NULL,
+	QuoteBandwidth		INT					NULL,
+	ActorId				INT					NULL,
 	Status				TINYINT			NOT NULL	CONSTRAINT DF_Invoice_Status DEFAULT 0,
 	ReceiptImage		VARBINARY(MAX)		NULL,
 	ReceiptText			NVARCHAR(1000)		NULL,
@@ -26,4 +32,14 @@ GO
 
 IF NOT EXISTS (SELECT * FROM sys.indexes WHERE name = 'IX_Invoice_UserId_Status')
 CREATE INDEX IX_Invoice_UserId_Status ON Invoice (UserId, Status)
+GO
+
+IF COL_LENGTH('Invoice', 'PlanId') IS NULL
+ALTER TABLE Invoice ADD
+	PlanId				INT					NULL,
+	QuoteUsers			TINYINT				NULL,
+	QuoteDays			SMALLINT			NULL,
+	QuoteTraffic		BIGINT				NULL,
+	QuoteBandwidth		INT					NULL,
+	ActorId				INT					NULL
 GO

@@ -146,7 +146,7 @@ public class AccountRadiusSyncUserManagerService(ITik4NetHandler handler) : IInf
         connection.CheckLimitationAssignment(profile_name, limitation_names);
 
         // check user
-        connection.CheckUser(account, renewal.SimultaneousUser);
+        connection.CheckUser(account, renewal.SimultaneousUser ?? 0);
 
         // assign user to profile
         connection.AssignUserProfile(account.Username, profile_name);

@@ -31,7 +31,7 @@ public class WalletThresholdServiceTest : UnitLevelServiceInitializer
         var options = scope.ServiceProvider.GetRequiredService<IOptions<ManagementOptions>>();
         var history_moq = scope.ServiceProvider.GetRequiredService<HistoryRepositoryMoq>();
 
-        options.Value.WalletDeactivationThreshold = null;
+        UseGroupThreshold(scope.ServiceProvider, null);
 
         var service = scope.ServiceProvider.GetRequiredService<IWalletThresholdService>();
 
@@ -48,7 +48,7 @@ public class WalletThresholdServiceTest : UnitLevelServiceInitializer
         var wallet_repo = scope.ServiceProvider.GetRequiredService<IWalletRepository>();
         var history_moq = scope.ServiceProvider.GetRequiredService<HistoryRepositoryMoq>();
 
-        options.Value.WalletDeactivationThreshold = 0;
+        UseGroupThreshold(scope.ServiceProvider, 0);
 
         var service = scope.ServiceProvider.GetRequiredService<IWalletThresholdService>();
 
@@ -96,7 +96,7 @@ public class WalletThresholdServiceTest : UnitLevelServiceInitializer
         var options = scope.ServiceProvider.GetRequiredService<IOptions<ManagementOptions>>();
         var history_moq = scope.ServiceProvider.GetRequiredService<HistoryRepositoryMoq>();
 
-        options.Value.WalletDeactivationThreshold = -5000;
+        UseGroupThreshold(scope.ServiceProvider, -5000);
 
         var service = scope.ServiceProvider.GetRequiredService<IWalletThresholdService>();
 
@@ -113,7 +113,7 @@ public class WalletThresholdServiceTest : UnitLevelServiceInitializer
         var vpn_account_moq = scope.ServiceProvider.GetRequiredService<VpnAccountRepositoryMoq>();
         var history_moq = scope.ServiceProvider.GetRequiredService<HistoryRepositoryMoq>();
 
-        options.Value.WalletDeactivationThreshold = 0;
+        UseGroupThreshold(scope.ServiceProvider, 0);
 
         // management suspended User3's VPN: the below-threshold path leaves it
         // alone — the account is not a wallet-rule target anymore
@@ -135,7 +135,7 @@ public class WalletThresholdServiceTest : UnitLevelServiceInitializer
         var vpn_account_moq = scope.ServiceProvider.GetRequiredService<VpnAccountRepositoryMoq>();
         var history_moq = scope.ServiceProvider.GetRequiredService<HistoryRepositoryMoq>();
 
-        options.Value.WalletDeactivationThreshold = -5000;
+        UseGroupThreshold(scope.ServiceProvider, -5000);
 
         vpn_account_moq.Data.Single(account => account.Username == "User3").Status = VpnAccountStatus.Suspended;
 
@@ -160,7 +160,7 @@ public class WalletThresholdServiceTest : UnitLevelServiceInitializer
     {
         using var scope = App.Services.CreateScope();
         var provider = scope.ServiceProvider;
-        provider.GetRequiredService<IOptions<ManagementOptions>>().Value.WalletDeactivationThreshold = 0;
+        UseGroupThreshold(provider, 0);
 
         await provider.GetRequiredService<IWalletThresholdService>().Evaluate(3);
 
@@ -182,7 +182,7 @@ public class WalletThresholdServiceTest : UnitLevelServiceInitializer
     {
         using var scope = App.Services.CreateScope();
         var provider = scope.ServiceProvider;
-        provider.GetRequiredService<IOptions<ManagementOptions>>().Value.WalletDeactivationThreshold = 0;
+        UseGroupThreshold(provider, 0);
 
         provider.GetRequiredService<HistoryRepositoryMoq>().Data.Add(new HistoryEntity
         {
@@ -203,7 +203,7 @@ public class WalletThresholdServiceTest : UnitLevelServiceInitializer
     {
         using var scope = App.Services.CreateScope();
         var provider = scope.ServiceProvider;
-        provider.GetRequiredService<IOptions<ManagementOptions>>().Value.WalletDeactivationThreshold = 0;
+        UseGroupThreshold(provider, 0);
 
         provider.GetRequiredService<HistoryRepositoryMoq>().Data.Add(new HistoryEntity
         {
@@ -239,7 +239,7 @@ public class WalletThresholdServiceTest : UnitLevelServiceInitializer
     {
         using var scope = App.Services.CreateScope();
         var provider = scope.ServiceProvider;
-        provider.GetRequiredService<IOptions<ManagementOptions>>().Value.WalletDeactivationThreshold = 0;
+        UseGroupThreshold(provider, 0);
 
         await provider.GetRequiredService<IWalletThresholdService>().Evaluate(2);
 
@@ -256,7 +256,7 @@ public class WalletThresholdServiceTest : UnitLevelServiceInitializer
     {
         using var scope = App.Services.CreateScope();
         var provider = scope.ServiceProvider;
-        provider.GetRequiredService<IOptions<ManagementOptions>>().Value.WalletDeactivationThreshold = null;
+        UseGroupThreshold(provider, null);
 
         await provider.GetRequiredService<IWalletThresholdService>().Evaluate(3);
 
@@ -272,7 +272,7 @@ public class WalletThresholdServiceTest : UnitLevelServiceInitializer
     {
         using var scope = App.Services.CreateScope();
         var provider = scope.ServiceProvider;
-        provider.GetRequiredService<IOptions<ManagementOptions>>().Value.WalletDeactivationThreshold = 0;
+        UseGroupThreshold(provider, 0);
 
         provider.GetRequiredService<VpnAccountRepositoryMoq>()
             .Data.Single(account => account.Username == "User3").Status = VpnAccountStatus.Suspended;
@@ -288,7 +288,7 @@ public class WalletThresholdServiceTest : UnitLevelServiceInitializer
     {
         using var scope = App.Services.CreateScope();
         var provider = scope.ServiceProvider;
-        provider.GetRequiredService<IOptions<ManagementOptions>>().Value.WalletDeactivationThreshold = 0;
+        UseGroupThreshold(provider, 0);
 
         _accountRadiusMoq.Setup(srv => srv.DeactivateUsers(It.IsAny<IEnumerable<string>>()))
             .ThrowsAsync(new Exception("radius down"));
@@ -316,7 +316,7 @@ public class WalletThresholdServiceTest : UnitLevelServiceInitializer
     {
         using var scope = App.Services.CreateScope();
         var provider = scope.ServiceProvider;
-        provider.GetRequiredService<IOptions<ManagementOptions>>().Value.WalletDeactivationThreshold = 0;
+        UseGroupThreshold(provider, 0);
 
         var attempts = new List<string>();
 
@@ -339,6 +339,17 @@ public class WalletThresholdServiceTest : UnitLevelServiceInitializer
 
         states.Should().NotContain(h => h.Target == 3);
         states.Should().ContainSingle(h => h.Target == 8).Which.Value.Should().Be("deactivated");
+    }
+
+    private static void UseGroupThreshold(IServiceProvider provider, int? threshold)
+    {
+        var groups = provider.GetRequiredService<UserGroupRepositoryMoq>();
+        groups.Data[0].Threshold = threshold;
+
+        foreach (var user in provider.GetRequiredService<PanelUserRepositoryMoq>().Data.Values)
+        {
+            user.GroupId = threshold == null ? null : groups.Data[0].Id;
+        }
     }
 
     private static IEnumerable<string> IsUsernames(params string[] expected) =>

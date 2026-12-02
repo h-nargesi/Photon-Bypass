@@ -1,5 +1,4 @@
-using Microsoft.Extensions.Options;
-using PhotonBypass.Application.Management.Model;
+using PhotonBypass.Application.Account;
 using PhotonBypass.Domain;
 using PhotonBypass.Domain.Account;
 using PhotonBypass.Domain.Account.Entity;
@@ -18,7 +17,7 @@ public interface IWalletThresholdService
 }
 
 class WalletThresholdService(
-    IOptions<ManagementOptions> options,
+    IGroupThreshold group_threshold,
     IWalletRepository wallet_repo,
     Lazy<IPanelUserRepository> panel_user_repo, Lazy<IVpnAccountRepository> vpn_account_repo,
     Lazy<IHistoryRepository> history_repo,
@@ -32,7 +31,7 @@ class WalletThresholdService(
     private const int MaxAttempts = 3;
     private static readonly TimeSpan RetryDelay = TimeSpan.FromSeconds(2);
 
-    private IOptions<ManagementOptions> Options { get; } = options;
+    private IGroupThreshold GroupThreshold { get; } = group_threshold;
     private IWalletRepository WalletRepo { get; } = wallet_repo;
     private Lazy<IPanelUserRepository> PanelUserRepo { get; } = panel_user_repo;
     private Lazy<IVpnAccountRepository> VpnAccountRepo { get; } = vpn_account_repo;
@@ -43,14 +42,16 @@ class WalletThresholdService(
 
     public async Task CheckAndApply()
     {
-        var threshold = Options.Value.WalletDeactivationThreshold;
+        // A null group threshold means the sweep is off for that user: they
+        // are neither deactivated nor reactivated here (Docs/28).
+        var ruled = (await WalletRepo.GetUserIdsWithGroupThreshold()).ToHashSet();
 
-        if (threshold == null)
+        if (ruled.Count == 0)
         {
             return;
         }
 
-        var below = (await WalletRepo.GetUserIdsBelowThreshold(threshold.Value)).ToHashSet();
+        var below = (await WalletRepo.GetUserIdsBelowGroupThreshold()).ToHashSet();
         var last_states = await HistoryRepo.Value.GetLastByTitle(IWalletThresholdService.HistoryTitle);
 
         var to_deactivate = below
@@ -58,7 +59,7 @@ class WalletThresholdService(
             .ToList();
 
         var to_activate = last_states
-            .Where(p => p.Value.Value == DeactivatedValue && !below.Contains(p.Key))
+            .Where(p => ruled.Contains(p.Key) && p.Value.Value == DeactivatedValue && !below.Contains(p.Key))
             .Select(p => p.Key)
             .ToList();
 
@@ -91,7 +92,14 @@ class WalletThresholdService(
 
     public async Task Evaluate(int user_id)
     {
-        var threshold = Options.Value.WalletDeactivationThreshold;
+        var user = await PanelUserRepo.Value.GetActiveUser(user_id);
+
+        if (user == null)
+        {
+            return;
+        }
+
+        var threshold = await GroupThreshold.SweepThreshold(user.GroupId);
 
         if (threshold == null)
         {

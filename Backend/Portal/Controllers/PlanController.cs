@@ -18,6 +18,14 @@ public class PlanController(
 {
     private readonly IPlanApplication application = application;
 
+    [Authorize(Policy = ServiceFactory.AdminPolicy)]
+    [HttpGet("renewals")]
+    public async Task<ApiResult> Renewals(string? username, string? sort)
+    {
+        await LoadJobContextAsync();
+        return SafeApiResult(await application.Renewals(username, sort));
+    }
+
     /// <summary>Selectable realms for the purchase flow (Docs/22 D4).</summary>
     [HttpGet("realms")]
     public async Task<ApiResult> GetRealms()

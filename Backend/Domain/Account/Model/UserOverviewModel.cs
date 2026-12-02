@@ -33,6 +33,11 @@ public class UserOverviewModel
     /// <summary>Username of the owning manager; null when independent.</summary>
     public string? Owner { get; set; }
 
+    /// <summary>Pricing group (Docs/28). Filled for the admin list only.</summary>
+    public int? GroupId { get; set; }
+
+    public string? GroupTitle { get; set; }
+
     public DateTime Created { get; set; }
 }
 

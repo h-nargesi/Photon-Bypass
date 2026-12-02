@@ -115,6 +115,7 @@ describe('DefaultHeaderComponent', () => {
     expect(element.querySelector('a[routerLink="/servers"]')).toBeNull();
     expect(element.querySelector('a[routerLink="/wallet"]')).toBeNull();
     expect(element.querySelector('a[routerLink="/receipts"]')).toBeNull();
+    expect(element.querySelector('a[routerLink="/groups"]')).toBeNull();
     expect(fixture.componentInstance.isManager).toBeTrue();
   });
 
@@ -137,6 +138,7 @@ describe('DefaultHeaderComponent', () => {
     expect(element.querySelector('a[routerLink="/servers"]')).not.toBeNull();
     expect(element.querySelector('a[routerLink="/wallet"]')).not.toBeNull();
     expect(element.querySelector('a[routerLink="/receipts"]')).not.toBeNull();
+    expect(element.querySelector('a[routerLink="/groups"]')).not.toBeNull();
 
     // the admin always reaches the user-list selector (Docs/20 step 22)
     expect(component.canSelectTarget).toBeTrue();

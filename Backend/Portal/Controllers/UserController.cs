@@ -33,6 +33,13 @@ public class SetOwnerRequest
     public string? Owner { get; set; }
 }
 
+public class SetGroupRequest
+{
+    public string? Target { get; set; }
+
+    public int? GroupId { get; set; }
+}
+
 public class SetSelfServiceRequest
 {
     public string? Target { get; set; }
@@ -121,6 +128,17 @@ public class UserController(
         await LoadJobContextAsync();
 
         var result = await application.SetOwner(request.Target!, request.Owner);
+
+        return SafeApiResult(result);
+    }
+
+    [Authorize(Policy = ServiceFactory.AdminPolicy)]
+    [HttpPost("set-group")]
+    public async Task<ApiResult> SetGroup([FromBody] SetGroupRequest request)
+    {
+        await LoadJobContextAsync();
+
+        var result = await application.SetGroup(request.Target!, request.GroupId ?? 0);
 
         return SafeApiResult(result);
     }

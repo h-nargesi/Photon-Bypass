@@ -96,6 +96,18 @@ export const routes: Routes = [
         canActivate: [adminGuard],
       },
       {
+        path: 'renewals',
+        loadComponent: () =>
+          import('./management/renewals/renewals.component').then((m) => m.RenewalsComponent),
+        canActivate: [adminGuard],
+      },
+      {
+        path: 'groups',
+        loadComponent: () =>
+          import('./management/groups/groups.component').then((m) => m.GroupsComponent),
+        canActivate: [adminGuard],
+      },
+      {
         path: 'receipts',
         // admin-only page: lazy, so the customer bundle does not pay for it
         loadComponent: () =>

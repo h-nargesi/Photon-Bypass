@@ -1,0 +1,95 @@
+USE FastBypass;
+GO
+
+IF OBJECT_ID('PricingPlan') IS NULL
+CREATE TABLE PricingPlan (
+	Id					INT IDENTITY	NOT NULL	CONSTRAINT PK_PricingPlan_Id PRIMARY KEY,
+	GroupId				INT				NOT NULL	CONSTRAINT FK_PricingPlan_GroupId FOREIGN KEY REFERENCES UserGroup (Id),
+	Name				VARCHAR(32)		NOT NULL,
+	Title				NVARCHAR(50)	NOT NULL,
+	Description			NVARCHAR(255)	NOT NULL	CONSTRAINT DF_PricingPlan_Description DEFAULT N'',
+	CalculatorCode		VARCHAR(MAX)	NOT NULL,
+	Active				BIT				NOT NULL	CONSTRAINT DF_PricingPlan_Active DEFAULT 1,
+	DaysBase			INT					NULL,
+	DaysCeiling			INT					NULL,
+	TrafficBase			BIGINT				NULL,
+	TrafficCeiling		BIGINT				NULL,
+	ConnectionsBase		TINYINT				NULL,
+	ConnectionsCeiling	TINYINT				NULL,
+	BandwidthBase		INT					NULL,
+	BandwidthCeiling	INT					NULL,
+	Created				DATETIME		NOT NULL	CONSTRAINT DF_PricingPlan_Created DEFAULT GETDATE(),
+	CONSTRAINT UQ_PricingPlan_Group_Name UNIQUE (GroupId, Name),
+	CONSTRAINT CK_PricingPlan_Days CHECK (
+		(DaysBase IS NULL AND DaysCeiling IS NULL) OR
+		(DaysBase >= 1 AND DaysCeiling >= DaysBase AND DaysCeiling % DaysBase = 0)),
+	CONSTRAINT CK_PricingPlan_Traffic CHECK (
+		(TrafficBase IS NULL AND TrafficCeiling IS NULL) OR
+		(TrafficBase >= 1 AND TrafficCeiling >= TrafficBase AND TrafficCeiling % TrafficBase = 0)),
+	CONSTRAINT CK_PricingPlan_Connections CHECK (
+		(ConnectionsBase IS NULL AND ConnectionsCeiling IS NULL) OR
+		(ConnectionsBase >= 1 AND ConnectionsCeiling >= ConnectionsBase AND ConnectionsCeiling % ConnectionsBase = 0)),
+	CONSTRAINT CK_PricingPlan_Bandwidth CHECK (
+		(BandwidthBase IS NULL AND BandwidthCeiling IS NULL) OR
+		(BandwidthBase >= 1 AND BandwidthCeiling >= BandwidthBase AND BandwidthCeiling % BandwidthBase = 0)),
+	CONSTRAINT CK_PricingPlan_SomeAxis CHECK (
+		DaysBase IS NOT NULL OR TrafficBase IS NOT NULL OR ConnectionsBase IS NOT NULL OR BandwidthBase IS NOT NULL)
+)
+GO
+
+IF OBJECT_ID('PricingPlanRealm') IS NULL
+CREATE TABLE PricingPlanRealm (
+	PlanId				INT				NOT NULL	CONSTRAINT FK_PricingPlanRealm_PlanId FOREIGN KEY REFERENCES PricingPlan (Id),
+	RealmId				INT				NOT NULL	CONSTRAINT FK_PricingPlanRealm_RealmId FOREIGN KEY REFERENCES Realm (Id),
+	CONSTRAINT PK_PricingPlanRealm PRIMARY KEY (PlanId, RealmId)
+)
+GO
+
+IF NOT EXISTS (SELECT 1 FROM PricingPlan)
+INSERT INTO PricingPlan (GroupId, Name, Title, Description, CalculatorCode, TrafficBase, TrafficCeiling, ConnectionsBase, ConnectionsCeiling)
+SELECT Id, 'website', N'ترافیکی', N'بسته ترافیک وب‌سایت',
+N'using System;
+using System.Text.Json;
+
+public class Calculator
+{
+    public static string Compute(string json)
+    {
+using var doc = JsonDocument.Parse(json);
+var root = doc.RootElement;
+long traffic = ReadLong(root, "trafficBytes");
+int users = ReadInt(root, "users", 1);
+long packages = traffic / 1073741824 / 25;
+int bonus = 60 + (int)packages * 30;
+int fine = 5 * Fine(users);
+int days = bonus - fine;
+int price = 60 + users * 10 + (int)packages * 50;
+return "{\"price\":" + price
+    + ",\"days\":" + days
+    + ",\"trafficBytes\":" + traffic
+    + ",\"connections\":" + users
+    + ",\"bandwidth\":null}";
+    }
+
+    static int Fine(int users)
+    {
+if (users <= 1) return 0;
+if (users >= 5) return users + 3;
+return (int)(4.5 * users - 3 - users * users / 2.0);
+    }
+
+    static long ReadLong(JsonElement root, string name)
+    {
+if (!root.TryGetProperty(name, out var value) || value.ValueKind == JsonValueKind.Null) return 0;
+return value.GetInt64();
+    }
+
+    static int ReadInt(JsonElement root, string name, int fallback)
+    {
+if (!root.TryGetProperty(name, out var value) || value.ValueKind == JsonValueKind.Null) return fallback;
+return value.GetInt32();
+    }
+}',
+26843545600, 322122547200, 1, 255
+FROM UserGroup WHERE Code = 'website'
+GO

@@ -25,7 +25,7 @@ public static class XuiEncoding
             // a limited TrafficLimit) fall back to their own share; 0 = unlimited.
             TotalTrafficBytes = renewal.CumulativeTrafficLeft ?? renewal.TrafficLimit ?? 0,
             ExpiryTime = ToExpiryTime(renewal),
-            LimitIp = renewal.SimultaneousUser,
+            LimitIp = renewal.SimultaneousUser ?? 0,
         };
     }
 

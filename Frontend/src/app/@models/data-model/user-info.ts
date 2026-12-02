@@ -63,6 +63,7 @@ export interface CreateUserModel {
   allowSelfService: boolean;
   owner?: string;
   role?: AccountRole;
+  groupId?: number;
 }
 
 export interface FullUserModel {

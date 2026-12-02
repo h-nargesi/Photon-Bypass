@@ -24,7 +24,9 @@ public static class RenewalBusiness
             result.Append($" و {entity.TimeLimitInDays} روزه");
         }
 
-        result.Append($" و {entity.SimultaneousUser} کاربره");
+        result.Append(entity.SimultaneousUser.HasValue
+            ? $" و {entity.SimultaneousUser} کاربره"
+            : " و اتصال نامحدود");
 
         if (result.Length > 0) result.Remove(0, 3);
 
@@ -68,7 +70,7 @@ public static class RenewalBusiness
             
             var gigabyte_packages = validation.TrafficLimit.Value / StaticValues.BytesInGigLong / 25;
             var traffic_bonus = 60 + gigabyte_packages * 30;
-            var user_fine = 5 * UserFine(validation.SimultaneousUser);
+            var user_fine = 5 * UserFine(validation.SimultaneousUser ?? 1);
             validation.TimeLimitInDays = (short)(traffic_bonus - user_fine);
         }
         else if (validation.TimeLimitInDays % 30 != 0)

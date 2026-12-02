@@ -19,7 +19,7 @@ public class PlanStateEntity : IRenewalEntity, IBaseEntity
     public VpnAccountStatus Status { get; set; }
 
     // Plan Info (Latest Renewal)
-    public byte SimultaneousUser { get; set; }
+    public byte? SimultaneousUser { get; set; }
 
     /// <summary>Realm of the VPN account (Docs/22 §2: NOT NULL — bucket-0 is gone).</summary>
     public int RealmId { get; set; }

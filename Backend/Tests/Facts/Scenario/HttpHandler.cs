@@ -391,6 +391,14 @@ public partial class HttpHandler(ProgramLevelInitializer.Factory factory) : Prog
         // deterministic per-username mobile (a length-based one collides)
         var seed = Math.Abs(username.Aggregate(17, (current, c) => current * 31 + c));
 
+        int? group_id = null;
+        if (role != AccountRole.Admin)
+        {
+            var groups = scope.ServiceProvider.GetRequiredService<IUserGroupRepository>();
+            group_id = (await groups.GetByCode(UserGroupEntity.WebsiteCode))?.Id
+                ?? throw new InvalidOperationException("website group is missing from the scenario database");
+        }
+
         await panel_user_repo.Save(new PanelUserEntity
         {
             Username = username,
@@ -401,6 +409,7 @@ public partial class HttpHandler(ProgramLevelInitializer.Factory factory) : Prog
             Role = role,
             Owner = owner_id,
             Status = status,
+            GroupId = group_id,
         });
     }
 

@@ -1,4 +1,5 @@
 ﻿using PhotonBypass.Application.Billing.Model;
+using PhotonBypass.Domain.Plan;
 using PhotonBypass.Result;
 
 namespace PhotonBypass.Application.Billing;
@@ -12,7 +13,7 @@ public interface IBillingApplication
     /// the renewed account (Docs/22 §2), null on new-account invoices that
     /// only resolve at settlement.
     /// </summary>
-    Task<ApiResult<int?>> IssuePlanInvoice(int estimate, string action, string title, int? vpn_account_id = null);
+    Task<ApiResult<int?>> IssuePlanInvoice(int estimate, string action, string title, int? vpn_account_id = null, PlanQuote? quote = null, int? actor_id = null);
 
     Task<ApiResult<InvoiceModel?>> GetInvoice(int code);
 

@@ -1,39 +1,7 @@
-insert into Price (State, Title, Caption, Description, CalculatorCode)
-values (2, 'ترافیکی', 
-        'به مقدار مشخصی ترافیک (۲۵ گیگ) و تقریبا بدون محدودیت زمانی از vpn استفاده کنید.',
-        '25G ترافیک تک کاربره ۱۵۰ تومن
-هر 25G ترافیک بیشتر ۸۰ تومن
-هر کاربر بیشتر ۲۰ تومن',
-        'using System;
-public class Calculator
-{
-    public static int Compute(int users, int days, int gigabytes)
-    {
-        if (gigabytes <= 0) throw new Exception("Invalid gigabytes value.");
-        return 60 + users * 10 + (gigabytes / 25) * 50;
-    }
-}')
-    , (1, '', 
-        '', 
-        '',
-       'using System;
-public class Calculator
-{
-    public static int Compute(int users, int days, int gigabytes)
-    {
-        if (gigabytes > 0)
-        {
-            return 40 + users * 10 + (gigabytes / 25) * 40;
-        }
-
-        if (days > 0)
-        {
-            return (days / 30) * 100;
-        }
-
-        throw new Exception("Invalid gigabytes/days value.");
-    }
-}')
+insert into Price (State, Title, Caption, Description)
+values (1, N'ترافیکی',
+        N'به مقدار مشخصی ترافیک (۲۵ گیگ) و تقریبا بدون محدودیت زمانی از vpn استفاده کنید.',
+        N'25G ترافیک تک کاربره ۱۵۰ تومن')
 
 insert into Realm (Name, Title)
 values ('Abr01', N'سرور سناریو');

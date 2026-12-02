@@ -14,6 +14,8 @@ export interface UserRow {
   allowSelfService: boolean;
   status: PanelUserStatus;
   owner?: string;
+  groupId?: number;
+  groupTitle?: string;
   /// Counted balance in the wire unit (thousand tomans) — admin only (IDEAS 5
   /// D2): the key is absent from the payload for a manager and for a user
   /// without wallet rows.

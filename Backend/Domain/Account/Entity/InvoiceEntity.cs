@@ -32,6 +32,20 @@ public class InvoiceEntity : IBaseEntity
 
     public string? Action { get; set; }
 
+    /// <summary>Quote snapshot (Docs/29). Settlement writes these and does not recompute.</summary>
+    public int? PlanId { get; set; }
+
+    public byte? QuoteUsers { get; set; }
+
+    public short? QuoteDays { get; set; }
+
+    public long? QuoteTraffic { get; set; }
+
+    public int? QuoteBandwidth { get; set; }
+
+    /// <summary>The logged-in user who issued the invoice. Differs from <see cref="UserId"/> when an admin pays for someone.</summary>
+    public int? ActorId { get; set; }
+
     public BalanceStatus Status { get; set; } = BalanceStatus.Pending;
 
     public byte[]? ReceiptImage { get; set; }

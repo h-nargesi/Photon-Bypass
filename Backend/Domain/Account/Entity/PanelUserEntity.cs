@@ -65,6 +65,9 @@ public class PanelUserEntity : IBaseEntity
     /// <summary>Price calculation method (Docs/22 D10: realm-independent, user-level).</summary>
     public int? CalculationMethod { get; set; }
 
+    /// <summary>Pricing group (Docs/28). Null only for the admin account.</summary>
+    public int? GroupId { get; set; }
+
     public AccountRole Role { get; set; }
 
     public UserTypes UserType { get; set; }

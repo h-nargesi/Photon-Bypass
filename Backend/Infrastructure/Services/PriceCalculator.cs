@@ -1,138 +1,111 @@
-﻿using System.Reflection;
-using System.Runtime.Loader;
-using Microsoft.CodeAnalysis;
-using Microsoft.CodeAnalysis.CSharp;
-using Microsoft.Extensions.DependencyInjection;
-using PhotonBypass.Domain.Repository;
+﻿using System.Collections.Concurrent;
+using System.Reflection;
+using System.Text.Json;
+using PhotonBypass.Domain.Plan;
 using PhotonBypass.Domain.Static;
-using PhotonBypass.Infra.Database;
-using Serilog;
+using PhotonBypass.ErrorHandler;
 
 namespace PhotonBypass.Infra.Services;
 
-class PriceCalculator(PricePool pool, IEntityEventService event_service, IServiceScopeFactory scope_factory)
-    : IPriceCalculator
+class PriceCalculator : IPriceCalculator
 {
-    private readonly SemaphoreSlim initialize_lock = new(1, 1);
+    private readonly ConcurrentDictionary<int, MethodInfo> methods = new();
 
-    private volatile bool initialized;
+    private static readonly string[] RequiredKeys = ["price", "days", "trafficBytes", "connections", "bandwidth"];
 
-    public async Task<int> CalculatePrice(int price_id, int users, int days, int gigabytes)
+    public Task<PlanQuote> CalculatePackage(int plan_id, string code, PlanCalcInput input)
     {
-        if (!initialized)
-        {
-            await InitializeCalculators();
-        }
+        var method = methods.GetOrAdd(plan_id, _ => Compile(code));
+        var json = JsonSerializer.Serialize(input, JsonOptions);
+        var raw = method.Invoke(null, [json]) as string
+                  ?? throw new UserException("خروجی محاسبه‌گر پلن نامعتبر است!");
 
-        var method = pool.Get(price_id);
-
-        return (int)(method.Invoke(null, [users, days, gigabytes]) ?? 0);
+        return Task.FromResult(Parse(plan_id, raw));
     }
 
-    private async Task InitializeCalculators()
+    private static readonly JsonSerializerOptions JsonOptions = new()
     {
-        if (initialized) return;
+        PropertyNamingPolicy = JsonNamingPolicy.CamelCase,
+    };
 
-        await initialize_lock.WaitAsync();
+    private static PlanQuote Parse(int plan_id, string raw)
+    {
+        using var doc = JsonDocument.Parse(raw);
+        var root = doc.RootElement;
 
-        try
+        if (root.ValueKind != JsonValueKind.Object)
         {
-            if (initialized) return;
-
-            event_service.RegisterOnSave<PriceEntity>(OnPriceSaved);
-
-            SwapPool(await FetchCalculatorCode());
-
-            initialized = true;
+            throw new UserException("خروجی محاسبه‌گر پلن نامعتبر است!");
         }
-        finally
+
+        foreach (var key in RequiredKeys)
         {
-            initialize_lock.Release();
+            if (!root.TryGetProperty(key, out _))
+            {
+                throw new UserException("خروجی محاسبه‌گر پلن ناقص است!", $"Missing calculator key: {key}");
+            }
         }
+
+        var price = ReadInt(root, "price")
+                    ?? throw new UserException("قیمت محاسبه‌گر نمی‌تواند خالی باشد!");
+
+        if (price < 0)
+        {
+            throw new UserException("قیمت محاسبه‌گر نمی‌تواند منفی باشد!");
+        }
+
+        return new PlanQuote
+        {
+            PlanId = plan_id,
+            Price = price,
+            Days = (short?)ReadInt(root, "days"),
+            TrafficBytes = ReadLong(root, "trafficBytes"),
+            Connections = (byte?)ReadInt(root, "connections"),
+            Bandwidth = ReadInt(root, "bandwidth"),
+        };
     }
 
-    private async Task OnPriceSaved(object? sender, EntityEventArgs<PriceEntity> event_args)
+    private static int? ReadInt(JsonElement root, string name)
     {
-        try
-        {
-            SwapPool(await FetchCalculatorCode());
-        }
-        catch (Exception e)
-        {
-            Log.Error(e, "Price calculators refresh after price save failed.");
-        }
+        var value = root.GetProperty(name);
+        return value.ValueKind == JsonValueKind.Null ? null : value.GetInt32();
     }
 
-    private void SwapPool(PricePool.CalculatorGeneration generation)
+    private static long? ReadLong(JsonElement root, string name)
     {
-        var previous = pool.Set(generation);
-
-        if (previous != null)
-        {
-            previous.Context.Unload();
-        }
+        var value = root.GetProperty(name);
+        return value.ValueKind == JsonValueKind.Null ? null : value.GetInt64();
     }
 
-    private async Task<PricePool.CalculatorGeneration> FetchCalculatorCode()
+    private static MethodInfo Compile(string code)
     {
-        using var scope = scope_factory.CreateScope();
-
-        var repository = scope.ServiceProvider.GetRequiredService<IPriceRepository>();
-
-        var load_context = new CollectibleAssemblyLoadContext();
-
-        var list = (await repository.GetActives())
-            .OrderByDescending(c => c.IsDefault)
-            .ThenBy(c => c.Id)
-            .Select(c => (c.Id, Method: Compile(load_context, c.CalculatorCode)))
-            .ToList();
-
-        var methods = new Dictionary<int, MethodInfo>();
-
-        if (list.Count > 0)
-        {
-            methods = list.ToDictionary(k => k.Id, v => v.Method);
-
-            methods.Add(0, list[0].Method);
-        }
-
-        return new PricePool.CalculatorGeneration(load_context, methods);
-    }
-
-    private static MethodInfo Compile(CollectibleAssemblyLoadContext load_context, string code)
-    {
-        var syntax_tree = CSharpSyntaxTree.ParseText(code);
-
+        var syntax_tree = Microsoft.CodeAnalysis.CSharp.CSharpSyntaxTree.ParseText(code);
         var assembly_name = Path.GetRandomFileName();
         var references = AppDomain.CurrentDomain.GetAssemblies()
-            .Where(a => !a.IsDynamic && !string.IsNullOrEmpty(a.Location))
-            .Select(a => MetadataReference.CreateFromFile(a.Location))
-            .Cast<MetadataReference>();
+            .Where(assembly => !assembly.IsDynamic && !string.IsNullOrEmpty(assembly.Location))
+            .Select(assembly => Microsoft.CodeAnalysis.MetadataReference.CreateFromFile(assembly.Location));
 
-        var compilation = CSharpCompilation.Create(
+        var compilation = Microsoft.CodeAnalysis.CSharp.CSharpCompilation.Create(
             assembly_name,
             [syntax_tree],
             references,
-            new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary)
-        );
+            new Microsoft.CodeAnalysis.CSharp.CSharpCompilationOptions(
+                Microsoft.CodeAnalysis.OutputKind.DynamicallyLinkedLibrary));
 
-        using var ms = new MemoryStream();
-        var result = compilation.Emit(ms);
+        using var stream = new MemoryStream();
+        var result = compilation.Emit(stream);
 
         if (!result.Success)
         {
-            load_context.Unload();
-            throw new Exception("Price Calculator Error:\n" + string.Join('\n', result.Diagnostics));
+            throw new UserException("کد محاسبه‌گر پلن کامپایل نشد!",
+                string.Join('\n', result.Diagnostics));
         }
 
-        ms.Seek(0, SeekOrigin.Begin);
-        var assembly = load_context.LoadFromStream(ms);
-
-        var type = assembly.GetType("Calculator") ??
-                   throw new Exception("Price Calculator Error: The 'Calculator' class not found.");
-        var method = type.GetMethod("Compute") ??
-                     throw new Exception("Price Calculator Error: The 'Compute' method not found.");
-
-        return method;
+        stream.Seek(0, SeekOrigin.Begin);
+        var assembly = System.Runtime.Loader.AssemblyLoadContext.Default.LoadFromStream(stream);
+        var type = assembly.GetType("Calculator")
+                   ?? throw new UserException("کد محاسبه‌گر پلن کلاس Calculator ندارد!");
+        return type.GetMethod("Compute")
+               ?? throw new UserException("کد محاسبه‌گر پلن متد Compute ندارد!");
     }
 }

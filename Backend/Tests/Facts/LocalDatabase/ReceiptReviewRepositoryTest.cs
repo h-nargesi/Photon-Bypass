@@ -175,7 +175,16 @@ public class ReceiptReviewRepositoryTest : OutSourceLevelServiceInitializer
             Description = "manual debit",
         });
 
-        var below = await wallet_repo.GetUserIdsBelowThreshold(-1_000);
+        var groups = provider.GetRequiredService<IUserGroupRepository>();
+        var website = await groups.GetByCode(UserGroupEntity.WebsiteCode);
+        website!.Threshold = -1_000;
+        await groups.Save(website);
+
+        var payer = await provider.GetRequiredService<IPanelUserRepository>().GetUser(seed.Username);
+        payer!.GroupId = website.Id;
+        await provider.GetRequiredService<IPanelUserRepository>().Save(payer);
+
+        var below = await wallet_repo.GetUserIdsBelowGroupThreshold();
 
         Assert.Contains(seed.UserId, below);
         Assert.DoesNotContain(admin_id.Value, below);

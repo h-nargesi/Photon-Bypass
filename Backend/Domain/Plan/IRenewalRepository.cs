@@ -19,4 +19,26 @@ public interface IRenewalRepository : IEditableRepository<RenewalEntity>
 
     /// <summary>The subset of <paramref name="account_ids"/> that has at least one rejected purchase (any payer).</summary>
     Task<HashSet<int>> GetAccountIdsWithRejectedPurchase(IEnumerable<int> account_ids);
+
+    /// <summary>Newest renewals. A null limit sorts as the largest value.</summary>
+    Task<List<RenewalReportRow>> Search(string? username, string? sort, int take);
+}
+
+public class RenewalReportRow
+{
+    public int Id { get; set; }
+
+    public string Username { get; set; } = "";
+
+    public byte? Connections { get; set; }
+
+    public short? Days { get; set; }
+
+    public long? TrafficBytes { get; set; }
+
+    public int? Bandwidth { get; set; }
+
+    public int Price { get; set; }
+
+    public DateTime Created { get; set; }
 }

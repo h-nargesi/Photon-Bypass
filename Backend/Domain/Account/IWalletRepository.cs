@@ -18,7 +18,14 @@ public interface IWalletRepository : IEditableRepository<WalletEntity>
 
     Task<Dictionary<int, int>> GetWalletsAmount(IEnumerable<int> ids);
 
-    Task<List<int>> GetUserIdsBelowThreshold(int threshold);
+    /// <summary>
+    /// Users whose group has a numeric threshold and whose counted balance is below it (Docs/28).
+    /// A null group or a null threshold is the sweep being off, so those users are absent.
+    /// </summary>
+    Task<List<int>> GetUserIdsBelowGroupThreshold();
+
+    /// <summary>Users whose group has a numeric threshold — the only users the hourly sweep may touch.</summary>
+    Task<List<int>> GetUserIdsWithGroupThreshold();
 
     /// <summary>
     /// Counted balance of one user (Docs/15 review phase, note 4): Completed

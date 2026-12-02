@@ -29,6 +29,13 @@ public class UserRowModel
 
     public string? Owner { get; set; }
 
+    /// <summary>Pricing group (Docs/28). Omitted for a manager.</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public int? GroupId { get; set; }
+
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? GroupTitle { get; set; }
+
     /// <summary>
     /// Counted wallet balance in the wire unit (Docs/15 note 4), admin only
     /// (IDEAS 5 D2, Docs/20 §3 — a manager never sees a wallet): the key is

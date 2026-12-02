@@ -22,12 +22,11 @@ public static class ServiceFactory
     {
         builder.Services.BindValidateReturn<ManagementOptions>();
 
-        builder.Services.AddOptions<ManagementOptions>()
-            .Validate(o => o.WalletDeactivationThreshold is null or <= 0,
-                "WalletDeactivationThreshold must be null (rule off) or a negative-or-zero amount.")
-            .ValidateOnStart();
-
         builder.Services.AddLazyTransient<IAccountApplication, AccountApplication>();
+        builder.Services.AddLazyTransient<IGroupThreshold, GroupThreshold>();
+        builder.Services.AddLazyTransient<IUserGroupAssignment, UserGroupAssignment>();
+        builder.Services.AddLazyTransient<IUserGroupApplication, UserGroupApplication>();
+        builder.Services.AddLazyTransient<IPlanPurchase, PlanPurchase>();
         builder.Services.AddLazyTransient<IUserManagementApplication, UserManagementApplication>();
         builder.Services.AddLazyTransient<ISelfServiceGuard, SelfServiceGuard>();
         builder.Services.AddLazyTransient<IAuthApplication, AuthApplication>();
