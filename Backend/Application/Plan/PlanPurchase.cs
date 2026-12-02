@@ -80,10 +80,8 @@ class PlanPurchase(
 
         var package = await calculator.CalculatePackage(plan.Id, plan.CalculatorCode, input);
 
-        return new PlanQuote
+        return package with
         {
-            PlanId = plan.Id,
-            Price = package.Price,
             Connections = plan.ConnectionsBase == null ? package.Connections : users,
             Days = plan.DaysBase == null ? package.Days : days,
             TrafficBytes = plan.TrafficBase == null ? package.TrafficBytes : traffic,

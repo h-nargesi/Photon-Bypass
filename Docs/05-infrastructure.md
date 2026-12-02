@@ -1,6 +1,6 @@
 # Docs/05-infrastructure.md — Data access & tools
 
-> **English summary**: `Infrastructure` implements repositories on a Dapper base (`DapperRepository<T>` + `EditableRepository<T>`), wraps the local MSSQL in `LocalDbContext`, raises entity events (`OnSave`/`OnDelete`), and hosts the Roslyn `PriceCalculator` (compiles C# code stored in the DB). Repositories are registered `AddLazyTransient`; the DB context is Scoped and owns transactions.
+> **English summary**: `Infrastructure` implements repositories on a Dapper base (`DapperRepository<T>` + `EditableRepository<T>`), wraps the local MSSQL in `LocalDbContext`, raises entity events (`OnSave`/`OnDelete`), and hosts the Roslyn `PriceCalculator` (compiles the pricing script stored in `PricingPlan.CalculatorCode` against the typed `IPlanCalculator` contract). Repositories are registered `AddLazyTransient`; the DB context is Scoped and owns transactions.
 
 ## Repository base (پایه‌ی repository)
 
@@ -25,7 +25,7 @@
 
 - `IEntityEventService` (Singleton) رجیستر/حذف/فراخوانی handlerها را مدیریت می‌کند.
 - `IEntityEvent<T>` با دو رویداد `OnSave` و `OnDelete` از طریق `EditableRepository.Events` در دسترس است.
-- مثال کاربردی: `PriceRepository.OnSave` باعث refresh خودکار کش `PricePool` در `PriceCalculator` می‌شود (`PriceCalculator.cs:24`).
+- consumer فعلی: هیچ repository عملیاتی handler ثبت نمی‌کند (فقط `PriceRepositoryMoq` در تست‌ها mock می‌کند)؛ `PriceCalculator` به آن وابسته نیست و کش per `plan_id` را تا restart نگه می‌دارد.
 
 ## Transactions (تراکنش‌ها)
 
@@ -38,24 +38,25 @@
 
 ## Price calculator (محاسبه‌گر قیمت پویا)
 
-`PriceCalculator` (`Backend/Infrastructure/Services/PriceCalculator.cs:8`) — **کامپایل runtime کد C# که در دیتابیس ذخیره شده** با `Microsoft.CodeAnalysis.CSharp`:
+`PriceCalculator` (`Backend/Infrastructure/Services/PriceCalculator.cs`، Singleton، پیاده‌ساز `IPriceCalculator`) — **کامپایل runtime اسکریپت C# که در `PricingPlan.CalculatorCode` ذخیره شده** با `Microsoft.CodeAnalysis.CSharp` (قرارداد: Docs/29 «قرارداد محاسبه‌گر»):
 
-1. کد از `PriceEntity.CalculatorCode` خوانده می‌شود (`IPriceRepository.GetActives`).
-2. در یک `CSharpCompilation` کامپایل، در `MemoryStream` emit و با `Assembly.Load` بارگذاری می‌شود.
-3. **قرارداد کد**: باید کلاسی به نام `Calculator` با متد static `Compute(users, days, gigabytes)` داشته باشد. اگر نبود، exception با پیام راهنما پرتاب می‌شود.
-4. `MethodInfo` در `PricePool` (Singleton) کش می‌شود و با key قیمت invoke می‌شود (`method.Invoke(null, [users, days, gigabytes])`).
-5. **به‌روزرسانی خودکار**: هنگام `InitializeCalculators`، `repository.Value.Events.OnSave` ثبت می‌شود تا هر ذخیره‌ی قیمت، کل pool را دوباره fetch کند.
+1. `CalculatePackage(plan_id, code, input)` اسکریپت را با `GetOrAdd(plan_id)` **یک‌بار per process** کامپایل می‌کند؛ ویرایش بعدی اسکریپت تا restart اعمال نمی‌شود.
+2. در یک `CSharpCompilation` (reference = همه‌ی assemblyهای بارگذاری‌شده با `Location`) کامپایل، در `MemoryStream` emit، و با `AssemblyLoadContext.Default.LoadFromStream` بارگذاری می‌شود — Default برای اینکه type identity `PhotonBypass.Domain` با میزبان یکی باشد.
+3. **قرارداد کد**: کلاس `Calculator : IPlanCalculator` با constructor عمومی بدون پارامتر و بدون state (یک instance بین همه‌ی requestهای آن پلن مشترک است). کلاس نبودن / interface را پیاده نکردن / کامپایل نشدن → `UserException` با پیام راهنما (diagnostics در detail).
+4. فراخوانی مستقیم `Compute(PlanCalcInput) → PlanQuote` — بدون JSON و بدون reflection؛ `PlanId` توسط میزبان stamp می‌شود؛ `Price < 0` → `UserException`؛ exception خودِ فرمول بدون wrap می‌ماند (500).
+5. اسکریپت پلن `website`: `WebsitePlanCalculator.Source` (mirror در `PricingPlan.sql`).
 
 ```mermaid
 flowchart LR
-    DB[(Price table)] -->|CalculatorCode text| CALC[PriceCalculator.Compile]
-    CALC -->|Roslyn CSharpCompilation| ASM[In-memory Assembly]
-    ASM -->|Calculator.Compute MethodInfo| POOL[(PricePool singleton)]
-    POOL -->|on PriceRepository.OnSave| REFRESH[re-fetch & replace]
-    APP[PlanApplication.Estimate/Renewal] --> POOL
+    APP[IPlanPurchase.Quote] -->|plan_id + CalculatorCode + PlanCalcInput| PC[PriceCalculator singleton]
+    DB[(PricingPlan.CalculatorCode)] -. read by PlanPurchase .-> APP
+    PC -->|GetOrAdd plan_id: Roslyn CSharpCompilation| ASM[In-memory Assembly - default ALC]
+    ASM -->|IsAssignableFrom IPlanCalculator| CALC[IPlanCalculator instance - cached per plan]
+    CALC -->|Compute input → PlanQuote| PC
+    PC -->|quote with PlanId| APP
 ```
 
-> امنیت: کد قیمت از دیتابیس می‌آید و در پروسِس برنامه اجرا می‌شود — فقط ادمین باید بتواند ردیف `Price` را ویرایش کند.
+> امنیت: اسکریپت از دیتابیس می‌آید و در پروسِس برنامه با full trust اجرا می‌شود — فقط ادمین باید بتواند ردیف `PricingPlan` را ویرایش کند.
 
 ## Implemented repositories (repoهای پیاده‌سازی‌شده)
 
@@ -76,7 +77,7 @@ flowchart LR
 
 همچنین در همین پروژه:
 - `AccountRadiusSyncService` و `SessionRadiusSyncService` (dispatchers ردیوس — `Docs/06`).
-- `PriceCalculator` + `PricePool`.
+- `PriceCalculator` (کامپایلر اسکریپت قیمت‌گذاری — بخش «Price calculator»).
 - `ServerEntityExtension.RunJob` (اجرای موازی روی لیست سرورها).
 
 ## Layering diagram (نمودار لایه‌بندی)
@@ -95,5 +96,4 @@ flowchart TB
     IMPL --> CTX --> SSMS
     APP --> RAD --> RADDB
     IMPL -.events.-> EE[IEntityEventService]
-    EE -.refresh.-> PC[PriceCalculator / PricePool]
 ```

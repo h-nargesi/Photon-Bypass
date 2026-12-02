@@ -1,21 +1,34 @@
 namespace PhotonBypass.Domain.Plan;
 
 /// <summary>
-/// The snapshot stored on the invoice. Null on a limit means unlimited.
+/// Contract of the C# stored in <c>PricingPlan.CalculatorCode</c>: one stateless
+/// class named <c>Calculator</c> with a public parameterless constructor. One
+/// instance is shared by every request of the plan.
 /// </summary>
-public sealed class PlanQuote
+public interface IPlanCalculator
+{
+    /// <summary>Every axis is required; <see langword="null"/> means unlimited.</summary>
+    PlanQuote Compute(PlanCalcInput input);
+}
+
+/// <summary>
+/// The calculator output and the snapshot stored on the invoice. Every axis is
+/// required; null on a limit means unlimited. <see cref="PlanId"/> is set by the
+/// host, never by the script.
+/// </summary>
+public sealed record PlanQuote
 {
     public int PlanId { get; init; }
 
-    public int Price { get; init; }
+    public required int Price { get; init; }
 
-    public byte? Connections { get; init; }
+    public required byte? Connections { get; init; }
 
-    public short? Days { get; init; }
+    public required short? Days { get; init; }
 
-    public long? TrafficBytes { get; init; }
+    public required long? TrafficBytes { get; init; }
 
-    public int? Bandwidth { get; init; }
+    public required int? Bandwidth { get; init; }
 }
 
 /// <summary>

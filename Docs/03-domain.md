@@ -21,7 +21,8 @@
 | `Domain/Servers/Entity/RealmEntity.cs` | `Realm` | Servers | گروه سرورها: `Name` (شناسه‌ی سیستمی ≤۱۵ — نمای ادمین/آلارم/لاگ)، `Title` (متن نمایشی به مشتری؛ خالی = fallback به `Name`)، خواصی محاسباتی `DisplayTitle` (Docs/24 D5)، `CapacityOverrideBytes` و آخرین sync. |
 | `Domain/Servers/Entity/ProcessEntity.cs` | `Process` | Servers | مجموعه‌ای از اسکریپت‌ها (`Enable`/`Disable`/`Check`). |
 | `Domain/Servers/Entity/ScrtipEntity.cs` | `Script` | Servers | یک اسکریپت با `Content` و `OutputPattern` (نام فایل در سورس با غلط املایی `Scrtip` ثبت شده). |
-| `Domain/Static/PriceEntity.cs` | `Price` | Static | کد قیمت‌گذاری (`CalculatorCode`) که با Roslyn کامپایل می‌شود + `PriceStates`. |
+| `Domain/Static/PriceEntity.cs` | `Price` | Static | کاتالوگ عمومی صفحه‌ی اول + `PriceStates`؛ کد قیمت‌گذاری ندارد (Docs/30). |
+| `Domain/Plan/Entity/PricingPlanEntity.cs` | `PricingPlan` | Plan | پلن خرید (Docs/29): گروه، محورهای Base/Ceiling و `CalculatorCode` — اسکریپت C# که قرارداد `IPlanCalculator` (`Domain/Plan/PlanQuote.cs`: `PlanQuote Compute(PlanCalcInput)`، محورهای `required`، `null` = نامحدود، `PlanId` میزبان) را پیاده می‌کند و `PriceCalculator` با Roslyn کامپایلش می‌کند. |
 
 ### PlanStateEntity computed properties
 

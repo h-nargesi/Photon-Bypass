@@ -48,48 +48,34 @@ GO
 IF NOT EXISTS (SELECT 1 FROM PricingPlan)
 INSERT INTO PricingPlan (GroupId, Name, Title, Description, CalculatorCode, TrafficBase, TrafficCeiling, ConnectionsBase, ConnectionsCeiling)
 SELECT Id, 'website', N'ترافیکی', N'بسته ترافیک وب‌سایت',
-N'using System;
-using System.Text.Json;
+N'using PhotonBypass.Domain.Plan;
 
-public class Calculator
+public class Calculator : IPlanCalculator
 {
-    public static string Compute(string json)
+    public PlanQuote Compute(PlanCalcInput input)
     {
-using var doc = JsonDocument.Parse(json);
-var root = doc.RootElement;
-long traffic = ReadLong(root, "trafficBytes");
-int users = ReadInt(root, "users", 1);
-long packages = traffic / 1073741824 / 25;
-int bonus = 60 + (int)packages * 30;
-int fine = 5 * Fine(users);
-int days = bonus - fine;
-int price = 60 + users * 10 + (int)packages * 50;
-return "{\"price\":" + price
-    + ",\"days\":" + days
-    + ",\"trafficBytes\":" + traffic
-    + ",\"connections\":" + users
-    + ",\"bandwidth\":null}";
+		var traffic = input.TrafficBytes ?? 0;
+		var users = input.Users ?? 1;
+		var packages = traffic / 1073741824 / 25;
+
+		return new PlanQuote
+		{
+			Price = 60 + users * 10 + (int)packages * 50,
+			Days = checked((short)(60 + (int)packages * 30 - 5 * Fine(users))),
+			TrafficBytes = traffic,
+			Connections = checked((byte)users),
+			Bandwidth = null,
+		};
     }
 
     static int Fine(int users)
     {
-if (users <= 1) return 0;
-if (users >= 5) return users + 3;
-return (int)(4.5 * users - 3 - users * users / 2.0);
+		if (users <= 1) return 0;
+		if (users >= 5) return users + 3;
+		return (int)(4.5 * users - 3 - users * users / 2.0);
     }
-
-    static long ReadLong(JsonElement root, string name)
-    {
-if (!root.TryGetProperty(name, out var value) || value.ValueKind == JsonValueKind.Null) return 0;
-return value.GetInt64();
-    }
-
-    static int ReadInt(JsonElement root, string name, int fallback)
-    {
-if (!root.TryGetProperty(name, out var value) || value.ValueKind == JsonValueKind.Null) return fallback;
-return value.GetInt32();
-    }
-}',
+}
+',
 26843545600, 322122547200, 1, 255
 FROM UserGroup WHERE Code = 'website'
 GO
