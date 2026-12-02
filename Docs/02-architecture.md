@@ -46,7 +46,7 @@ flowchart TB
 
 | Project | Layer | Role |
 |---|---|---|
-| `Portal` | Presentation | میزبان اصلی API؛ `Program.cs` + کنترلرها + `AddPortalServices` (JWT/MVC/Access). |
+| `Portal` | Presentation | میزبان اصلی API؛ `Program.cs` + کنترلرها + `Requests/` (DTOهای binding درخواست، `*Request`) + `AddPortalServices` (JWT/MVC/Access). |
 | `Admin` | Presentation | میزبان دوم؛ فعلاً اسکلت `Program.cs` + `AddAdminServices` خالی. کنترلر ندارد. |
 | `Application` | Application | سرویس‌های کاربردی + Quartz `JobInterval`. |
 | `Domain` | Domain | Entity/Enum/Business + اینترفیس‌ها. وابسته به هیچ پروژه‌ی بیرونی. |

@@ -1,6 +1,6 @@
-﻿namespace PhotonBypass.Portal.Context;
+namespace PhotonBypass.Portal.Requests;
 
-public class CloseConnectionContext
+public class CloseConnectionRequest
 {
     /// <summary>VPN account the connection belongs to (Docs/22 target contract).</summary>
     public int? AccountId { get; set; }

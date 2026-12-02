@@ -1,19 +1,19 @@
 using FluentAssertions;
-using PhotonBypass.Portal.Context;
+using PhotonBypass.Portal.Requests;
 
 namespace PhotonBypass.Test.Facts.BasicFunctions.Portal;
 
-public class HistoryContextTest
+public class HistoryRequestTest
 {
     [Fact]
     public void EmptyFilters_YieldNullDates()
     {
-        var context = new HistoryContext();
+        var request = new HistoryRequest();
 
-        context.From.Should().BeNull();
-        context.To.Should().BeNull();
-        context.FromDateTime.Should().BeNull();
-        context.ToDateTime.Should().BeNull();
+        request.From.Should().BeNull();
+        request.To.Should().BeNull();
+        request.FromDateTime.Should().BeNull();
+        request.ToDateTime.Should().BeNull();
     }
 
     [Fact]
@@ -22,9 +22,9 @@ public class HistoryContextTest
         var local = new DateTime(2026, 10, 13, 15, 30, 0, DateTimeKind.Local);
         var epoch = new DateTimeOffset(local).ToUnixTimeMilliseconds();
 
-        var context = new HistoryContext { From = epoch };
+        var request = new HistoryRequest { From = epoch };
 
-        context.FromDateTime.Should().Be(local);
+        request.FromDateTime.Should().Be(local);
     }
 
     [Fact]
@@ -33,8 +33,8 @@ public class HistoryContextTest
         var local = new DateTime(2026, 10, 13, 23, 59, 59, 999, DateTimeKind.Local);
         var epoch = new DateTimeOffset(local).ToUnixTimeMilliseconds();
 
-        var context = new HistoryContext { To = epoch };
+        var request = new HistoryRequest { To = epoch };
 
-        context.ToDateTime.Should().Be(local);
+        request.ToDateTime.Should().Be(local);
     }
 }

@@ -1,6 +1,6 @@
 using System.Net.Http.Json;
 using PhotonBypass.Domain.Account.Model;
-using PhotonBypass.Portal.Context;
+using PhotonBypass.Portal.Requests;
 using PhotonBypass.Test.Initializer;
 
 namespace PhotonBypass.Test.Facts.Scenario;
@@ -23,7 +23,7 @@ public class ConnectAndCheck(ProgramLevelInitializer.Factory factory) : HttpHand
         await CheckResponse(response);
 
         // /api/auth/token
-        response = await Client.PostAsJsonAsync("/api/auth/token", new TokenContext
+        response = await Client.PostAsJsonAsync("/api/auth/token", new TokenRequest
         {
             Username = "user02",
             Password = "Passw0rd1",
@@ -50,7 +50,7 @@ public class ConnectAndCheck(ProgramLevelInitializer.Factory factory) : HttpHand
         // (Docs/22 D9); realm 1 is the scenario realm
         var username = user["username"].ToString()!;
 
-        response = await Client.PostAsJsonAsync("/api/plan/new-account", new NewAccountContext
+        response = await Client.PostAsJsonAsync("/api/plan/new-account", new NewAccountRequest
         {
             RealmId = 1,
             SimultaneousUserCount = 1,

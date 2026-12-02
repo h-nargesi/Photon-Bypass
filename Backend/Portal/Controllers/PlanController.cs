@@ -1,7 +1,7 @@
 ﻿using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using PhotonBypass.Portal.Basical;
-using PhotonBypass.Portal.Context;
+using PhotonBypass.Portal.Requests;
 using PhotonBypass.Application.Plan;
 using PhotonBypass.Domain;
 using PhotonBypass.Domain.Account;
@@ -79,53 +79,53 @@ public class PlanController(
     }
 
     [HttpPost("estimate")]
-    public async Task<ApiResult> Estimate([FromBody] RenewalContext context)
+    public async Task<ApiResult> Estimate([FromBody] RenewalRequest request)
     {
-        if (context.AccountId == null)
+        if (request.AccountId == null)
         {
             return BadRequestApiResult(message: MissingAccountIdMessage);
         }
 
-        await LoadJobContextAsync(context.AccountId);
+        await LoadJobContextAsync(request.AccountId);
 
-        if (!context.Days.HasValue && !context.Gigabytes.HasValue)
+        if (!request.Days.HasValue && !request.Gigabytes.HasValue)
         {
             return BadRequestApiResult(message: "مشخصات پلن مشخص نشده است!");
         }
 
-        if (!context.SimultaneousUserCount.HasValue)
+        if (!request.SimultaneousUserCount.HasValue)
         {
             return BadRequestApiResult(message: "تعداد کاربران مشخص نشده است!");
         }
 
-        var result = await application.Estimate(context.AccountId!.Value,
-            context.SimultaneousUserCount.Value, context.Days ?? 0, context.Gigabytes ?? 0);
+        var result = await application.Estimate(request.AccountId!.Value,
+            request.SimultaneousUserCount.Value, request.Days ?? 0, request.Gigabytes ?? 0);
 
         return SafeApiResult(result);
     }
 
     [HttpPost("renewal")]
-    public async Task<ApiResult> Renewal([FromBody] RenewalContext context)
+    public async Task<ApiResult> Renewal([FromBody] RenewalRequest request)
     {
-        if (context.AccountId == null)
+        if (request.AccountId == null)
         {
             return BadRequestApiResult(message: MissingAccountIdMessage);
         }
 
-        await LoadJobContextAsync(context.AccountId);
+        await LoadJobContextAsync(request.AccountId);
 
-        if (!context.Days.HasValue && !context.Gigabytes.HasValue)
+        if (!request.Days.HasValue && !request.Gigabytes.HasValue)
         {
             return BadRequestApiResult(message: "مشخصات پلن مشخص نشده است!");
         }
 
-        if (!context.SimultaneousUserCount.HasValue)
+        if (!request.SimultaneousUserCount.HasValue)
         {
             return BadRequestApiResult(message: "تعداد کاربران مشخص نشده است!");
         }
 
-        var result = await application.Renewal(context.AccountId!.Value,
-            context.SimultaneousUserCount.Value, context.Days ?? 0, context.Gigabytes ?? 0, context.RealmId);
+        var result = await application.Renewal(request.AccountId!.Value,
+            request.SimultaneousUserCount.Value, request.Days ?? 0, request.Gigabytes ?? 0, request.RealmId);
 
         return SafeApiResult(result);
     }
@@ -135,27 +135,27 @@ public class PlanController(
     /// through the same invoice flow as renewals.
     /// </summary>
     [HttpPost("new-account")]
-    public async Task<ApiResult> NewAccount([FromBody] NewAccountContext context)
+    public async Task<ApiResult> NewAccount([FromBody] NewAccountRequest request)
     {
         await LoadJobContextAsync();
 
-        if (!context.RealmId.HasValue)
+        if (!request.RealmId.HasValue)
         {
             return BadRequestApiResult(message: "انتخاب سرور الزامی است!");
         }
 
-        if (!context.Days.HasValue && !context.Gigabytes.HasValue)
+        if (!request.Days.HasValue && !request.Gigabytes.HasValue)
         {
             return BadRequestApiResult(message: "مشخصات پلن مشخص نشده است!");
         }
 
-        if (!context.SimultaneousUserCount.HasValue)
+        if (!request.SimultaneousUserCount.HasValue)
         {
             return BadRequestApiResult(message: "تعداد کاربران مشخص نشده است!");
         }
 
-        var result = await application.NewAccount(context.Username, context.RealmId.Value,
-            context.SimultaneousUserCount.Value, context.Days ?? 0, context.Gigabytes ?? 0, context.Target);
+        var result = await application.NewAccount(request.Username, request.RealmId.Value,
+            request.SimultaneousUserCount.Value, request.Days ?? 0, request.Gigabytes ?? 0, request.Target);
 
         return SafeApiResult(result);
     }

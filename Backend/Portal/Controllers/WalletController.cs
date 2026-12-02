@@ -3,23 +3,12 @@ using Microsoft.AspNetCore.Mvc;
 using PhotonBypass.Application.Billing;
 using PhotonBypass.Domain;
 using PhotonBypass.Domain.Account;
-using PhotonBypass.Domain.Account.Model;
 using PhotonBypass.Portal;
 using PhotonBypass.Portal.Basical;
+using PhotonBypass.Portal.Requests;
 using PhotonBypass.Result;
 
 namespace PhotonBypass.Portal.Controllers;
-
-public class WalletAdjustRequest
-{
-    public string? Target { get; set; }
-
-    public BalanceDirection Direction { get; set; }
-
-    public int Amount { get; set; }
-
-    public string? Description { get; set; }
-}
 
 [ApiController]
 [Route("/api/[controller]")]

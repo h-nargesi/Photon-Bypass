@@ -17,8 +17,8 @@ import {
   RowComponent,
 } from '@coreui/angular';
 import {
-  NewAccountContext,
-  RenewalContext,
+  NewAccountRequest,
+  RenewalRequest,
   PriceModel,
   RealmChoice,
   RenewalResult,
@@ -68,7 +68,7 @@ export class RenewalComponent implements OnInit {
   selectedUserCount = 0;
   cost: string = '--';
 
-  renewal = {} as RenewalContext;
+  renewal = {} as RenewalRequest;
   current_user!: UserModel;
   prices?: PriceModel[];
   result?: RenewalResult;
@@ -79,10 +79,10 @@ export class RenewalComponent implements OnInit {
   /// the selected panel user has no VPN account.
   mode: 'renew' | 'new-account' | 'unavailable' = 'renew';
   realms: RealmChoice[] = [];
-  newAccount = {} as NewAccountContext;
+  newAccount = {} as NewAccountRequest;
   requiresRealmChoice = false;
 
-  private readonly estimate$ = new Subject<RenewalContext>();
+  private readonly estimate$ = new Subject<RenewalRequest>();
 
   constructor(
     private readonly service: RenewalService,
@@ -321,7 +321,7 @@ export class RenewalComponent implements OnInit {
     this.service.info(this.user_service.accountId).subscribe((plan) => {
       if (!plan) return;
       // PlanInfo carries display-only fields (requiresRealmChoice, realmId).
-      // The renewal POST is a RenewalContext: realmId stays absent until a
+      // The renewal POST is a RenewalRequest: realmId stays absent until a
       // stale account re-picks a realm.
       this.renewal = {
         days: plan.days,

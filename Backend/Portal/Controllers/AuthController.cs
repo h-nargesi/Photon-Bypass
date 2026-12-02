@@ -3,16 +3,15 @@ using Microsoft.AspNetCore.RateLimiting;
 using Microsoft.IdentityModel.Tokens;
 using PhotonBypass.Application.Account.Model;
 using PhotonBypass.Application.Authentication;
-using PhotonBypass.Application.Authentication.Model;
 using PhotonBypass.Domain;
 using PhotonBypass.Domain.Account;
 using PhotonBypass.Domain.Account.Model;
 using PhotonBypass.Portal.Basical;
 using PhotonBypass.Portal.Basical.Captcha;
+using PhotonBypass.Portal.Requests;
 using PhotonBypass.Result;
 using System.IdentityModel.Tokens.Jwt;
 using System.Security.Claims;
-using PhotonBypass.Portal.Context;
 
 namespace PhotonBypass.Portal.Controllers;
 
@@ -30,19 +29,19 @@ public class AuthController(
     [HttpPost("token")]
     [RequireCaptcha]
     [EnableRateLimiting(ServiceFactory.AuthRateLimitPolicy)]
-    public async Task<ApiResult> Login([FromBody] Context.TokenContext context)
+    public async Task<ApiResult> Login([FromBody] TokenRequest request)
     {
-        if (string.IsNullOrWhiteSpace(context.Username))
+        if (string.IsNullOrWhiteSpace(request.Username))
         {
             return BadRequestApiResult(message: "نام کاربری خالی است!");
         }
 
-        if (string.IsNullOrWhiteSpace(context.Password))
+        if (string.IsNullOrWhiteSpace(request.Password))
         {
             return BadRequestApiResult(message: "کلمه عبور خالی است!");
         }
 
-        var result = await application.CheckUserPassword(context.Username, context.Password);
+        var result = await application.CheckUserPassword(request.Username, request.Password);
 
         if (result is not { Code: < 300, Data: not null }) return SafeApiResult(result);
 
@@ -81,14 +80,14 @@ public class AuthController(
     [HttpPost("forget-pass")]
     [RequireCaptcha]
     [EnableRateLimiting(ServiceFactory.ForgetRateLimitPolicy)]
-    public async Task<ApiResult> ForgetPassword([FromBody] ResetPasswordContext context)
+    public async Task<ApiResult> ForgetPassword([FromBody] ResetPasswordRequest request)
     {
-        if (string.IsNullOrWhiteSpace(context.EmailMobile))
+        if (string.IsNullOrWhiteSpace(request.EmailMobile))
         {
             return BadRequestApiResult(message: "ایمیل/موبایل خالی است!");
         }
 
-        var result = await application.ForgetPassword(context.EmailMobile);
+        var result = await application.ForgetPassword(request.EmailMobile);
 
         return SafeApiResult(result);
     }
@@ -96,19 +95,19 @@ public class AuthController(
     [HttpPost("reset-pass")]
     [RequireCaptcha]
     [EnableRateLimiting(ServiceFactory.ResetRateLimitPolicy)]
-    public async Task<ApiResult> ResetPassword([FromBody] ChangePasswordContext context)
+    public async Task<ApiResult> ResetPassword([FromBody] ChangePasswordRequest request)
     {
-        if (string.IsNullOrWhiteSpace(context.Token))
+        if (string.IsNullOrWhiteSpace(request.Token))
         {
             return BadRequestApiResult(message: "کد خالی است!");
         }
 
-        if (string.IsNullOrWhiteSpace(context.Password))
+        if (string.IsNullOrWhiteSpace(request.Password))
         {
             return BadRequestApiResult(message: "کلمه عبور خالی است!");
         }
 
-        var result = await application.ResetPassword(context.Token, context.Password);
+        var result = await application.ResetPassword(request.Token, request.Password);
 
         return SafeApiResult(result);
     }

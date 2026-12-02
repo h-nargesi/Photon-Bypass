@@ -1,8 +1,8 @@
 import { Injectable } from '@angular/core';
 import { Observable } from 'rxjs';
 import {
-  RenewalContext,
-  NewAccountContext,
+  RenewalRequest,
+  NewAccountRequest,
   PlanInfo,
   PriceModel,
   RealmChoice,
@@ -35,17 +35,17 @@ export class RenewalService extends ApiBaseService {
     return this.getData<PriceModel[]>(`${BASICS_API_URL}/prices`);
   }
 
-  estimate(plan: RenewalContext): Observable<EstimateResult> {
+  estimate(plan: RenewalRequest): Observable<EstimateResult> {
     return this.postData<EstimateResult>(`${PLAN_API_URL}/estimate`, plan, {
       show_message: ShowMessageCase.errors,
     });
   }
 
-  renewal(plan: RenewalContext): Observable<RenewalResult> {
+  renewal(plan: RenewalRequest): Observable<RenewalResult> {
     return this.postData<RenewalResult>(`${PLAN_API_URL}/renewal`, plan);
   }
 
-  newAccount(context: NewAccountContext): Observable<RenewalResult> {
-    return this.postData<RenewalResult>(`${PLAN_API_URL}/new-account`, context);
+  newAccount(request: NewAccountRequest): Observable<RenewalResult> {
+    return this.postData<RenewalResult>(`${PLAN_API_URL}/new-account`, request);
   }
 }

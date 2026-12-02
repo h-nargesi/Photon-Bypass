@@ -27,3 +27,7 @@ CREATE TABLE Renewal (
 	Created				DATETIME		NOT NULL	CONSTRAINT DF_Renewal_Created DEFAULT GETDATE()
 )
 GO
+
+IF EXISTS (SELECT * FROM sys.columns c WHERE c.object_id = OBJECT_ID('Renewal') AND c.name = 'SimultaneousUser' AND c.is_nullable = 0) BEGIN
+	ALTER TABLE Renewal ALTER COLUMN SimultaneousUser TINYINT NULL
+END

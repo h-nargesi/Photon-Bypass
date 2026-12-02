@@ -1,8 +1,7 @@
-using PhotonBypass.Application.Authentication.Model;
 using PhotonBypass.Domain.Account;
 using PhotonBypass.Domain.Account.Entity;
 using PhotonBypass.Domain.Account.Model;
-using PhotonBypass.Portal.Context;
+using PhotonBypass.Portal.Requests;
 using PhotonBypass.Result;
 using PhotonBypass.Test.Initializer;
 using PhotonBypass.Test.Mock.MockServerBridge;
@@ -32,7 +31,7 @@ public partial class HttpHandler(ProgramLevelInitializer.Factory factory) : Prog
 
     protected async Task Login(string username, string password, int status = 2)
     {
-        var response = await Client.PostAsJsonAsync("/api/auth/token", new TokenContext
+        var response = await Client.PostAsJsonAsync("/api/auth/token", new TokenRequest
         {
             Username = username,
             Password = password,
@@ -76,7 +75,7 @@ public partial class HttpHandler(ProgramLevelInitializer.Factory factory) : Prog
 
     protected async Task ChangePass(string token, string password, int status = 2)
     {
-        var response = await Client.PostAsJsonAsync("/api/account/change-pass", new ChangePasswordContext
+        var response = await Client.PostAsJsonAsync("/api/account/change-pass", new ChangePasswordRequest
         {
             Token = token,
             Password = password,
@@ -95,7 +94,7 @@ public partial class HttpHandler(ProgramLevelInitializer.Factory factory) : Prog
             code = match.Groups[1].Value;
         };
 
-        var response = await Client.PostAsJsonAsync("/api/auth/forget-pass", new ResetPasswordContext
+        var response = await Client.PostAsJsonAsync("/api/auth/forget-pass", new ResetPasswordRequest
         {
             EmailMobile = $"{username}@gmail.com",
         });
@@ -106,7 +105,7 @@ public partial class HttpHandler(ProgramLevelInitializer.Factory factory) : Prog
 
     protected async Task ResetPass(string code, string password, int status = 2)
     {
-       var response = await Client.PostAsJsonAsync("/api/auth/reset-pass", new ChangePasswordContext
+       var response = await Client.PostAsJsonAsync("/api/auth/reset-pass", new ChangePasswordRequest
        {
            Token = code,
            Password = password,
@@ -147,7 +146,7 @@ public partial class HttpHandler(ProgramLevelInitializer.Factory factory) : Prog
 
     protected async Task<Dictionary<string, string?>> Estimate(int account_id, byte users, short? days, short? gigs, int status = 2)
     {
-        var request = new RenewalContext
+        var request = new RenewalRequest
         {
             AccountId = account_id,
             SimultaneousUserCount = users,
@@ -161,7 +160,7 @@ public partial class HttpHandler(ProgramLevelInitializer.Factory factory) : Prog
     protected async Task<Dictionary<string, string?>> Renewal(int account_id, byte users, short? days, short? gigs,
         int? realm_id = null, string? target = null, int status = 2)
     {
-        var request = new RenewalContext
+        var request = new RenewalRequest
         {
             AccountId = account_id,
             Target = target,
@@ -178,7 +177,7 @@ public partial class HttpHandler(ProgramLevelInitializer.Factory factory) : Prog
     protected async Task<Dictionary<string, string?>> NewAccount(string? username, int realm_id,
         byte users, short? days, short? gigs, int status = 2)
     {
-        var request = new NewAccountContext
+        var request = new NewAccountRequest
         {
             Username = username,
             RealmId = realm_id,
@@ -416,7 +415,7 @@ public partial class HttpHandler(ProgramLevelInitializer.Factory factory) : Prog
     protected async Task ChangeOVpn(int account_id, string token, string password,
         string? target = null, int status = 2)
     {
-        var request = new ChangeOvpnContext
+        var request = new ChangeOvpnRequest
         {
             AccountId = account_id,
             Target = target,

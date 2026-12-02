@@ -3,7 +3,7 @@ using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.RateLimiting;
 using PhotonBypass.Portal;
 using PhotonBypass.Portal.Basical;
-using PhotonBypass.Portal.Context;
+using PhotonBypass.Portal.Requests;
 using PhotonBypass.Application.Authentication;
 using PhotonBypass.Application.Vpn;
 using PhotonBypass.Domain;
@@ -36,23 +36,23 @@ public class VpnController(
     // otherwise it is a brute-force bypass of the /api/auth rate limit
     [HttpPost("change-ovpn")]
     [EnableRateLimiting(ServiceFactory.AuthRateLimitPolicy)]
-    public async Task<ApiResult> ChangeOvpnPassword([FromBody] ChangeOvpnContext context)
+    public async Task<ApiResult> ChangeOvpnPassword([FromBody] ChangeOvpnRequest request)
     {
-        if (context.AccountId == null)
+        if (request.AccountId == null)
         {
             return BadRequestApiResult(message: MissingAccountIdMessage);
         }
 
-        await LoadJobContextAsync(context.AccountId, context.Target);
+        await LoadJobContextAsync(request.AccountId, request.Target);
 
-        if (string.IsNullOrWhiteSpace(context.Token))
+        if (string.IsNullOrWhiteSpace(request.Token))
         {
             return BadRequestApiResult(message: "توکن خالی است!");
         }
 
         // The password is optional: x-ui data-planes rotate a server-generated
         // UUID and ignore it; Radius data-planes validate it in the application.
-        var user = await auth.Value.CheckUserPassword(JobContext.Username, context.Token);
+        var user = await auth.Value.CheckUserPassword(JobContext.Username, request.Token);
 
         if (user.Code == 401)
         {
@@ -62,7 +62,7 @@ public class VpnController(
             return user;
         }
 
-        var result = await application.ChangeVpnPassword(context.AccountId!.Value, context.Password ?? string.Empty);
+        var result = await application.ChangeVpnPassword(request.AccountId!.Value, request.Password ?? string.Empty);
 
         return SafeApiResult(result);
     }

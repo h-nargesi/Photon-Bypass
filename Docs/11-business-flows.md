@@ -37,7 +37,7 @@ sequenceDiagram
     participant APP as AuthApplication
     participant ACC as AccountRepo
     participant ACCS as AccessService (IMemoryCache)
-    U->>CTL: POST /api/auth/token (TokenContext)
+    U->>CTL: POST /api/auth/token (TokenRequest)
     CTL->>APP: CheckUserPassword(user, pass)
     APP->>ACC: load account + verify hash
     alt پسورد اشتباه
@@ -90,7 +90,7 @@ sequenceDiagram
     participant WAL as WalletRepo
     participant DEL as OnRenewalDelegation
     participant RAD as AccountRadiusSyncService
-    U->>CTL: POST /api/plan/renewal (RenewalContext)
+    U->>CTL: POST /api/plan/renewal (RenewalRequest)
     CTL->>APP: Renewal(target,count,days,gigs)
     APP->>APP: PlanPurchase.Quote → IPriceCalculator.CalculatePackage
     APP->>WAL: GetBalance
