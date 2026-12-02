@@ -13,7 +13,7 @@
 - **قاعده‌ی آستانه‌ی کیف پول (Docs/15 تصمیم ۶)**: تور ساعتی + ارزیابی رویدادیِ per-payer (`Evaluate(user_id)`) داخل `IAccountSettlementGate` بعد از ثبت رسید/تسویه کیف پول/تایید یا رد رسید/تراکنش دستی؛ فرمان Radius best-effort با retry (۳×/۲ثانیه)، History فقط در گذار.
 - **Email**: فراموشی پسورد، گواهی، هشدار پایان (`EmailService`/`EmailHandler`).
 - **کانال تلگرام (Docs/21)**: آداپتور واقعی `ISocialMediaService` با انتخاب runtime کانال (`SocialMediaOptions:Channel`)، اتصال chat با کد یک‌بارمصرف و دیپ‌لینک (`TelegramLink` + poller)، کد بازیابی/هشدارها به chat متصل (تلگرام‌اول، fallback ایمیل)، endpointهای پروفایل `telegram-link` و کارت اتصال فرانت. پیش‌فرض `Channel=None` (no-op) — فعال‌سازی استقرار: Docs/19 §۳-الف.
-- **`PriceCalculator`** پویا (Roslyn) با refresh خودکار روی `PriceRepository.OnSave` (`Docs/05`).
+- **`PriceCalculator`** پویا (Roslyn): اسکریپت `PricingPlan.CalculatorCode` قرارداد typed `IPlanCalculator.Compute(PlanCalcInput) → PlanQuote` را پیاده می‌کند و یک‌بار per plan per process کامپایل می‌شود — ویرایش اسکریپت تا restart اعمال نمی‌شود (`Docs/05`، `Docs/29`).
 - **Frontend**: صفحات اصلی Home/Login/Register/Forgot/Reset/Dashboard/History/Edit/Change-pass/Renewal/Payment + صفحات مدیریتی نقش‌دار `/users` `/servers` `/wallet` `/receipts` (Docs/20 فاز ۶؛ receipts lazy، Docs/15 فاز بررسی).
 - **پنل مدیریت نقش‌دار (Docs/20)**: `AccountRole` + وضعیت دو-محوری `PanelUserStatus`/`VpnAccountStatus` (Docs/22 D12) + policyهای Manager/Admin، مدیریت کاربران، CRUD سرورها، تراکنش شفاف/تاریخچه کیف پول ادمین، غیرفعال‌سازی دووضعیتی — همه روی هاست واحد Portal.
 - **MSSQL schema + `TotalPlanState` view** (`Docs/09`).

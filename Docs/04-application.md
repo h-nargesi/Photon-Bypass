@@ -102,7 +102,7 @@ sequenceDiagram
     participant DB as DbContext
     U->>CTL: POST /api/plan/renewal
     CTL->>APP: Renewal(target, count, days, gigs)
-    APP->>CALC: CalculatePrice(method, count, days, gigs)
+    APP->>CALC: CalculatePackage(plan_id, code, PlanCalcInput)
     APP->>WAL: GetBalance
     alt موجودی ناکافی
         APP->>APP: GenerateInvoice (action= t|u|d|g)

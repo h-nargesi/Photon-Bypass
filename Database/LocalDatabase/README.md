@@ -12,8 +12,9 @@
 |---|---|---|---|
 | 1 | `Database.sql` | database `FastBypass` | بدون `USE` — در بافت master اجرا می‌شود |
 | 2 | `Realm.sql` | `Realm` | |
-| 3 | `Price.sql` | `Price` | کد Roslyn قیمت‌گذاری در `CalculatorCode` |
+| 3 | `Price.sql` | `Price` | کاتالوگ عمومی صفحه‌ی اول؛ ستون‌های legacy (`IsDefault`، `CalculatorCode`) را drop می‌کند |
 | 3b | `UserGroup.sql` | `UserGroup` | گروه قیمت و آستانه (Docs/28)؛ seed گروه `website` |
+| 3c | `PricingPlan.sql` | `PricingPlan`, `PricingPlanRealm` | پلن خرید (Docs/29)؛ `CalculatorCode` = اسکریپت C# قرارداد `IPlanCalculator`؛ seed پلن `website` (mirrorِ `WebsitePlanCalculator.Source`؛ متن داخل literal نباید `'` داشته باشد) |
 | 4 | `PanelUser.sql` | `PanelUser` | سابق `Account.sql` (Docs/22 D1)؛ بدون seed؛ `Role`/`UserType`/`TelegramChatId`/`GroupId` ادغام‌شده |
 | 5 | `Server.sql` | `Server` | `Config VARCHAR(4000)` — **legacy carrier** (Docs/20 D7/D10): از ۲۰۲۶-۱۲ کانفیگ سرورها فایل‌های `<vhost>/config/<id>.config` + `<id>.key` هستند؛ sweep یک‌باره‌ی startup این ستون را migrate و NULL می‌کند و بعد از آن هیچ کدی در آن نمی‌نویسد. ستون فقط تا release بعد می‌ماند (حذفش کار release بعد است) |
 | 6 | `VpnAccount.sql` | `VpnAccount` | اکانت VPN (Docs/22 D1) |

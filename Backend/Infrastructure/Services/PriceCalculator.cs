@@ -1,6 +1,4 @@
 ﻿using System.Collections.Concurrent;
-using System.Reflection;
-using System.Text.Json;
 using PhotonBypass.Domain.Plan;
 using PhotonBypass.Domain.Static;
 using PhotonBypass.ErrorHandler;
@@ -9,75 +7,23 @@ namespace PhotonBypass.Infra.Services;
 
 class PriceCalculator : IPriceCalculator
 {
-    private readonly ConcurrentDictionary<int, MethodInfo> methods = new();
-
-    private static readonly string[] RequiredKeys = ["price", "days", "trafficBytes", "connections", "bandwidth"];
+    private readonly ConcurrentDictionary<int, IPlanCalculator> calculators = new();
 
     public Task<PlanQuote> CalculatePackage(int plan_id, string code, PlanCalcInput input)
     {
-        var method = methods.GetOrAdd(plan_id, _ => Compile(code));
-        var json = JsonSerializer.Serialize(input, JsonOptions);
-        var raw = method.Invoke(null, [json]) as string
-                  ?? throw new UserException("خروجی محاسبه‌گر پلن نامعتبر است!");
+        var calculator = calculators.GetOrAdd(plan_id, _ => Compile(code));
+        var quote = calculator.Compute(input)
+                    ?? throw new UserException("خروجی محاسبه‌گر پلن نامعتبر است!");
 
-        return Task.FromResult(Parse(plan_id, raw));
-    }
-
-    private static readonly JsonSerializerOptions JsonOptions = new()
-    {
-        PropertyNamingPolicy = JsonNamingPolicy.CamelCase,
-    };
-
-    private static PlanQuote Parse(int plan_id, string raw)
-    {
-        using var doc = JsonDocument.Parse(raw);
-        var root = doc.RootElement;
-
-        if (root.ValueKind != JsonValueKind.Object)
-        {
-            throw new UserException("خروجی محاسبه‌گر پلن نامعتبر است!");
-        }
-
-        foreach (var key in RequiredKeys)
-        {
-            if (!root.TryGetProperty(key, out _))
-            {
-                throw new UserException("خروجی محاسبه‌گر پلن ناقص است!", $"Missing calculator key: {key}");
-            }
-        }
-
-        var price = ReadInt(root, "price")
-                    ?? throw new UserException("قیمت محاسبه‌گر نمی‌تواند خالی باشد!");
-
-        if (price < 0)
+        if (quote.Price < 0)
         {
             throw new UserException("قیمت محاسبه‌گر نمی‌تواند منفی باشد!");
         }
 
-        return new PlanQuote
-        {
-            PlanId = plan_id,
-            Price = price,
-            Days = (short?)ReadInt(root, "days"),
-            TrafficBytes = ReadLong(root, "trafficBytes"),
-            Connections = (byte?)ReadInt(root, "connections"),
-            Bandwidth = ReadInt(root, "bandwidth"),
-        };
+        return Task.FromResult(quote with { PlanId = plan_id });
     }
 
-    private static int? ReadInt(JsonElement root, string name)
-    {
-        var value = root.GetProperty(name);
-        return value.ValueKind == JsonValueKind.Null ? null : value.GetInt32();
-    }
-
-    private static long? ReadLong(JsonElement root, string name)
-    {
-        var value = root.GetProperty(name);
-        return value.ValueKind == JsonValueKind.Null ? null : value.GetInt64();
-    }
-
-    private static MethodInfo Compile(string code)
+    private static IPlanCalculator Compile(string code)
     {
         var syntax_tree = Microsoft.CodeAnalysis.CSharp.CSharpSyntaxTree.ParseText(code);
         var assembly_name = Path.GetRandomFileName();
@@ -105,7 +51,11 @@ class PriceCalculator : IPriceCalculator
         var assembly = System.Runtime.Loader.AssemblyLoadContext.Default.LoadFromStream(stream);
         var type = assembly.GetType("Calculator")
                    ?? throw new UserException("کد محاسبه‌گر پلن کلاس Calculator ندارد!");
-        return type.GetMethod("Compute")
-               ?? throw new UserException("کد محاسبه‌گر پلن متد Compute ندارد!");
+        if (!typeof(IPlanCalculator).IsAssignableFrom(type))
+        {
+            throw new UserException("کد محاسبه‌گر پلن باید IPlanCalculator را پیاده کند!");
+        }
+
+        return (IPlanCalculator)Activator.CreateInstance(type)!;
     }
 }

@@ -92,7 +92,7 @@ sequenceDiagram
     participant RAD as AccountRadiusSyncService
     U->>CTL: POST /api/plan/renewal (RenewalRequest)
     CTL->>APP: Renewal(target,count,days,gigs)
-    APP->>APP: PriceCalculator.CalculatePrice
+    APP->>APP: PlanPurchase.Quote → IPriceCalculator.CalculatePackage
     APP->>WAL: GetBalance
     alt موجودی ناکافی
         APP->>BILL: GenerateInvoiceCode(action=t|u|d|g)
