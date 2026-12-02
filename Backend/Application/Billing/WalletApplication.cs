@@ -106,17 +106,19 @@ class WalletApplication(
 
         // serialized with the receipt review of the same payer: both pick the
         // purchases to restore from the strict balance
-        var cascade = await SettlementGate.RunExclusively(target.Id,
-            () => SaveAdjustment(target.Id, actor.Id, direction, amount, description));
-
-        if (cascade != null)
+        await SettlementGate.RunExclusively(target.Id, async () =>
         {
-            await DebtCascade.Value.ApplyAfterCommit(cascade, JobContext.Value.Username);
-        }
+            var cascade = await SaveAdjustment(target.Id, actor.Id, direction, amount, description);
 
-        // A debit can push the account below the deactivation threshold (D5:
-        // negative balance is allowed — the threshold rule is the antidote).
-        await WalletThresholdSrv.Value.CheckAndApply();
+            if (cascade != null)
+            {
+                await DebtCascade.Value.ApplyAfterCommit(cascade, JobContext.Value.Username);
+            }
+
+            // A debit can push the account below the deactivation threshold (D5:
+            // negative balance is allowed — the threshold rule is the antidote).
+            await WalletThresholdSrv.Value.Evaluate(target.Id);
+        });
 
         await HistoryRepo.Value.Save(JobContext.Value.Username, new HistoryEntity
         {

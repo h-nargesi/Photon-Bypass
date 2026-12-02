@@ -29,20 +29,34 @@ flowchart TB
     Start([JobInterval - every 60 min])
     Start --> T1[UpdateTrafficData<br/>ServerManagementService]
     T1 --> Load[Load all PlanState]
-    Load --> Par{4 parallel tasks<br/>Task.WaitAll}
+    Load --> Par{4 parallel tasks<br/>Task.WhenAll — try/catch}
     Par --> P1[NotifSendServices<br/>AccountMonitoringService #1]
     Par --> P2[DeactivateInvalidRadiusUsers<br/>AccountRadiusSyncService]
     Par --> P3[InactiveAbandonedUsers<br/>AccountMonitoringService #2]
     Par --> P4[CheckUserServerBalance<br/>ServerManagementService]
+    Par --> WT[CheckAndApply<br/>WalletThresholdService]
 ```
 
 > نکته: هر شاخه parallel یک Scope جدید (`CreateScope`) می‌سازد تا سرویس‌های Scoped در یک Job Singleton درست resolve شوند.
+
+> نکته: شکست `UpdateTrafficData` یا هر شاخه‌ی موازی فقط `Log.Error` می‌دهد (`JobInterval.Execute`)؛ `Task.WhenAll` منتظر همه‌ی شاخه‌ها می‌ماند و قاعده‌ی کیف پول بعد از بلوک موازی همیشه اجرا می‌شود (Docs/15 تصمیم ۶، O1).
 
 چهار کار موازی:
 1. **`NotifSendServices`** — هشدار پایان پلن (ایمیل/واتساپ) با throttle `DelayBetweenWarnings` (۲۰h).
 2. **`DeactivateInvalidRadiusUsers`** — غیرفعال‌سازی کاربران ردیوس که دیگر پلن معتبر ندارند.
 3. **`InactiveAbandonedUsers`** — غیرفعال‌سازی اکانت‌های رهاشده (پس از ۷ روز) و حذف از ردیوس (پس از ۴۰ روز).
 4. **`CheckUserServerBalance`** — بررسی ظرفیت realmها و هشدار ادمین.
+
+## Wallet threshold rule (قاعده‌ی آستانه‌ی کیف پول — `WalletThresholdService`)
+
+`IWalletThresholdService` (scoped، `Application/Management/WalletThresholdService.cs`) دو ورودی دارد که یک منطق مشترک (`ApplyUser`) را اجرا می‌کنند؛ هر دو فقط اکانت‌های `Active` کاربر را لمس می‌کنند، `VpnAccount.Status` را تغییر نمی‌دهند (مکانیزم جدا: `DebtCascadeService` → `Blocked`) و state را با ردیف History (`Title = «آستانه کیف پول»`، `Value = deactivated|activated`) نگه می‌دارند:
+
+| ورودی | کجا | معنی |
+|---|---|---|
+| `CheckAndApply()` | انتهای `JobInterval.Execute` (ساعتی) | تور کل جدول: `GetUserIdsBelowThreshold` + `GetLastByTitle(title)` گروهی؛ **فقط گذارها** — کاربری که state ثبت‌شده‌اش با موجودی فعلی می‌خواند فرمان نمی‌گیرد؛ یک خواندن batch از `GetVisibleByUsers(to_deactivate ∪ to_activate)` |
+| `Evaluate(user_id)` | بعد از هر رخداد مالی همان پرداخت‌کننده — `RegisterReceipt` (هر دو Kind، در `finally` بعد از renewal)، `SettleWalletCore`، `ApproveCore`/`RejectCore`، `WalletApplication.Adjust` — همه داخل `IAccountSettlementGate.RunExclusively(payer)` | per-payer: `GetBalance(user_id)` + `GetLastByTitle(user_id, title)` (seek روی `IX_History_Title_Target`)؛ **همیشه اعمال می‌کند** (بدون skip)، History فقط وقتی گذارِ ثبت‌شده عوض شود |
+
+فرمان Radius در هر دو مسیر best-effort است: تا ۳ تلاش با فاصله‌ی ۲ ثانیه، بعد `Log.Error` و **بدون ردیف History** — تور ساعتی دوباره می‌فرستد. هرگز به‌صورت خطای رد/تراکنش برنمی‌گردد. جزئیات: [Docs/15](15-payment-p2.md) تصمیم ۶.
 
 ## Multi-account delegation (تکلیف چنداکانتی)
 

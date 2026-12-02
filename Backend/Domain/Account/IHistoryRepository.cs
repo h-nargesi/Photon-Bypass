@@ -9,5 +9,7 @@ public interface IHistoryRepository : IEditableRepository<HistoryEntity>
 
     Task<Dictionary<int, HistoryEntity>> GetLastByTitle(string title);
 
+    Task<HistoryEntity?> GetLastByTitle(int user_id, string title);
+
     Task Save(string issuer_name, HistoryEntity entity);
 }

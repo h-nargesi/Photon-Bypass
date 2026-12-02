@@ -1,4 +1,8 @@
+using FluentAssertions;
+using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Options;
+using Moq;
 using PhotonBypass.Application.Management;
 using PhotonBypass.Application.Management.Model;
 using PhotonBypass.Domain;
@@ -12,6 +16,14 @@ namespace PhotonBypass.Test.Facts.Application;
 
 public class WalletThresholdServiceTest : UnitLevelServiceInitializer
 {
+    private readonly Mock<IAccountRadiusSyncService> _accountRadiusMoq = new();
+
+    protected override void AddClassTestServices(IHostApplicationBuilder builder)
+    {
+        builder.Services.AddTransient(_ => _accountRadiusMoq.Object);
+        builder.Services.AddSingleton<TimeProvider>(new InstantTimeProvider());
+    }
+
     [Fact]
     public async Task Disabled_WhenThresholdIsNull()
     {
@@ -141,5 +153,227 @@ public class WalletThresholdServiceTest : UnitLevelServiceInitializer
         await service.CheckAndApply();
 
         Assert.Single(history_moq.Data.Where(h => h.Title == IWalletThresholdService.HistoryTitle));
+    }
+
+    [Fact]
+    public async Task Evaluate_BelowThreshold_DeactivatesAndRecordsTransition()
+    {
+        using var scope = App.Services.CreateScope();
+        var provider = scope.ServiceProvider;
+        provider.GetRequiredService<IOptions<ManagementOptions>>().Value.WalletDeactivationThreshold = 0;
+
+        await provider.GetRequiredService<IWalletThresholdService>().Evaluate(3);
+
+        _accountRadiusMoq.Verify(srv => srv.DeactivateUsers(IsUsernames("User3")), Times.Once);
+        _accountRadiusMoq.Verify(srv => srv.ActivateUsers(It.IsAny<IEnumerable<string>>()), Times.Never);
+
+        var row = Assert.Single(ThresholdHistory(provider));
+
+        row.Target.Should().Be(3);
+        row.Value.Should().Be("deactivated");
+        row.Category.Should().Be(EventCategory.Transaction);
+        row.Type.Should().Be(EventType.Information);
+        row.VpnAccountId.Should().BeNull();
+        row.Description.Should().Be("موجودی زیر آستانه؛ کانفیگ‌ها غیرفعال شد.");
+    }
+
+    [Fact]
+    public async Task Evaluate_BelowThresholdAlreadyRecorded_EnforcesWithoutNewHistory()
+    {
+        using var scope = App.Services.CreateScope();
+        var provider = scope.ServiceProvider;
+        provider.GetRequiredService<IOptions<ManagementOptions>>().Value.WalletDeactivationThreshold = 0;
+
+        provider.GetRequiredService<HistoryRepositoryMoq>().Data.Add(new HistoryEntity
+        {
+            Target = 3,
+            Title = IWalletThresholdService.HistoryTitle,
+            Value = "deactivated",
+        });
+
+        await provider.GetRequiredService<IWalletThresholdService>().Evaluate(3);
+
+        _accountRadiusMoq.Verify(srv => srv.DeactivateUsers(IsUsernames("User3")), Times.Once);
+
+        Assert.Single(ThresholdHistory(provider));
+    }
+
+    [Fact]
+    public async Task Evaluate_AboveThresholdAfterDeactivation_ActivatesAndRecords()
+    {
+        using var scope = App.Services.CreateScope();
+        var provider = scope.ServiceProvider;
+        provider.GetRequiredService<IOptions<ManagementOptions>>().Value.WalletDeactivationThreshold = 0;
+
+        provider.GetRequiredService<HistoryRepositoryMoq>().Data.Add(new HistoryEntity
+        {
+            Target = 3,
+            Title = IWalletThresholdService.HistoryTitle,
+            Value = "deactivated",
+        });
+
+        await provider.GetRequiredService<IWalletRepository>().Save(new WalletEntity
+        {
+            UserId = 3,
+            Amount = 1000,
+            Direction = BalanceDirection.Credit,
+            Status = BalanceStatus.Completed,
+            Description = "charge",
+        });
+
+        await provider.GetRequiredService<IWalletThresholdService>().Evaluate(3);
+
+        _accountRadiusMoq.Verify(srv => srv.ActivateUsers(IsUsernames("User3")), Times.Once);
+        _accountRadiusMoq.Verify(srv => srv.DeactivateUsers(It.IsAny<IEnumerable<string>>()), Times.Never);
+
+        var states = ThresholdHistory(provider);
+
+        states.Should().HaveCount(2);
+        states[^1].Target.Should().Be(3);
+        states[^1].Value.Should().Be("activated");
+        states[^1].Description.Should().Be("موجودی بالای آستانه؛ کانفیگ‌ها فعال شد.");
+    }
+
+    [Fact]
+    public async Task Evaluate_AboveThresholdNeverDeactivated_NoRadiusCallNoHistory()
+    {
+        using var scope = App.Services.CreateScope();
+        var provider = scope.ServiceProvider;
+        provider.GetRequiredService<IOptions<ManagementOptions>>().Value.WalletDeactivationThreshold = 0;
+
+        await provider.GetRequiredService<IWalletThresholdService>().Evaluate(2);
+
+        _accountRadiusMoq.Verify(srv => srv.DeactivateUsers(It.IsAny<IEnumerable<string>>()), Times.Never);
+        _accountRadiusMoq.Verify(srv => srv.ActivateUsers(It.IsAny<IEnumerable<string>>()), Times.Never);
+        Assert.Empty(ThresholdHistory(provider));
+
+        provider.GetRequiredService<VpnAccountRepositoryMoq>()
+            .Verify(repo => repo.GetVisibleByUsers(It.IsAny<IEnumerable<int>>()), Times.Never);
+    }
+
+    [Fact]
+    public async Task Evaluate_RuleOff_Noop()
+    {
+        using var scope = App.Services.CreateScope();
+        var provider = scope.ServiceProvider;
+        provider.GetRequiredService<IOptions<ManagementOptions>>().Value.WalletDeactivationThreshold = null;
+
+        await provider.GetRequiredService<IWalletThresholdService>().Evaluate(3);
+
+        _accountRadiusMoq.Verify(srv => srv.DeactivateUsers(It.IsAny<IEnumerable<string>>()), Times.Never);
+        Assert.Empty(ThresholdHistory(provider));
+
+        provider.GetRequiredService<VpnAccountRepositoryMoq>()
+            .Verify(repo => repo.GetVisibleByUsers(It.IsAny<IEnumerable<int>>()), Times.Never);
+    }
+
+    [Fact]
+    public async Task Evaluate_OnlySuspendedAccounts_NoRadiusCall()
+    {
+        using var scope = App.Services.CreateScope();
+        var provider = scope.ServiceProvider;
+        provider.GetRequiredService<IOptions<ManagementOptions>>().Value.WalletDeactivationThreshold = 0;
+
+        provider.GetRequiredService<VpnAccountRepositoryMoq>()
+            .Data.Single(account => account.Username == "User3").Status = VpnAccountStatus.Suspended;
+
+        await provider.GetRequiredService<IWalletThresholdService>().Evaluate(3);
+
+        _accountRadiusMoq.Verify(srv => srv.DeactivateUsers(It.IsAny<IEnumerable<string>>()), Times.Never);
+        Assert.Empty(ThresholdHistory(provider));
+    }
+
+    [Fact]
+    public async Task Evaluate_RadiusFailure_RetriesLogsAndWritesNoHistory()
+    {
+        using var scope = App.Services.CreateScope();
+        var provider = scope.ServiceProvider;
+        provider.GetRequiredService<IOptions<ManagementOptions>>().Value.WalletDeactivationThreshold = 0;
+
+        _accountRadiusMoq.Setup(srv => srv.DeactivateUsers(It.IsAny<IEnumerable<string>>()))
+            .ThrowsAsync(new Exception("radius down"));
+
+        await provider.GetRequiredService<IWalletThresholdService>().Evaluate(3);
+
+        _accountRadiusMoq.Verify(srv => srv.DeactivateUsers(IsUsernames("User3")), Times.Exactly(3));
+        Assert.Empty(ThresholdHistory(provider));
+
+        _accountRadiusMoq.Setup(srv => srv.DeactivateUsers(It.IsAny<IEnumerable<string>>()))
+            .Returns(Task.CompletedTask);
+        _accountRadiusMoq.Invocations.Clear();
+
+        await provider.GetRequiredService<IWalletThresholdService>().CheckAndApply();
+
+        _accountRadiusMoq.Verify(srv => srv.DeactivateUsers(IsUsernames("User3")), Times.Once);
+
+        var state = Assert.Single(ThresholdHistory(provider), h => h.Target == 3);
+
+        state.Value.Should().Be("deactivated");
+    }
+
+    [Fact]
+    public async Task CheckAndApply_RadiusFailureForOneUser_ContinuesWithTheOthers()
+    {
+        using var scope = App.Services.CreateScope();
+        var provider = scope.ServiceProvider;
+        provider.GetRequiredService<IOptions<ManagementOptions>>().Value.WalletDeactivationThreshold = 0;
+
+        var attempts = new List<string>();
+
+        _accountRadiusMoq.Setup(srv => srv.DeactivateUsers(It.IsAny<IEnumerable<string>>()))
+            .Returns<IEnumerable<string>>(names =>
+            {
+                attempts.AddRange(names);
+
+                return names.Contains("User3")
+                    ? Task.FromException(new Exception("radius down"))
+                    : Task.CompletedTask;
+            });
+
+        await provider.GetRequiredService<IWalletThresholdService>().CheckAndApply();
+
+        attempts.Count(username => username == "User3").Should().Be(3);
+        attempts.Count(username => username == "User8").Should().Be(1);
+
+        var states = ThresholdHistory(provider);
+
+        states.Should().NotContain(h => h.Target == 3);
+        states.Should().ContainSingle(h => h.Target == 8).Which.Value.Should().Be("deactivated");
+    }
+
+    private static IEnumerable<string> IsUsernames(params string[] expected) =>
+        It.Is<IEnumerable<string>>(names => names.SequenceEqual(expected));
+
+    private static List<HistoryEntity> ThresholdHistory(IServiceProvider provider) =>
+        provider.GetRequiredService<HistoryRepositoryMoq>().Data
+            .Where(h => h.Title == IWalletThresholdService.HistoryTitle)
+            .ToList();
+
+    private sealed class InstantTimeProvider : TimeProvider
+    {
+        public override ITimer CreateTimer(TimerCallback callback, object? state, TimeSpan dueTime, TimeSpan period)
+        {
+            var timer = new InstantTimer(callback, state);
+
+            if (dueTime != Timeout.InfiniteTimeSpan)
+            {
+                _ = Task.Run(timer.Fire);
+            }
+
+            return timer;
+        }
+
+        private sealed class InstantTimer(TimerCallback callback, object? state) : ITimer
+        {
+            public bool Change(TimeSpan dueTime, TimeSpan period) => true;
+
+            public ValueTask DisposeAsync() => ValueTask.CompletedTask;
+
+            public void Dispose()
+            {
+            }
+
+            public void Fire() => callback(state);
+        }
     }
 }

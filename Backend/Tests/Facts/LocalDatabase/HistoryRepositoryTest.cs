@@ -141,13 +141,66 @@ public class HistoryRepositoryTest : OutSourceLevelServiceInitializer
         Assert.Empty(await Titles(now.AddDays(1), null));
     }
 
-    private static HistoryEntity NewHistory(int target, string title, DateTime created) => new()
+    [Fact]
+    public async Task GetLastByTitle_ForOneUser_ReturnsTheirLatestRow()
+    {
+        using var scope = App.Services.CreateScope();
+        await scope.Register<LocalDatabaseInitializer>(TestPackage1, this);
+
+        var user_repo = scope.ServiceProvider.GetRequiredService<IPanelUserRepository>();
+        var history_repo = scope.ServiceProvider.GetRequiredService<IHistoryRepository>();
+
+        var user_id = await user_repo.GetActiveUserId("User99");
+        var other_id = await user_repo.GetActiveUserId("User2");
+        Assert.NotNull(user_id);
+        Assert.NotNull(other_id);
+
+        var title = "LastByTitle";
+        var now = new DateTime(10000 * (DateTime.Now.Ticks / 10000));
+
+        HistoryEntity[] rows =
+        [
+            NewHistory(user_id!.Value, title, now.AddMinutes(-3), "first"),
+            NewHistory(other_id!.Value, title, now.AddMinutes(-2), "theirs"),
+            NewHistory(user_id!.Value, title, now.AddMinutes(-1), "second"),
+        ];
+
+        try
+        {
+            await history_repo.Save(rows);
+
+            Assert.All(rows, row => Assert.True(row.Id > 0));
+
+            var last = await history_repo.GetLastByTitle(user_id.Value, title);
+
+            Assert.NotNull(last);
+            Assert.Equal(user_id.Value, last!.Target);
+            Assert.Equal("second", last.Value);
+
+            Assert.Equal("theirs", (await history_repo.GetLastByTitle(other_id.Value, title))!.Value);
+
+            var all = await history_repo.GetLastByTitle(title);
+
+            Assert.Equal(2, all.Count);
+            Assert.Equal("second", all[user_id.Value].Value);
+            Assert.Equal("theirs", all[other_id.Value].Value);
+
+            Assert.Null(await history_repo.GetLastByTitle(user_id.Value, "NoSuchTitle"));
+            Assert.Null(await history_repo.GetLastByTitle(int.MaxValue, title));
+        }
+        finally
+        {
+            await history_repo.Delete(rows);
+        }
+    }
+
+    private static HistoryEntity NewHistory(int target, string title, DateTime created, string value = "Value") => new()
     {
         Category = EventCategory.Renewal,
         Description = "Description",
         Title = title,
         Type = EventType.Success,
-        Value = "Value",
+        Value = value,
         Price = 1200,
         Target = target,
         Created = created,

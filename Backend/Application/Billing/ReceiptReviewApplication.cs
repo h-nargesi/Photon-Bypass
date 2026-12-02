@@ -170,7 +170,7 @@ class ReceiptReviewApplication(
             Price = invoice.Payable,
         });
 
-        await WalletThresholdSrv.Value.CheckAndApply();
+        await WalletThresholdSrv.Value.Evaluate(invoice.UserId);
 
         return ApiResult.Success("رسید تایید شد.");
     }
@@ -225,7 +225,7 @@ class ReceiptReviewApplication(
 
         await NotifyRejection(invoice, cascade);
 
-        await WalletThresholdSrv.Value.CheckAndApply();
+        await WalletThresholdSrv.Value.Evaluate(invoice.UserId);
 
         return ApiResult.Success(RejectionMessage(cascade));
     }

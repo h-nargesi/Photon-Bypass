@@ -140,6 +140,7 @@ flowchart LR
 - **`InactiveAbandonedUsers`** (`AccountMonitoringService`): اکانت‌های رهاشده پس از `MaxDaysDeactivatePlanToDisable=7` روز غیرفعال می‌شوند و پس از `MaxDaysDeactivatePlanToDelete=40` روز از radius حذف می‌شوند (آبشار ۴۰روزه اکانت را `Deactivated` می‌کند — `SetDeactivated`).
 - **`DeactivateInvalidRadiusUsers`** (`AccountRadiusSyncService`): فقط اکانت‌های خودِ پنل — نام‌هایی که ردیف `PlanState` دارند (`Suspended`/`Deactivated`/`Blocked`، یا `Active` متعلق به realm دیگر = کپی قدیمی) — روی هر سرور با `SweepDeactivateUsers` غیرفعال می‌شوند (مالکیت = وجود در `PlanState`، Docs/17 D17)؛ هر نام بیرون از `PlanState` (کلاینت دستی/`probe`ی اپراتور) هرگز لمس نمی‌شود و فقط وقتی چیزی واقعاً خاموش شد یک خط لاگ نوشته می‌شود. این sweep تضمین می‌کند تعلیق/غیرفعال‌سازی مدیریتی حتی اگر sync فوری شکست خورده باشد حداکثر ظرف یک ساعت روی همه‌ی سرورها اعمال شود — و شکست سنکرونِ فوریِ آبشار بدهی (§9) را هم جبران می‌کند؛ هرگز چیزی را دوباره فعال نمی‌کند.
 - **`NotifSendServices`** (`AccountMonitoringService`): هشدار پایان پلن به‌صورت ایمیل/واتساپ با throttle `DelayBetweenWarnings=20h` — لیست ورودی از قبل `Status is not (Deactivated or Blocked)` فیلتر می‌شود.
+- بلوک چهار شاخه‌ی موازی داخل try/catch است: شکست هر شاخه فقط `Log.Error` می‌دهد و بقیه‌ی شاخه‌ها (که `Task.WhenAll` منتظرشان مانده) اجرا شده‌اند؛ **قاعده‌ی آستانه‌ی کیف پول (`WalletThresholdService.CheckAndApply`) بعد از بلوک موازی همیشه اجرا می‌شود** (Docs/15 تصمیم ۶، O1).
 
 ```mermaid
 flowchart TB
@@ -169,7 +170,7 @@ flowchart TB
 - بعد از ذخیره، sync فوری best-effort (`ActivateUsers`/`DeactivateUsers`) فقط روی اکانت‌های تغییرکرده داخل try/catch اجرا می‌شود — شکست فقط `Log.Error` می‌دهد و sweep ساعتی آشتی می‌کند؛ بستن اتصال‌های زنده کار خود سرور مدیریت کاربر است (D-D).
 - ترنزیشن‌های درگیر `Deactivated` کش `TargetArea|{username}` را بی‌اعتبر می‌کنند.
 - قاعده‌ی نگاشت در کد: «portal-accessible» = `Status in (0,1)` (لاگین/دسترسی/بازیابی رمز) و «VPN-valid» = `Status = 0` (کانفیگ فعال، برآورد ظرفیت، قاعده‌ی آستانه‌ی کیف پول).
-- قاعده‌ی کیف پول (`WalletThresholdService`): فقط اکانت‌های `Active` را لمس می‌کند — بازیابی موجودی هرگز VPNِ تعلیق‌شده توسط مدیر یا مسدودِ بدهی را روشن نمی‌کند.
+- قاعده‌ی کیف پول (`WalletThresholdService`): فقط اکانت‌های `Active` را لمس می‌کند — بازیابی موجودی هرگز VPNِ تعلیق‌شده توسط مدیر یا مسدودِ بدهی را روشن نمی‌کند. دو مسیر دارد: تور ساعتی `CheckAndApply` (فقط گذارها) و ارزیابی رویدادیِ `Evaluate(payer)` بعد از هر رخداد مالی — داخل `IAccountSettlementGate`، همیشه اعمال، History فقط در گذار، فرمان Radius با retry و best-effort (Docs/15 تصمیم ۶؛ Docs/04).
 
 ## 9. Receipt review + debt cascade (بررسی رسید و آبشار بدهی — Docs/15 فاز بررسی)
 

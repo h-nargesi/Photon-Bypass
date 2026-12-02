@@ -92,7 +92,7 @@
 ### فاز ۳ — تراکنش شفاف ادمین + تاریخچه کیف پول
 
 13. ~~اسکریپت `WalletActor.sql`: `ALTER TABLE Wallet ADD ActorId INT NULL`~~ — اجرا شد به‌شکل قرارداد fresh-install: ستون `ActorId INT NULL` + `FK→Account` داخل `CREATE TABLE` در `Wallet.sql` تاشو شد؛ `WalletEntity.ActorId`.
-14. `WalletController`: `POST /api/wallet/adjust` (Admin: `{target, direction, amount>0, description!}` → ردیف Completed با ActorId + `WalletThresholdSrv.CheckAndApply()`)؛ `GET /api/wallet/history?target=&page=` (خودِ صاحب حساب با `AllowSelfService`، یا ادمین — **مدیر به کیف زیر دست‌ها دسترسی ندارد**).
+14. `WalletController`: `POST /api/wallet/adjust` (Admin: `{target, direction, amount>0, description!}` → ردیف Completed با ActorId + ارزیابی آستانه‌ی کیف پول همان پرداخت‌کننده — از ۱۴۰۵/۰۹/۱۱ `WalletThresholdSrv.Evaluate(target)` داخل `IAccountSettlementGate`؛ قبلاً `CheckAndApply()` سراسری، Docs/15 تصمیم ۶)؛ `GET /api/wallet/history?target=&page=` (خودِ صاحب حساب با `AllowSelfService`، یا ادمین — **مدیر به کیف زیر دست‌ها دسترسی ندارد**).
 15. `IWalletRepository.GetHistory(accountId, paging)` + کوئری Dapper صفحه‌بندی سمت سرور.
 
 ### فاز ۴ — لیست و مدیریت کاربران

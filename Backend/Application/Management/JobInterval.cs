@@ -61,11 +61,18 @@ public class JobInterval(IServiceProvider service_provider) : IJob
             .Where(plan => plan.Status is not (VpnAccountStatus.Deactivated or VpnAccountStatus.Blocked))
             .ToList();
 
-        await Task.WhenAll(
-            account_mng_srv_1.NotifSendServices(monitored_list),
-            account_radius_srv.DeactivateInvalidRadiusUsers(plan_state_list),
-            account_mng_srv_2.InactiveAbandonedUsers(monitored_list),
-            server_mng_srv.CheckUserServerBalance());
+        try
+        {
+            await Task.WhenAll(
+                account_mng_srv_1.NotifSendServices(monitored_list),
+                account_radius_srv.DeactivateInvalidRadiusUsers(plan_state_list),
+                account_mng_srv_2.InactiveAbandonedUsers(monitored_list),
+                server_mng_srv.CheckUserServerBalance());
+        }
+        catch (Exception error)
+        {
+            Log.Error(error, "A parallel JobInterval branch failed; the rest of JobInterval continues.");
+        }
 
         await RunWalletThresholdRule(scope_main);
     }

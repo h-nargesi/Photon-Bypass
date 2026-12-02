@@ -1,9 +1,11 @@
 using FluentAssertions;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Options;
 using Moq;
 using PhotonBypass.Application.Account;
 using PhotonBypass.Application.Billing;
+using PhotonBypass.Application.Management;
 using PhotonBypass.Application.Management.Model;
 using PhotonBypass.Domain;
 using PhotonBypass.Domain.Account;
@@ -33,6 +35,13 @@ namespace PhotonBypass.Test.Facts.Application;
 /// </summary>
 public class ReceiptReviewTest : UnitLevelServiceInitializer
 {
+    private readonly Mock<IWalletThresholdService> _walletThresholdMoq = new();
+
+    protected override void AddClassTestServices(IHostApplicationBuilder builder)
+    {
+        builder.Services.AddTransient(_ => _walletThresholdMoq.Object);
+    }
+
     private const int PayerId = 10;
 
     private const int AdminId = 99;
@@ -760,6 +769,27 @@ public class ReceiptReviewTest : UnitLevelServiceInitializer
         Assert.Equal(PayerId, unblocked.VpnAccountId);
         Assert.Equal(EventCategory.Security, unblocked.Category);
         Assert.Equal(EventType.Information, unblocked.Type);
+    }
+
+    [Fact]
+    public async Task Review_ApproveAndReject_EvaluateThePayer()
+    {
+        using var scope = App.Services.CreateScope();
+        var provider = scope.ServiceProvider;
+        var review = provider.GetRequiredService<IReceiptReviewApplication>();
+
+        var approved_code = await RegisterReceiptAsync(provider, 500);
+        var rejected_code = await RegisterReceiptAsync(provider, 700);
+
+        LoginAdmin(provider);
+
+        _walletThresholdMoq.Invocations.Clear();
+
+        (await review.Approve(approved_code)).Code.Should().Be(200);
+        (await review.Reject(rejected_code)).Code.Should().Be(200);
+
+        _walletThresholdMoq.Verify(srv => srv.Evaluate(PayerId), Times.Exactly(2));
+        _walletThresholdMoq.Verify(srv => srv.CheckAndApply(), Times.Never);
     }
 
     [Fact]

@@ -1,6 +1,9 @@
 using FluentAssertions;
+using Microsoft.Extensions.Hosting;
+using Moq;
 using PhotonBypass.Application.Account;
 using PhotonBypass.Application.Billing;
+using PhotonBypass.Application.Management;
 using PhotonBypass.Domain;
 using PhotonBypass.Domain.Account;
 using PhotonBypass.Domain.Account.Entity;
@@ -19,6 +22,13 @@ namespace PhotonBypass.Test.Facts.Application;
 /// </summary>
 public class WalletApplicationTest : UnitLevelServiceInitializer
 {
+    private readonly Mock<IWalletThresholdService> _walletThresholdMoq = new();
+
+    protected override void AddClassTestServices(IHostApplicationBuilder builder)
+    {
+        builder.Services.AddTransient(_ => _walletThresholdMoq.Object);
+    }
+
     [Fact]
     public async Task Adjust_RecordsCompletedRowWithActor()
     {
@@ -61,6 +71,35 @@ public class WalletApplicationTest : UnitLevelServiceInitializer
 
         Assert.Equal(2, result.Code / 100);
         Assert.True(await wallet_repo.GetBalance(4) < 0);
+    }
+
+    [Fact]
+    public async Task Adjust_EvaluatesTheTargetPayer_AfterTheRowIsSaved()
+    {
+        using var scope = App.Services.CreateScope();
+        var job_context = scope.ServiceProvider.GetRequiredService<IJobContext>();
+        var account_moq = scope.ServiceProvider.GetRequiredService<PanelUserRepositoryMoq>();
+        var wallet_repo = scope.ServiceProvider.GetRequiredService<IWalletRepository>();
+        var application = scope.ServiceProvider.GetRequiredService<IWalletApplication>();
+
+        account_moq.Data["User99"].Role = AccountRole.Admin;
+        job_context.InjectJobContext(99, "User99", "User2");
+
+        var before = await wallet_repo.GetBalance(2);
+        var balance_at_evaluate = int.MinValue;
+
+        _walletThresholdMoq.Setup(srv => srv.Evaluate(2))
+            .Returns(async () =>
+            {
+                balance_at_evaluate = await wallet_repo.GetBalance(2);
+            });
+
+        var result = await application.Adjust(BalanceDirection.Debit, 100, "تصحیح حساب");
+
+        Assert.Equal(2, result.Code / 100);
+        Assert.Equal(before - 100, balance_at_evaluate);
+        _walletThresholdMoq.Verify(srv => srv.Evaluate(2), Times.Once);
+        _walletThresholdMoq.Verify(srv => srv.CheckAndApply(), Times.Never);
     }
 
     [Fact]
