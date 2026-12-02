@@ -18,17 +18,30 @@ namespace PhotonBypass.Application.Management;
 
 /// <summary>
 /// Admin server CRUD (Docs/20 phase 5, D8). The list returns scalar fields
-/// plus a has-config flag — the stored (protected) config never leaves the
-/// server (write-without-read). Boundary of Docs/16: nothing here touches the
-/// keyed dispatch, adapters or <see cref="ServerFeature"/> itself.
+/// plus a has-config flag and the transport — the stored config never leaves
+/// the server. The config modal reads a <em>masked</em> copy and writes back a
+/// merge on it (Docs/20 D3), and the SSH private key never travels inside a
+/// config: it has its own endpoint and its own payload field (D5). The configs
+/// live as files through <see cref="IServerConfigStore"/> (D7) and are written
+/// only here — never through the entity. Boundary of Docs/16: nothing here
+/// touches the keyed dispatch, adapters or <see cref="ServerFeature"/> itself.
 /// </summary>
 public interface IServerCrudApplication
 {
     Task<ApiResult<List<ServerRowModel>>> GetList();
 
+    /// <summary>The masked config of one row (D2–D3): secrets masked, the private key omitted.</summary>
+    Task<ApiResult<ServerConfigModel>> GetConfig(int id);
+
     Task<ApiResult> Create(SaveServerModel model);
 
     Task<ApiResult> Update(SaveServerModel model);
+
+    /// <summary>Replaces the config of an existing row; masks keep the stored secrets, the stored key is kept (D3).</summary>
+    Task<ApiResult> SetConfig(SetServerConfigModel model);
+
+    /// <summary>Stores or removes the private key of an existing row (D5).</summary>
+    Task<ApiResult> SetSshKey(SetServerSshKeyModel model);
 
     Task<ApiResult> SetActive(int id, bool active);
 }
@@ -37,14 +50,13 @@ class ServerCrudApplication(
     IServerRepository server_repo,
     Lazy<IRealmRepository> realm_repo,
     Lazy<IVpnAccountRepository> vpn_account_repo,
-    Lazy<ISelfServiceGuard> self_service_guard) : IServerCrudApplication
+    Lazy<ISelfServiceGuard> self_service_guard,
+    IServerConfigStore config_store) : IServerCrudApplication
 {
     // mirror the Server table column sizes (Database/LocalDatabase/Server.sql)
     private const int NameMaxLength = 15;
 
     private const int DomainMaxLength = 255;
-
-    private const int ConfigMaxLength = 4000;
 
     /// <summary>
     /// Upper bound of <see cref="ServerEntity.CapacityBytes"/> (1 PiB): the admin form takes
@@ -55,6 +67,12 @@ class ServerCrudApplication(
     /// <summary>The service address every tunnel-mode server row carries (Docs/25 §4.1).</summary>
     private const string LoopbackAddress = "127.0.0.1";
 
+    private const string InvalidIdMessage = "شناسه سرور نامعتبر است!";
+
+    private const string NotFoundMessage = "سرور پیدا نشد!";
+
+    private const string MissingConfigMessage = "کانفیگ ارسالی الزامی است!";
+
     private IServerRepository ServerRepo { get; } = server_repo;
 
     private Lazy<IRealmRepository> RealmRepo { get; } = realm_repo;
@@ -62,6 +80,8 @@ class ServerCrudApplication(
     private Lazy<IVpnAccountRepository> VpnAccountRepo { get; } = vpn_account_repo;
 
     private Lazy<ISelfServiceGuard> SelfServiceGuard { get; } = self_service_guard;
+
+    private IServerConfigStore Store { get; } = config_store;
 
     public async Task<ApiResult<List<ServerRowModel>>> GetList()
     {
@@ -84,7 +104,9 @@ class ServerCrudApplication(
             MaxClients = server.MaxClients,
             OsType = server.OsType,
             Features = server.Features,
-            HasConfig = server.JsonConfig != null,
+            HasConfig = Store.Exists(server.Id),
+            // the transport lives inside the config; the list carries only its name
+            Transport = server.Config?.Transport ?? ServerTransport.Direct,
             Created = server.Created,
             CreatedTitle = server.Created.ToPersianString(),
         });
@@ -92,11 +114,37 @@ class ServerCrudApplication(
         return ApiResult<List<ServerRowModel>>.Success([.. items]);
     }
 
+    public async Task<ApiResult<ServerConfigModel>> GetConfig(int id)
+    {
+        await RequireAdmin();
+
+        RequireId(id);
+
+        RequireRow(await ServerRepo.GetServerById(id), id);
+
+        var config = await Store.ReadAsync(id);
+
+        return ApiResult<ServerConfigModel>.Success(new ServerConfigModel
+        {
+            // Exists tells a stored-but-unreadable file apart from none (D6)
+            HasConfig = Store.Exists(id),
+            HasSshKey = Store.HasSshKey(id),
+            Config = config == null ? null : ServerConfigMask.Mask(config),
+        });
+    }
+
     public async Task<ApiResult> Create(SaveServerModel model)
     {
         await RequireAdmin();
 
+        CheckKeyChannel(model);
         model = Normalize(model);
+
+        if (model.Config != null)
+        {
+            // nothing is stored yet: a mask becomes null and the key comes from the key channel
+            model.Config = MergeConfig(model.Config, stored: null, stored_key: null, sent_key: model.SshKey);
+        }
 
         await Validate(model, exclude_id: 0);
 
@@ -115,12 +163,14 @@ class ServerCrudApplication(
             Features = model.Features,
         };
 
-        ApplyConfig(server, model.Config);
-
+        // the row first (its identity id names the files), then the files: a
+        // failed file write surfaces and leaves a valid row without config
         await ServerRepo.Save(server);
 
-        Log.Information("Server created by admin: id={0}, name={1}, realm={2}, features={3}",
-            server.Id, server.Name, server.RealmId, server.Features);
+        if (model.Config != null) await WriteConfigAsync(server, model.Config);
+
+        Log.Information("Server created by admin: id={0}, name={1}, realm={2}, features={3}, transport={4}",
+            server.Id, server.Name, server.RealmId, server.Features, model.Config?.Transport);
 
         return ApiResult.Success("سرور ساخته شد.");
     }
@@ -131,15 +181,24 @@ class ServerCrudApplication(
 
         if (model.Id < 1)
         {
-            throw new UserException("شناسه سرور نامعتبر است!", $"Server update requires an id: {model.Id}");
+            throw new UserException(InvalidIdMessage, $"Server update requires an id: {model.Id}");
         }
+
+        CheckKeyChannel(model);
+
+        // the stored config is needed before the validation: masks merge on it
+        // and the tunnel rules run on the merged result
+        var server = RequireRow(await ServerRepo.GetServerById(model.Id), model.Id);
 
         model = Normalize(model);
 
-        await Validate(model, exclude_id: model.Id);
+        if (model.Config != null)
+        {
+            model.Config = MergeConfig(model.Config, stored: server.Config, stored_key: await Store.ReadKeyAsync(server.Id),
+                sent_key: model.SshKey);
+        }
 
-        var server = await ServerRepo.GetServerById(model.Id)
-                     ?? throw new UserException("سرور پیدا نشد!", $"Server not found. id:{model.Id}");
+        await Validate(model, exclude_id: model.Id);
 
         await EnsureRealmMoveAllowed(server, model.RealmId);
 
@@ -154,11 +213,10 @@ class ServerCrudApplication(
         server.OsType = model.OsType;
         server.Features = model.Features;
 
-        // null config keeps the stored protected blob byte-for-byte — it is
-        // never decrypted or returned (Docs/20 phase 5: write-without-read)
-        ApplyConfig(server, model.Config);
-
         await ServerRepo.Save(server);
+
+        // a null config keeps the stored files untouched (Docs/20 phase 5: write-without-read)
+        if (model.Config != null) await WriteConfigAsync(server, model.Config);
 
         Log.Information("Server updated by admin: id={0}, name={1}, realm={2}, features={3}",
             server.Id, server.Name, server.RealmId, server.Features);
@@ -166,17 +224,68 @@ class ServerCrudApplication(
         return ApiResult.Success("سرور به‌روزرسانی شد.");
     }
 
+    public async Task<ApiResult> SetConfig(SetServerConfigModel model)
+    {
+        await RequireAdmin();
+
+        RequireId(model.Id);
+
+        if (model.Config == null)
+        {
+            throw new UserException(MissingConfigMessage, "set-config requires a config.");
+        }
+
+        ServerConfigMask.RejectInlineKey(model.Config);
+
+        var server = RequireRow(await ServerRepo.GetServerById(model.Id), model.Id);
+
+        // the stored key is carried over: the config modal never touches it (D5)
+        var merged = MergeConfig(model.Config, stored: server.Config, stored_key: await Store.ReadKeyAsync(server.Id), sent_key: null);
+
+        var form = NormalizeConfig(new SaveServerModel { Name = server.Name, Features = server.Features, Config = merged });
+
+        ValidateConfiguration(form);
+
+        await WriteConfigAsync(server, merged);
+
+        Log.Information("Server config replaced by admin: id={0}, name={1}, transport={2}",
+            server.Id, server.Name, merged.Transport);
+
+        return ApiResult.Success("کانفیگ سرور ذخیره شد.");
+    }
+
+    public async Task<ApiResult> SetSshKey(SetServerSshKeyModel model)
+    {
+        await RequireAdmin();
+
+        RequireId(model.Id);
+
+        var server = RequireRow(await ServerRepo.GetServerById(model.Id), model.Id);
+
+        var key = ServerConfigMask.NormalizeKey(model.PrivateKey);
+
+        if (key == null && server.Config?.Transport == ServerTransport.SshTunnel)
+        {
+            throw new UserException(
+                "سرور در حالت تانل بدون کلید خصوصی نمی‌ماند؛ ابتدا نحوه‌ی اتصال را تغییر دهید!",
+                $"Removing the private key of a tunnel row is refused; switch the transport first. server={server.Id}");
+        }
+
+        await Store.WriteKeyAsync(server.Id, key);
+
+        Log.Information("Server ssh key {0} by admin: id={1}, name={2}", key == null ? "removed" : "replaced",
+            server.Id, server.Name);
+
+        return ApiResult.Success(key == null ? "کلید خصوصی SSH حذف شد." : "کلید خصوصی SSH ذخیره شد.");
+    }
+
     public async Task<ApiResult> SetActive(int id, bool active)
     {
         await RequireAdmin();
 
-        if (id < 1)
-        {
-            throw new UserException("شناسه سرور نامعتبر است!", $"Invalid server id: {id}");
-        }
+        RequireId(id);
 
-        var server = await ServerRepo.GetServerById(id)
-                     ?? throw new UserException("سرور پیدا نشد!", $"Server not found. id:{id}");
+        var server = RequireRow(await ServerRepo.GetServerById(id), id);
 
         if (active)
         {
@@ -258,12 +367,60 @@ class ServerCrudApplication(
         }
     }
 
+    private static void RequireId(int id)
+    {
+        if (id < 1)
+        {
+            throw new UserException(InvalidIdMessage, $"Invalid server id: {id}");
+        }
+    }
+
+    private static ServerEntity RequireRow(ServerEntity? server, int id) =>
+        server ?? throw new UserException(NotFoundMessage, $"Server not found. id:{id}");
+
+    /// <summary>
+    /// The key never travels inside a config (D5): an inline one is refused,
+    /// and a key sent beside a config needs that config — it is stored in it.
+    /// </summary>
+    private static void CheckKeyChannel(SaveServerModel model)
+    {
+        ServerConfigMask.RejectInlineKey(model.Config);
+
+        if (model.SshKey != null && model.Config == null)
+        {
+            throw new UserException(MissingConfigMessage, "An sshKey is only accepted beside a config.");
+        }
+    }
+
+    /// <summary>
+    /// The config that will be stored for a row: masks restored on the stored
+    /// one, and the effective key in place — a sent key wins (a blank removes
+    /// it), none sent keeps the stored one. The stored key comes from its own
+    /// file, so it survives even a row that has no config yet (Docs/20 D5, D7).
+    /// </summary>
+    private static ServerConfiguration MergeConfig(ServerConfiguration sent, ServerConfiguration? stored, string? stored_key, string? sent_key)
+    {
+        var merged = ServerConfigMask.Restore(sent, stored);
+
+        if (merged.SshConfig != null)
+        {
+            merged.SshConfig.PrivateKey = sent_key == null ? stored_key : ServerConfigMask.NormalizeKey(sent_key);
+        }
+
+        return merged;
+    }
+
     private static SaveServerModel Normalize(SaveServerModel model)
     {
         model.IpAddress = model.IpAddress?.Trim() ?? string.Empty;
         model.Name = model.Name?.Trim() ?? string.Empty;
         model.DomainName = model.DomainName?.Trim() ?? string.Empty;
 
+        return NormalizeConfig(model);
+    }
+
+    private static SaveServerModel NormalizeConfig(SaveServerModel model)
+    {
         if (model.Config?.SshConfig is { } ssh)
         {
             // the stored pin is canonical whatever shape it was pasted in (Docs/25 §4.6)
@@ -301,6 +458,12 @@ class ServerCrudApplication(
             {
                 throw new UserException("برای حالت تانل، کاربر SSH الزامی است!",
                     $"SshTunnel requires SshConfig with a Username: server '{model.Name}'");
+            }
+
+            if (string.IsNullOrWhiteSpace(ssh.PrivateKey))
+            {
+                throw new UserException("برای حالت تانل، فایل کلید خصوصی SSH را آپلود کنید!",
+                    $"SshTunnel requires an uploaded OpenSSH private key (Docs/20 D5): server '{model.Name}'");
             }
 
             if (!SshTunnelConfig.HasOpenSshKey(ssh.PrivateKey))
@@ -448,18 +611,15 @@ class ServerCrudApplication(
             $"Duplicate server domain: {model.DomainName}", 409);
     }
 
-    private static void ApplyConfig(ServerEntity server, ServerConfiguration? config)
+    /// <summary>
+    /// The config of a row as files (Docs/20 D7, D9): the config file without
+    /// the key, then the key file — a blank key removes it, so both always
+    /// describe the same state.
+    /// </summary>
+    private async Task WriteConfigAsync(ServerEntity server, ServerConfiguration config)
     {
-        if (config == null) return;
-
-        // re-protect from the sent JSON; the old blob is simply replaced
-        server.Config = config;
-
-        if (server.JsonConfig!.Length > ConfigMaxLength)
-        {
-            throw new UserException("حجم کانفیگ ارسالی بیش از حد مجاز است!",
-                $"Protected server config exceeds varchar({ConfigMaxLength}): {server.JsonConfig.Length}");
-        }
+        await Store.WriteAsync(server.Id, config);
+        await Store.WriteKeyAsync(server.Id, config.SshConfig?.PrivateKey);
     }
 
     private static bool IsValidIPv4(string ip)

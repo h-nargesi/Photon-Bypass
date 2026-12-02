@@ -13,6 +13,9 @@ public static partial class SshTunnelConfig
 {
     public const string OpenSshKeyHeader = "-----BEGIN OPENSSH PRIVATE KEY-----";
 
+    /// <summary>Upper bound of an uploaded private key; a real OpenSSH key is a few KB.</summary>
+    public const int MaxKeyBytes = 64 * 1024;
+
     public static string NormalizeHostKeyPin(string? pin) => (pin ?? string.Empty).Trim().TrimEnd('=');
 
     public static bool IsValidHostKeyPin(string? pin) => HostKeyPinPattern().IsMatch(NormalizeHostKeyPin(pin));

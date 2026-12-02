@@ -6,9 +6,11 @@ import { provideRouter } from '@angular/router';
 import {
   OperatingSystem,
   RealmRow,
+  ServerConfigModel,
   ServerConnectionReport,
   ServerFeature,
   ServerRow,
+  SERVER_CONFIG_MASK,
   ServerTransport,
 } from '../../@models';
 import { API_BASE_URL, BYTES_PER_GIGABYTE, printCapacity } from '../../@services';
@@ -32,10 +34,25 @@ describe('ServersComponent (Docs/20 phase 6)', () => {
       osType: OperatingSystem.Mikrotik,
       features: ServerFeature.UserManager | ServerFeature.Ovpn,
       hasConfig: true,
+      transport: 'SshTunnel',
       created: 1700000000000,
       createdTitle: '۱۴۰۲/۰۸/۰۱',
     },
   ];
+
+  const OPENSSH_KEY =
+    '-----BEGIN OPENSSH PRIVATE KEY-----\nb3BlbnNzaC1rZXktdjEAAAAABG5vbmUAAAAEbm9uZQAAAAAAAAABAAABFwAAAAdzc2gtZW\nQ255MTkAAAAA\n-----END OPENSSH PRIVATE KEY-----';
+
+  /// What the config endpoint returns for a tunnel row: the secrets masked, no `privateKey` entry.
+  const maskedConfig = (): ServerConfigModel => ({
+    hasConfig: true,
+    hasSshKey: true,
+    config: {
+      transport: 'SshTunnel',
+      sshConfig: { username: 'panel', port: 22, passPhrase: SERVER_CONFIG_MASK, hostKeySha256: 'SHA256:AAAA' },
+      webApiConfig: { hostName: '127.0.0.1', port: 2053, username: 'admin', password: SERVER_CONFIG_MASK },
+    },
+  });
 
   const flushList = (realms: RealmRow[] = []) => {
     http
@@ -48,6 +65,22 @@ describe('ServersComponent (Docs/20 phase 6)', () => {
         req => req.method === 'GET' && req.url === '/api/realm/list',
       )
       .flush({ code: 200, data: realms }, { status: 200, statusText: 'OK' });
+  };
+
+  const OK = { status: 200, statusText: 'OK' };
+
+  /** Opens the config modal of row 7 and answers the masked read. */
+  const openConfig = (model: ServerConfigModel = maskedConfig()) => {
+    component.openConfig(rows[0]);
+    http
+      .expectOne(req => req.method === 'GET' && req.url === '/api/server/config?id=7')
+      .flush({ code: 200, data: model }, OK);
+  };
+
+  /** A chosen file input: the file is read in the browser, so a stub with `text()` is enough. */
+  const keyEvent = (text: string, name = 'panel.key'): { event: Event; input: { value: string } } => {
+    const input = { value: 'C:\\fakepath\\' + name, files: [{ name, text: () => Promise.resolve(text) }] };
+    return { event: { target: input } as unknown as Event, input };
   };
 
   beforeEach(() => {
@@ -71,7 +104,7 @@ describe('ServersComponent (Docs/20 phase 6)', () => {
     localStorage.clear();
   });
 
-  it('the create form shows transport, config, L2TP and the realm menu', () => {
+  it('the create form shows transport, config, the key row, L2TP and the realm menu', () => {
     fixture.detectChanges();
     flushList([
       { id: 1, name: 'main', title: 'سرور اصلی', isActive: true, capacityOverrideBytes: null, created: 0, createdTitle: '' },
@@ -87,6 +120,9 @@ describe('ServersComponent (Docs/20 phase 6)', () => {
     expect(text).toContain('تانل SSH');
     expect(text).toContain('مستقیم (Direct)');
     expect(text).toContain('کانفیگ سرور (JSON)');
+    expect(text).toContain('کلید خصوصی SSH');
+    expect(text).toContain('بدون کلید');
+    expect(text).not.toContain('privateKey');
     expect(text).toContain('L2TP');
     expect(text).toContain('IKEv2');
     expect(text).toContain('SSTP');
@@ -101,7 +137,13 @@ describe('ServersComponent (Docs/20 phase 6)', () => {
     expect(text).toContain('تست اتصال همین فرم');
     expect(text).toContain('main — سرور اصلی');
     expect(text).toContain('old (غیرفعال)');
-    expect(fixture.nativeElement.querySelector('textarea')).not.toBeNull();
+    const modal = fixture.nativeElement.querySelector('c-modal.server-form');
+
+    expect(modal.querySelector('textarea')).not.toBeNull();
+    const key_input = modal.querySelector('input[type="file"]') as HTMLInputElement;
+
+    expect(key_input).not.toBeNull();
+    expect(key_input.accept).toContain('.key');
     expect(fixture.nativeElement.querySelectorAll('input[id^="feature"]').length).toBe(component.feature_flags.length);
 
     component.feature_state[ServerFeature.Xui] = true;
@@ -136,13 +178,21 @@ describe('ServersComponent (Docs/20 phase 6)', () => {
     expect(getComputedStyle(body).minHeight).toBe('0px');
     expect(body.scrollHeight).toBeGreaterThan(body.clientHeight);
 
-    body.scrollTop = body.scrollHeight;
+    // the key row follows the box, so the very bottom shows that row; the box itself
+    // scrolls into view as a whole — nothing of it stays clipped by the dialog
+    textarea.scrollIntoView({ block: 'nearest' });
     const contentRect = content.getBoundingClientRect();
     const areaRect = textarea.getBoundingClientRect();
 
     expect(areaRect.height).toBeGreaterThan(0);
     expect(areaRect.bottom).toBeLessThanOrEqual(contentRect.bottom + 2);
     expect(areaRect.top).toBeGreaterThanOrEqual(contentRect.top);
+
+    body.scrollTop = body.scrollHeight;
+    const keyRow = modal.querySelector('input[type="file"]')!.getBoundingClientRect();
+
+    expect(keyRow.bottom).toBeLessThanOrEqual(contentRect.bottom + 2);
+    expect(keyRow.top).toBeGreaterThanOrEqual(contentRect.top);
   });
 
   it('saving a realm sends null for automatic capacity and zero when closed', () => {
@@ -296,6 +346,8 @@ describe('ServersComponent (Docs/20 phase 6)', () => {
     );
   });
 
+  // --- edit modal: scalars only, the config has its own modal (Docs/20 D4) ---
+
   it('edit pre-fills the capacity in gigabytes and keeps the stored bytes on an unrelated edit', () => {
     fixture.detectChanges();
     flushList();
@@ -319,6 +371,8 @@ describe('ServersComponent (Docs/20 phase 6)', () => {
     expect(request.request.body['id']).toBe(9);
     expect(request.request.body['capacityBytes']).toBe(1_073_741_825);
     expect(request.request.body['domainName']).toBe('odd.example.com');
+    expect(request.request.body['config']).toBeUndefined();
+    expect(request.request.body['sshKey']).toBeUndefined();
     request.flush(
       { code: 200, message: 'ذخیره شد' },
       { status: 200, statusText: 'OK' },
@@ -327,28 +381,71 @@ describe('ServersComponent (Docs/20 phase 6)', () => {
     flushList();
   });
 
-  it('update with an empty config box keeps the stored blob (config omitted)', () => {
+  it('the edit modal has no config box: it shows the stored transport, the has-config badge and the way to the config modal', () => {
+    fixture.detectChanges();
+    flushList();
+
+    component.openEdit(rows[0]);
+    fixture.detectChanges();
+
+    const modal: HTMLElement = fixture.nativeElement.querySelector('c-modal.server-form');
+
+    expect(modal.querySelector('textarea')).toBeNull();
+    expect(modal.querySelectorAll('select').length).toBe(2); // realm + os: no transport selector either
+    expect(component.config_text).toBe('');
+    expect(component.transport).toBe(ServerTransport.Direct);
+
+    const text: string = modal.textContent ?? '';
+    const transport_input = modal.querySelector('input[readonly]') as HTMLInputElement;
+
+    expect(transport_input.value).toBe('تانل SSH (SshTunnel)');
+    expect(text).toContain('نحوه‌ی اتصال بخشی از کانفیگ است');
+    expect(text).toContain('کانفیگ دارد');
+    expect(text).toContain('کانفیگ سرور');
+    expect(text).not.toContain('کانفیگ جدید');
+    expect(text).toContain('بدون کلید');
+
+    // the row's config-less twin
+    component.openEdit({ ...rows[0], hasConfig: false, transport: 'Direct' });
+    fixture.detectChanges();
+
+    expect(modal.textContent).toContain('بدون کانفیگ');
+    expect((modal.querySelector('input[readonly]') as HTMLInputElement).value).toBe('مستقیم (Direct)');
+  });
+
+  it('the edit modal test posts the scalars against the stored config, and no config is ever sent', () => {
     fixture.detectChanges();
     flushList();
 
     component.openEdit(rows[0]);
     component.domain_name = 'changed.example.com';
-    component.config_text = '';
-    component.submit();
+    component.testForm();
 
     const request = http.expectOne(
-      req => req.method === 'POST' && req.url === '/api/server/update',
-    );
-    expect(request.request.body['id']).toBe(7);
-    expect(request.request.body['config']).toBeUndefined();
-    expect(request.request.body['domainName']).toBe('changed.example.com');
-    expect(request.request.body['features']).toBe(rows[0].features);
-    request.flush(
-      { code: 200, message: 'ذخیره شد' },
-      { status: 200, statusText: 'OK' },
+      req => req.method === 'POST' && req.url === '/api/server/test-connection',
     );
 
-    flushList();
+    expect(request.request.body).toEqual({
+      id: 7,
+      realmId: 1,
+      ipAddress: '10.0.0.1',
+      name: 'nas-1',
+      domainName: 'changed.example.com',
+      capacityBytes: rows[0].capacityBytes,
+      maxClients: null,
+      osType: OperatingSystem.Mikrotik,
+      features: rows[0].features,
+    });
+
+    http.expectNone(req => req.url === '/api/server/update' || req.url === '/api/server/create');
+
+    request.flush({ code: 200, data: report_of([{ step: 'tcp', passed: true, detail: 'پورت ۲۲' }]) }, OK);
+
+    expect(component.test_state).toBe('passed');
+    expect(component.test_visible).toBeTrue();
+    expect(component.edit_visible).toBeTrue();
+    // the edit modal has no box to write a discovered key into
+    expect(component.can_apply_host_key).toBeFalse();
   });
 
   it('x-ui rows carry the client cap; dropping the Xui bit clears it', () => {
@@ -407,12 +504,10 @@ describe('ServersComponent (Docs/20 phase 6)', () => {
 
   const report_body = (report: ServerConnectionReport) => ({ code: 200, data: report });
 
-  const OK = { status: 200, statusText: 'OK' };
-
   const TEST_URL = (req: HttpRequest<unknown>) =>
     req.method === 'POST' && req.url === '/api/server/test-connection';
 
-  it('the tunnel selector fills an empty config box with the tunnel template', () => {
+  it('the tunnel selector fills an empty config box with the tunnel template — no key entry in it', () => {
     fixture.detectChanges();
     flushList();
 
@@ -425,7 +520,6 @@ describe('ServersComponent (Docs/20 phase 6)', () => {
       sshConfig: {
         username: '',
         port: 22,
-        privateKey: '-----BEGIN OPENSSH PRIVATE KEY-----\n...\n-----END OPENSSH PRIVATE KEY-----',
         hostKeySha256: 'SHA256:',
       },
       webApiConfig: { hostName: '127.0.0.1', port: 2053, username: '', password: '' },
@@ -493,43 +587,11 @@ describe('ServersComponent (Docs/20 phase 6)', () => {
       sshConfig: { username: 'panel' },
       transport: 'SshTunnel',
     });
+    expect(request.request.body['sshKey']).toBeUndefined();
 
     request.flush({ code: 200, message: 'ساخته شد' }, { status: 200, statusText: 'OK' });
 
     flushList();
-  });
-
-  it('test-connection posts the unsaved form; nothing is saved and an empty box keeps the config omitted', () => {
-    fixture.detectChanges();
-    flushList();
-
-    component.openEdit(rows[0]);
-    component.domain_name = 'changed.example.com';
-    component.testForm();
-
-    const request = http.expectOne(
-      req => req.method === 'POST' && req.url === '/api/server/test-connection',
-    );
-
-    expect(request.request.body).toEqual({
-      id: 7,
-      realmId: 1,
-      ipAddress: '10.0.0.1',
-      name: 'nas-1',
-      domainName: 'changed.example.com',
-      capacityBytes: rows[0].capacityBytes,
-      maxClients: null,
-      osType: OperatingSystem.Mikrotik,
-      features: rows[0].features,
-    });
-
-    http.expectNone(req => req.url === '/api/server/update' || req.url === '/api/server/create');
-
-    request.flush(report_body(report_of([{ step: 'tcp', passed: true, detail: 'پورت ۲۲' }])), OK);
-
-    expect(component.test_state).toBe('passed');
-    expect(component.test_visible).toBeTrue();
-    expect(component.edit_visible).toBeTrue();
   });
 
   it('test-connection with a config in the box posts that config', () => {
@@ -675,5 +737,343 @@ describe('ServersComponent (Docs/20 phase 6)', () => {
     component.applyHostKey();
 
     expect(component.config_text).toBe('{ "sshConfig": { "username": "panel" } }');
+  });
+
+  // --- the config modal (Docs/20 D2–D5): masked read, merge on the mask, the key beside the config ---
+
+  it('opening the config modal reads the masked config, moves the selector and reports the stored key', async () => {
+    fixture.detectChanges();
+    flushList();
+
+    component.openEdit(rows[0]);
+    openConfig();
+    fixture.detectChanges();
+
+    expect(component.config_visible).toBeTrue();
+    expect(component.edit_visible).toBeFalse(); // at most one box-bearing modal is open
+    expect(component.config_loading).toBeFalse();
+    expect(component.config_unreadable).toBeFalse();
+    expect(component.stored_has_key).toBeTrue();
+    expect(component.transport).toBe(ServerTransport.SshTunnel);
+    expect(JSON.parse(component.config_text)).toEqual(maskedConfig().config);
+    expect(component.config_text).not.toContain('privateKey');
+
+    const modal: HTMLElement = fixture.nativeElement.querySelector('c-modal.server-config');
+    const text: string = modal.textContent ?? '';
+    const textarea = modal.querySelector('textarea') as HTMLTextAreaElement;
+
+    expect(text).toContain('کانفیگ سرور');
+    expect(text).toContain('مقدار •••••• یعنی همان راز ذخیره‌شده');
+    expect(text).toContain('ذخیره‌شده: config/7.key');
+    expect(text).toContain('حذف کلید');
+    expect(text).toContain('ذخیره‌ی کانفیگ');
+    // ngModel writes the model into the DOM after a microtask
+    await fixture.whenStable();
+
+    expect(textarea.value).toBe(component.config_text);
+    expect(textarea.value).toContain(SERVER_CONFIG_MASK);
+    expect(textarea.value).not.toContain('privateKey');
+  });
+
+  it('a row without a config opens an empty box, and an unreadable one a warning', () => {
+    fixture.detectChanges();
+    flushList();
+
+    openConfig({ hasConfig: false, hasSshKey: false, config: null });
+    fixture.detectChanges();
+
+    expect(component.config_unreadable).toBeFalse();
+    expect(component.config_text).toBe('');
+    expect(component.stored_has_key).toBeFalse();
+
+    let modal: HTMLElement = fixture.nativeElement.querySelector('c-modal.server-config');
+
+    expect(modal.textContent).toContain('بدون کلید');
+    expect(modal.querySelector('.alert-warning')).toBeNull();
+
+    // Docs/20 D6: stored but unreadable → re-enter it here
+    openConfig({ hasConfig: true, hasSshKey: false, config: null });
+    fixture.detectChanges();
+
+    expect(component.config_unreadable).toBeTrue();
+    expect(component.config_text).toBe('');
+    expect(component.transport).toBe(ServerTransport.Direct);
+
+    modal = fixture.nativeElement.querySelector('c-modal.server-config');
+    expect((modal.querySelector('.alert-warning') as HTMLElement).textContent).toContain('قابل خواندن نیست');
+    expect((modal.querySelector('textarea') as HTMLTextAreaElement).value).toBe('');
+  });
+
+  it('a refused read closes the config modal', () => {
+    fixture.detectChanges();
+    flushList();
+
+    component.openConfig(rows[0]);
+
+    http
+      .expectOne(req => req.method === 'GET' && req.url === '/api/server/config?id=7')
+      .flush({ code: 403, message: 'اجازه ندارید' }, { status: 403, statusText: 'Forbidden' });
+
+    expect(component.config_visible).toBeFalse();
+    expect(component.config_loading).toBeFalse();
+  });
+
+  it('the config modal saves the box as the config, with the transport the selector added', () => {
+    fixture.detectChanges();
+    flushList();
+
+    openConfig();
+
+    // box cleared, a JSON without transport pasted on a tunnel row: the selector adds it (scenario 3)
+    component.config_text = '{ "sshConfig": { "username": "panel", "port": 22, "hostKeySha256": "SHA256:AAAA" } }';
+    component.onConfigChange();
+    component.submitConfig();
+
+    const request = http.expectOne(
+      req => req.method === 'POST' && req.url === '/api/server/set-config',
+    );
+    expect(request.request.body).toEqual({
+      id: 7,
+      config: {
+        sshConfig: { username: 'panel', port: 22, hostKeySha256: 'SHA256:AAAA' },
+        transport: 'SshTunnel',
+      },
+    });
+    request.flush({ code: 200, message: 'کانفیگ سرور ذخیره شد.' }, OK);
+
+    expect(component.config_visible).toBeFalse();
+    flushList();
+  });
+
+  it('the config modal posts the masks untouched, never a key', () => {
+    fixture.detectChanges();
+    flushList();
+
+    openConfig();
+
+    // change only the panel port: the masks stay in the box and go out as they are
+    const config = JSON.parse(component.config_text);
+
+    config['webApiConfig']['port'] = 8443;
+    component.config_text = JSON.stringify(config, null, 2);
+    component.submitConfig();
+
+    const request = http.expectOne(
+      req => req.method === 'POST' && req.url === '/api/server/set-config',
+    );
+    expect(request.request.body['id']).toBe(7);
+    expect(request.request.body['config']['webApiConfig']).toEqual({
+      hostName: '127.0.0.1',
+      port: 8443,
+      username: 'admin',
+      password: SERVER_CONFIG_MASK,
+    });
+    expect(request.request.body['config']['sshConfig']).toEqual({
+      username: 'panel',
+      port: 22,
+      passPhrase: SERVER_CONFIG_MASK,
+      hostKeySha256: 'SHA256:AAAA',
+    });
+    expect(JSON.stringify(request.request.body)).not.toContain('privateKey');
+    expect(request.request.body['sshKey']).toBeUndefined();
+
+    request.flush({ code: 200, message: 'کانفیگ سرور ذخیره شد.' }, OK);
+    flushList();
+  });
+
+  it('an empty or invalid config box never posts', () => {
+    fixture.detectChanges();
+    flushList();
+
+    openConfig();
+    component.config_text = '   ';
+    component.submitConfig();
+
+    component.config_text = 'not-json';
+    component.submitConfig();
+
+    http.expectNone(req => req.method === 'POST' && req.url.startsWith('/api/server/'));
+    expect(component.config_visible).toBeTrue();
+  });
+
+  it('the config modal test posts the box beside the row id, and a discovered host key lands in the box', () => {
+    fixture.detectChanges();
+    flushList();
+
+    openConfig();
+    component.testConfig();
+
+    const request = http.expectOne(TEST_URL);
+
+    expect(request.request.body['id']).toBe(7);
+    expect(request.request.body['config']).toEqual(maskedConfig().config);
+    expect(request.request.body['sshKey']).toBeUndefined();
+
+    request.flush(report_body(report_of(
+      [{ step: 'tcp', passed: true }, { step: 'host-key', passed: true }, { step: 'auth', passed: false }],
+      'SHA256:BBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBB',
+    )), OK);
+
+    expect(component.can_apply_host_key).toBeTrue();
+
+    component.applyHostKey();
+
+    expect(JSON.parse(component.config_text)['sshConfig']['hostKeySha256']).toBe('SHA256:BBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBB');
+    expect(JSON.parse(component.config_text)['sshConfig']['passPhrase']).toBe(SERVER_CONFIG_MASK, 'the masks survive the write-back');
+    expect(component.config_visible).toBeTrue();
+  });
+
+  it('switching the selector to direct removes the transport from the box of the config modal', () => {
+    fixture.detectChanges();
+    flushList();
+
+    openConfig();
+
+    component.transport = ServerTransport.Direct;
+    component.onTransportChange();
+
+    expect(JSON.parse(component.config_text)['transport']).toBeUndefined();
+    expect(JSON.parse(component.config_text)['webApiConfig']['port']).toBe(2053);
+  });
+
+  // --- the key uploader (Docs/20 D14): the file is read in the browser, the text never enters the box or the DOM ---
+
+  it('the create modal holds a chosen key file until «ثبت» and sends it beside the config', async () => {
+    fixture.detectChanges();
+    flushList();
+
+    component.openCreate();
+    component.name = 'tunnel-key';
+    component.ip_address = '10.0.0.11';
+    component.realm_id = 1;
+    component.capacity_gigabytes = 1;
+    component.config_text = '{ "transport": "SshTunnel", "sshConfig": { "username": "panel" } }';
+    const before = component.config_text;
+
+    const { event, input } = keyEvent('  \n' + OPENSSH_KEY + '\n');
+    await component.onKeyFile(event, false);
+    fixture.detectChanges();
+
+    expect(input.value).toBe('', 'the input is cleared so the same file can be chosen again');
+    expect(component.key_file_name).toBe('panel.key');
+    expect(component.key_text).toBe('  \n' + OPENSSH_KEY + '\n');
+    expect(component.config_text).toBe(before, 'choosing a file never changes the box');
+    http.expectNone(req => req.method === 'POST' && req.url.startsWith('/api/server/'));
+
+    const modal: HTMLElement = fixture.nativeElement.querySelector('c-modal.server-form');
+
+    expect(modal.textContent).toContain('فایل انتخاب‌شده: panel.key — با ثبت سرور ذخیره می‌شود');
+    expect(fixture.nativeElement.textContent).not.toContain(OPENSSH_KEY, 'the key text is never rendered');
+    expect(fixture.nativeElement.innerHTML).not.toContain(OPENSSH_KEY);
+
+    component.submit();
+
+    let request = http.expectOne(req => req.method === 'POST' && req.url === '/api/server/create');
+    expect(request.request.body['sshKey']).toBe('  \n' + OPENSSH_KEY + '\n');
+    expect(JSON.stringify(request.request.body['config'])).not.toContain('privateKey');
+    request.flush({ code: 200, message: 'ساخته شد' }, OK);
+    flushList();
+
+    // the test of the same form posts the key as well
+    component.openCreate();
+    component.name = 'tunnel-key2';
+    component.ip_address = '10.0.0.12';
+    component.realm_id = 1;
+    component.capacity_gigabytes = 1;
+    component.config_text = '{ "transport": "SshTunnel", "sshConfig": { "username": "panel" } }';
+    await component.onKeyFile(keyEvent(OPENSSH_KEY).event, false);
+    component.testForm();
+
+    request = http.expectOne(TEST_URL);
+    expect(request.request.body['sshKey']).toBe(OPENSSH_KEY);
+    expect(request.request.body['id']).toBe(0);
+    request.flush(report_body(report_of([{ step: 'tcp', passed: false }])), OK);
+
+    // a new form forgets the key
+    component.openCreate();
+    expect(component.key_text).toBeUndefined();
+    expect(component.key_file_name).toBeUndefined();
+  });
+
+  it('a non-OpenSSH or oversized file is reported and never posted', async () => {
+    fixture.detectChanges();
+    flushList();
+
+    component.openCreate();
+
+    const rsa = keyEvent('-----BEGIN RSA PRIVATE KEY-----\nMIIB\n-----END RSA PRIVATE KEY-----');
+    await component.onKeyFile(rsa.event, false);
+
+    expect(component.key_text).toBeUndefined();
+    expect(component.key_file_name).toBeUndefined();
+
+    const oversized = keyEvent(OPENSSH_KEY + '\n' + 'x'.repeat(64 * 1024));
+    await component.onKeyFile(oversized.event, false);
+
+    expect(component.key_text).toBeUndefined();
+    expect(oversized.input.value).toBe('');
+    http.expectNone(req => req.method === 'POST' && req.url.startsWith('/api/server/'));
+  });
+
+  it('an empty file selection is a no-op', async () => {
+    fixture.detectChanges();
+    flushList();
+
+    await component.onKeyFile({ target: { files: [], value: '' } } as unknown as Event, false);
+
+    expect(component.key_text).toBeUndefined();
+    http.expectNone(req => req.method === 'POST' && req.url.startsWith('/api/server/'));
+  });
+
+  it('the same file can be chosen twice in a row', async () => {
+    fixture.detectChanges();
+    flushList();
+
+    component.openCreate();
+
+    await component.onKeyFile(keyEvent(OPENSSH_KEY).event, false);
+    await component.onKeyFile(keyEvent(OPENSSH_KEY, 'other.key').event, false);
+
+    expect(component.key_file_name).toBe('other.key');
+  });
+
+  it('the config modal uploads a chosen key at once and removes it on request', async () => {
+    fixture.detectChanges();
+    flushList();
+
+    openConfig();
+    component.config_text = JSON.stringify({ transport: 'SshTunnel' }, null, 2);
+    const before = component.config_text;
+
+    await component.onKeyFile(keyEvent(OPENSSH_KEY).event, true);
+
+    let request = http.expectOne(req => req.method === 'POST' && req.url === '/api/server/set-ssh-key');
+    expect(request.request.body).toEqual({ id: 7, privateKey: OPENSSH_KEY });
+    expect(component.key_text).toBeUndefined(); // nothing is held: the upload already happened
+    expect(component.config_text).toBe(before);
+
+    request.flush({ code: 200, message: 'کلید خصوصی SSH ذخیره شد.' }, OK);
+
+    expect(component.stored_has_key).toBeTrue();
+    expect(component.config_visible).toBeTrue(); // the JSON save is a separate step
+
+    component.removeKey();
+
+    request = http.expectOne(req => req.method === 'POST' && req.url === '/api/server/set-ssh-key');
+    expect(request.request.body).toEqual({ id: 7, privateKey: null });
+    request.flush({ code: 200, message: 'کلید خصوصی SSH حذف شد.' }, OK);
+
+    expect(component.stored_has_key).toBeFalse();
+    fixture.detectChanges();
+
+    // a row without a stored key: the status says so and nothing is posted for a bad file
+    openConfig({ ...maskedConfig(), hasSshKey: false });
+    fixture.detectChanges();
+
+    const modal: HTMLElement = fixture.nativeElement.querySelector('c-modal.server-config');
+
+    expect(modal.textContent).toContain('بدون کلید');
+    await component.onKeyFile(keyEvent('nope').event, true);
+    http.expectNone(req => req.method === 'POST' && req.url.startsWith('/api/server/'));
   });
 });

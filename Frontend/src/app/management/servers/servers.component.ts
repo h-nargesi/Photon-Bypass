@@ -98,6 +98,8 @@ export class ServersComponent implements OnInit {
 
   edit_visible = false;
   edit_id = 0;
+  // the list row the edit modal was opened from, re-resolved after every load
+  edit_row?: ServerRow;
   busy = false;
 
   // form state
@@ -109,11 +111,24 @@ export class ServersComponent implements OnInit {
   max_clients?: number;
   os_type: OperatingSystem = OperatingSystem.Mikrotik;
   feature_state: Record<number, boolean> = {};
-  config_text = '';
-  // Docs/25 D3: the transport lives inside the config JSON — the selector fills it in,
+  // The config box belongs to whichever box-bearing modal is open — the create
+  // modal or the config modal; never both (Docs/20 D4). Docs/25 D3: the
+  // transport lives inside the config JSON — the selector fills it in,
   // the box decides whenever it names one
+  config_text = '';
   readonly transports = [ServerTransport.Direct, ServerTransport.SshTunnel];
   transport = ServerTransport.Direct;
+
+  // config modal (Docs/20 D2–D5): the masked config of an existing row
+  config_visible = false;
+  config_id = 0;
+  config_loading = false;
+  config_unreadable = false;
+  stored_has_key = false;
+
+  // the create modal holds the chosen key file until «ثبت»; only its name is shown (Docs/20 D14)
+  key_file_name?: string;
+  key_text?: string;
 
   // realm editor (idea 8) — same page as the servers
   realm_edit_visible = false;
@@ -129,8 +144,8 @@ export class ServersComponent implements OnInit {
   testing = false;
   test_state: 'running' | 'passed' | 'failed' | 'error' = 'running';
   test_report?: ServerConnectionReport;
-  // a report of the unsaved form may write a discovered host key back into the config box
-  test_from_form = false;
+  // a report of a form with a config box may write a discovered host key back into that box
+  test_has_box = false;
 
   constructor(
     private readonly service: ServersService,
@@ -168,6 +183,7 @@ export class ServersComponent implements OnInit {
       next: (rows) => {
         this.loading = false;
         this.rows = rows ?? [];
+        this.edit_row = this.rows.find((row) => row.id === this.edit_id);
       },
       error: () => (this.loading = false),
     });
@@ -177,7 +193,7 @@ export class ServersComponent implements OnInit {
     });
   }
 
-  // --- create / update modal (write-without-read config) ---
+  // --- create / update modal (scalars only on update: the config has its own modal) ---
 
   openCreate(): void {
     this.edit_id = 0;
@@ -188,6 +204,7 @@ export class ServersComponent implements OnInit {
   openEdit(row: ServerRow): void {
     this.edit_id = row.id;
     this.resetForm();
+    this.edit_row = row;
     this.name = row.name;
     this.ip_address = row.ipAddress;
     this.domain_name = row.domainName;
@@ -199,23 +216,22 @@ export class ServersComponent implements OnInit {
     for (const flag of this.feature_flags) {
       this.feature_state[flag] = this.hasFeature(row.features, flag);
     }
-    // the stored (protected) config is never read back — an empty box keeps it;
-    // its transport is part of that blob, so the selector starts at the default
-    this.config_text = '';
-    this.transport = ServerTransport.Direct;
+    // the stored config is never read into this modal (Docs/20 D4): its
+    // transport shows from the list row, the rest is the config modal's job
     this.edit_visible = true;
   }
 
   submit(): void {
     if (this.busy) return;
 
-    const parsed = this.parseConfig();
+    // the create modal sends the box; the edit modal never sends a config
+    const parsed = this.edit_id === 0 ? this.parseConfig() : { ok: true, config: undefined };
     if (!parsed.ok) return;
 
     this.busy = true;
     const job = this.edit_id === 0
       ? this.service.create(this.buildModel(parsed.config))
-      : this.service.update(this.buildModel(parsed.config));
+      : this.service.update(this.buildModel());
 
     job.subscribe((result) => {
       this.busy = false;
@@ -226,16 +242,148 @@ export class ServersComponent implements OnInit {
     });
   }
 
+  // --- config modal (Docs/20 D2–D5): masked read, merge on the mask, the key through its own channel ---
+
+  /** Opens the config modal of a row: the masked config is read; the edit modal makes room for the box. */
+  openConfig(row: ServerRow): void {
+    if (this.config_loading) return;
+
+    this.edit_visible = false;
+    this.config_id = row.id;
+    this.config_visible = true;
+    this.config_loading = true;
+    this.config_unreadable = false;
+    this.stored_has_key = false;
+    this.config_text = '';
+    this.transport = ServerTransport.Direct;
+
+    this.service.config(row.id).subscribe({
+      next: (result) => {
+        this.config_loading = false;
+
+        // a refused or failed read must not pass for a row without config
+        if (result.status() !== ResultStatus.success) {
+          this.config_visible = false;
+          return;
+        }
+
+        const model = result.data;
+
+        // a stored config that cannot be read: re-enter it here (Docs/20 D6)
+        this.config_unreadable = !!model?.hasConfig && model?.config == null;
+        this.stored_has_key = !!model?.hasSshKey;
+        this.config_text = model?.config ? JSON.stringify(model.config, null, 2) : '';
+        this.transport = transportOf(model?.config?.['transport']) ?? ServerTransport.Direct;
+      },
+      error: () => {
+        this.config_loading = false;
+        this.config_visible = false;
+      },
+    });
+  }
+
+  /** Saves the box as the row's config; a mask keeps the stored secret and the stored key is kept (Docs/20 D3, D5). */
+  submitConfig(): void {
+    if (this.busy) return;
+
+    if (this.config_text.trim().length === 0) {
+      this.messages.messageHandler(
+        ResultStatus.error,
+        this.boxTitle(),
+        this.translation.translate('management.servers.messages.empty-config'),
+      );
+      return;
+    }
+
+    const parsed = this.parseConfig();
+    if (!parsed.ok) return;
+
+    this.busy = true;
+    this.service.setConfig(this.config_id, parsed.config).subscribe((result) => {
+      this.busy = false;
+      if (result.status() !== ResultStatus.success) return;
+
+      this.config_visible = false;
+      this.load();
+    });
+  }
+
+  /** Tests the box against the stored secrets and the stored key; nothing is saved. */
+  testConfig(): void {
+    if (this.testing) return;
+
+    const parsed = this.parseConfig();
+    if (!parsed.ok) return;
+
+    this.runTest({ id: this.config_id, config: parsed.config }, true);
+  }
+
+  /**
+   * Reads the chosen key file in the browser (Docs/20 D14): the OpenSSH header
+   * and the size are checked here, the text stays in component state and only
+   * the file name is ever shown. Create modal (`immediate = false`): held until
+   * «ثبت» and sent as `sshKey` beside the config. Config modal: uploaded at once.
+   */
+  async onKeyFile(event: Event, immediate: boolean): Promise<void> {
+    const input = event.target as HTMLInputElement;
+    const file = input.files?.[0];
+
+    // the same file can be chosen again
+    input.value = '';
+
+    if (!file) return;
+
+    const text = await file.text();
+
+    if (!text.trimStart().startsWith(OPENSSH_KEY_HEADER) || new Blob([text]).size > MAX_KEY_BYTES) {
+      this.messages.messageHandler(
+        ResultStatus.error,
+        this.boxTitle(),
+        this.translation.translate('management.servers.messages.invalid-key'),
+      );
+      return;
+    }
+
+    if (!immediate) {
+      this.key_file_name = file.name;
+      this.key_text = text;
+      return;
+    }
+
+    this.busy = true;
+    this.service.setSshKey(this.config_id, text).subscribe((result) => {
+      this.busy = false;
+      if (result.status() !== ResultStatus.success) return;
+
+      this.stored_has_key = true;
+    });
+  }
+
+  /** Removes the stored key at once; the server refuses it on a tunnel row. */
+  removeKey(): void {
+    if (this.busy) return;
+
+    this.busy = true;
+    this.service.setSshKey(this.config_id, null).subscribe((result) => {
+      this.busy = false;
+      if (result.status() !== ResultStatus.success) return;
+
+      this.stored_has_key = false;
+    });
+  }
+
   // --- connection test (Docs/25 D8–D9) ---
 
-  /** Tests the unsaved form; nothing is saved. */
+  /** Tests the unsaved form; nothing is saved. The edit modal has no box: its scalars are tested against the stored config. */
   testForm(): void {
     if (this.testing) return;
 
     const parsed = this.parseConfig();
     if (!parsed.ok) return;
 
-    this.runTest(this.buildModel(parsed.config), true);
+    const has_box = this.edit_id === 0;
+
+    this.runTest(this.buildModel(has_box ? parsed.config : undefined), has_box);
   }
 
   /** Row action: only the id goes, so the stored configuration is tested. */
@@ -251,6 +399,22 @@ export class ServersComponent implements OnInit {
 
   transportTitle(transport: ServerTransport): string {
     return this.translation.translate('management.servers.transport.' + ServerTransport[transport]);
+  }
+
+  /** The transport the list row reports for the stored config, by its name. */
+  storedTransportTitle(row?: ServerRow): string {
+    return this.translation.translate('management.servers.transport.' + (row?.transport ?? 'Direct'));
+  }
+
+  keyStatusTitle(immediate: boolean): string {
+    const key = immediate
+      ? this.stored_has_key ? 'management.servers.modals.key-stored' : 'management.servers.modals.key-none'
+      : this.key_file_name ? 'management.servers.modals.key-selected' : 'management.servers.modals.key-none';
+
+    return this.translation.translate(
+      key,
+      immediate ? [String(this.config_id)] : this.key_file_name ? [this.key_file_name] : undefined,
+    );
   }
 
   /** The selector writes the transport into the box; an empty box gets the tunnel template. */
@@ -277,17 +441,16 @@ export class ServersComponent implements OnInit {
 
     const named = config === INVALID_CONFIG ? undefined : config?.['transport'];
 
-    if (named === 'Direct') this.transport = ServerTransport.Direct;
-    else if (named === 'SshTunnel') this.transport = ServerTransport.SshTunnel;
+    this.transport = transportOf(named) ?? this.transport;
   }
 
   get can_apply_host_key(): boolean {
-    return this.test_from_form && !!this.test_report?.hostKeySha256;
+    return this.test_has_box && !!this.test_report?.hostKeySha256;
   }
 
   /** Writes the discovered host key into the config box (Docs/25 D8: the pin is learned by the test). */
   applyHostKey(): void {
-    // the stored config is never read back: only a form test has a box to write into
+    // only a box-bearing modal has a box to write into (Docs/20 D4: the edit modal never reads the config)
     if (!this.can_apply_host_key) return;
 
     // an empty box starts a new tunnel config; an invalid one is reported and left alone
@@ -306,9 +469,9 @@ export class ServersComponent implements OnInit {
     this.transport = ServerTransport.SshTunnel;
   }
 
-  private runTest(model: ServerConnectionTest, from_form: boolean): void {
+  private runTest(model: ServerConnectionTest, has_box: boolean): void {
     this.testing = true;
-    this.test_from_form = from_form;
+    this.test_has_box = has_box;
     this.test_report = undefined;
     this.test_state = 'running';
     this.test_visible = true;
@@ -461,6 +624,15 @@ export class ServersComponent implements OnInit {
     return printCapacity(row.capacityBytes);
   }
 
+  /** The title of whichever modal owns the config box right now. */
+  private boxTitle(): string {
+    const key = this.config_visible
+      ? 'management.servers.modals.config-title'
+      : this.edit_id === 0 ? 'management.servers.modals.create-title' : 'management.servers.modals.edit-title';
+
+    return this.translation.translate(key);
+  }
+
   /**
    * The config box as an object, `undefined` when it is empty, or
    * {@link INVALID_CONFIG} when it is not a JSON object (a message is shown
@@ -481,7 +653,7 @@ export class ServersComponent implements OnInit {
       if (report) {
         this.messages.messageHandler(
           ResultStatus.error,
-          this.translation.translate('management.servers.modals.edit-title'),
+          this.boxTitle(),
           this.translation.translate('management.servers.messages.invalid-config'),
         );
       }
@@ -490,7 +662,7 @@ export class ServersComponent implements OnInit {
     }
   }
 
-  /** The payload config: absent when the box is empty (an update keeps the stored blob), never sent when it is invalid. */
+  /** The payload config: absent when the box is empty (an update keeps the stored config), never sent when it is invalid. */
   private parseConfig(): { ok: boolean; config?: Record<string, unknown> } {
     const config = this.readConfig(true);
 
@@ -521,6 +693,9 @@ export class ServersComponent implements OnInit {
 
     if (config !== undefined) model.config = config;
 
+    // the key travels beside the config, never inside it (Docs/20 D5)
+    if (this.key_text !== undefined) model.sshKey = this.key_text;
+
     return model;
   }
 
@@ -543,10 +718,13 @@ export class ServersComponent implements OnInit {
     this.feature_state = {};
     this.config_text = '';
     this.transport = ServerTransport.Direct;
+    this.edit_row = undefined;
+    this.key_file_name = undefined;
+    this.key_text = undefined;
   }
 }
 
-/** Starting point of a tunnel config (Docs/25 §4.1, §4.6): every field the tunnel transport needs. */
+/** Starting point of a tunnel config (Docs/25 §4.1, §4.6): every field the tunnel transport needs — the key is uploaded, never written (Docs/20 D5). */
 const TUNNEL_TRANSPORT = ServerTransport[ServerTransport.SshTunnel];
 
 /** Sentinel of a config box that is not a JSON object (distinct from an empty box). */
@@ -557,7 +735,6 @@ const TUNNEL_CONFIG_TEMPLATE = {
   sshConfig: {
     username: '',
     port: 22,
-    privateKey: '-----BEGIN OPENSSH PRIVATE KEY-----\n...\n-----END OPENSSH PRIVATE KEY-----',
     hostKeySha256: 'SHA256:',
   },
   webApiConfig: {
@@ -567,3 +744,18 @@ const TUNNEL_CONFIG_TEMPLATE = {
     password: '',
   },
 };
+
+/** The header an uploaded private key must start with; the server checks the same rule (Docs/25 §4.6). */
+const OPENSSH_KEY_HEADER = '-----BEGIN OPENSSH PRIVATE KEY-----';
+
+/** Client-side twin of the server's key size cap: a real OpenSSH key is a few KB. */
+const MAX_KEY_BYTES = 64 * 1024;
+
+/** The transport a config names, by the name the API uses; `undefined` when it names none or something unknown. */
+function transportOf(name: unknown): ServerTransport | undefined {
+  if (name === TUNNEL_TRANSPORT) return ServerTransport.SshTunnel;
+
+  if (name === 'Direct') return ServerTransport.Direct;
+
+  return undefined;
+}

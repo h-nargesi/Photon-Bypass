@@ -331,7 +331,7 @@ public class AccountRepositoryTest : OutSourceLevelServiceInitializer
         // derived from SimultaneousUser being NOT NULL on Renewal
         Assert.True(planned.HasPlan);
         Assert.Equal(25, planned.TrafficLimit);
-        Assert.Equal(120, planned.TimeLimitInDays);
+        Assert.Equal((short)120, planned.TimeLimitInDays);
         Assert.Equal(5, planned.TrafficUsed);
         Assert.Null(planned.RateLimitInMeg);
 

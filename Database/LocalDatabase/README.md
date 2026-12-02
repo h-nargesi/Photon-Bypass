@@ -14,7 +14,7 @@
 | 2 | `Realm.sql` | `Realm` | |
 | 3 | `Price.sql` | `Price` | کد Roslyn قیمت‌گذاری در `CalculatorCode` |
 | 4 | `PanelUser.sql` | `PanelUser` | سابق `Account.sql` (Docs/22 D1)؛ بدون seed؛ `Role`/`UserType`/`TelegramChatId` ادغام‌شده |
-| 5 | `Server.sql` | `Server` | `Config VARCHAR(4000)` |
+| 5 | `Server.sql` | `Server` | `Config VARCHAR(4000)` — **legacy carrier** (Docs/20 D7/D10): از ۲۰۲۶-۱۲ کانفیگ سرورها فایل‌های `<vhost>/config/<id>.config` + `<id>.key` هستند؛ sweep یک‌باره‌ی startup این ستون را migrate و NULL می‌کند و بعد از آن هیچ کدی در آن نمی‌نویسد. ستون فقط تا release بعد می‌ماند (حذفش کار release بعد است) |
 | 6 | `VpnAccount.sql` | `VpnAccount` | اکانت VPN (Docs/22 D1) |
 | 7 | `Wallet.sql` | `Wallet` | |
 | 8 | `History.sql` | `History` | |
@@ -67,9 +67,10 @@ Scripts/deploy.sh admin --secrets /path/to/private/secrets.json
 | مسیر | مالک | قاعده |
 |---|---|---|
 | `private/` (کنار `httpdocs/`) | اپراتور | secretهای M29؛ **هرگز** هدف آپلود/حذف نیست |
-| `data-protection-keys/**` | اپ (M12) | گم‌شدنش = کانفیگ رمزشده‌ی سرورها غیرقابل بازیابی — بعد از اولین اجرای اپ بکاپ شود |
+| `data-protection-keys/**` | اپ (M12) | **فقط تا پایان این release (Docs/20 D11)**: کلیدهای decode‌کردن ستون legacy `Server.Config` در sweep اولین start؛ بعد از migration مرده است. تا آن start در بکاپ بماند |
 | `events-*.log` | اپ (Serilog) | لاگ رولینگ |
-| `config/**` | اپراتور | `default.ovpn` / کلید خصوصی |
+| `config/**` (داخل درخت publish) | اپراتور | legacy OpenVPN: `default.ovpn` / کلید خصوصی — هیچ کدی نمی‌خواندش |
+| **`<vhost>/config/**`** (کنار `private/`، بیرون `httpdocs` — Docs/20 D7/D9) | اپ (ACL از اپراتور) | کانفیگ سرورها: `<id>.config` (JSON camelCase، بدون کلید) و `<id>.key` (کلید خصوصی OpenSSH، مُد ۶۰۰). plaintext؛ در بکاپ باشد؛ `ServerConfigOptions:Path` برای layout دیگر |
 | `appsettings.json` | deploy-managed | بازنویسی مجاز (مقادیر تستی؛ override پروداکشن از `private/secrets.json`) |
 
 گردش‌کار آینده: توقف/راه‌اندازی سایت **دستی از پنل Plesk**؛ آپلود فایل‌به‌فایل با skip-list بالا؛ بدون حذف remote.

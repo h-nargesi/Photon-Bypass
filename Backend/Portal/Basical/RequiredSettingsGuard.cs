@@ -1,5 +1,6 @@
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.Hosting;
+using PhotonBypass.Tools;
 
 namespace PhotonBypass.Portal.Basical;
 
@@ -48,7 +49,7 @@ public static class RequiredSettingsGuard
 
         var remediation = environment.IsDevelopment()
             ? "set them in 'Backend/Portal/appsettings.Development.json'"
-            : $"put real production values in a 'secrets.json' inside the Plesk vhost 'private' folder (expected next to the content root as {string.Join(" or ", PleskSecrets.SecretFileCandidates)})";
+            : $"put real production values in a 'secrets.json' inside the Plesk vhost 'private' folder (expected next to the content root as {string.Join(" or ", VhostPaths.PrivateDirectoryCandidates.Select(candidate => candidate + "/" + VhostPaths.SecretsFileName))})";
 
         throw new InvalidOperationException(
             $"Startup blocked by {nameof(RequiredSettingsGuard)}: these required keys are missing [{string.Join(", ", offenders)}]. " +

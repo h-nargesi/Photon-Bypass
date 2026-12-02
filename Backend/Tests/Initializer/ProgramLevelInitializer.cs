@@ -80,6 +80,7 @@ public abstract class ProgramLevelInitializer(Factory factory) : IClassFixture<F
         // one after another, and runs classes in parallel; a shared catalog
         // is what made ALTER/DROP collide.
         private readonly string packageKey = "DbS" + Guid.NewGuid().ToString("N");
+        private readonly string configDirectory = ServiceInitializer.NewConfigDirectory();
         private string? dropConnectionString;
         private int dropped;
 
@@ -117,13 +118,17 @@ public abstract class ProgramLevelInitializer(Factory factory) : IClassFixture<F
         {
             await base.DisposeAsync();
             await DropScenarioDatabaseAsync();
+            ServiceInitializer.DropConfigDirectory(configDirectory);
         }
 
         protected override void Dispose(bool disposing)
         {
             base.Dispose(disposing);
             if (disposing)
+            {
                 DropScenarioDatabaseAsync().GetAwaiter().GetResult();
+                ServiceInitializer.DropConfigDirectory(configDirectory);
+            }
         }
 
         private async Task DropScenarioDatabaseAsync()
@@ -177,6 +182,13 @@ public abstract class ProgramLevelInitializer(Factory factory) : IClassFixture<F
             // use the same name; otherwise repositories stay on the connection
             // string's database.
             settings["LocalDatabaseOptions:PackageDatabase"] = PackageDatabase;
+
+            // Docs/20 D9: the real configuration store and the legacy sweep run
+            // in every scenario host — each fixture gets its own folder
+            settings["ServerConfigOptions:Path"] = configDirectory;
         }
+
+        /// <summary>The folder of this fixture's server configuration files (Docs/20 D7).</summary>
+        public string ConfigDirectory => configDirectory;
     }
 }

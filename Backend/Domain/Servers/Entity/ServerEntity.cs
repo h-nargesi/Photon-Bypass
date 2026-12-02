@@ -1,6 +1,5 @@
 ﻿using System.ComponentModel.DataAnnotations;
 using System.ComponentModel.DataAnnotations.Schema;
-using System.Text.Json;
 using PhotonBypass.Domain.Servers.JsonType;
 using PhotonBypass.Domain.Servers.Types;
 using OperatingSystem = PhotonBypass.Domain.Servers.Types.OperatingSystem;
@@ -34,24 +33,22 @@ public class ServerEntity : IBaseEntity
 
     public ServerFeature Features { get; set; } = 0;
 
+    /// <summary>
+    /// Legacy carrier of the config (Docs/20 D10): NULL since the configs live
+    /// as files (Docs/20 D7), read only by the one-time startup migration and
+    /// written by nothing. Kept for one release so the migration can run.
+    /// </summary>
     [Column("Config")]
     public string? JsonConfig { get; set; }
 
+    /// <summary>
+    /// The server's configuration, attached by the repository from the file
+    /// store on every read (Docs/20 D12); null when none is stored or it
+    /// cannot be read. Never persisted through the entity: writes go through
+    /// <c>IServerConfigStore</c>.
+    /// </summary>
     [NotMapped]
-    public ServerConfiguration? Config
-    {
-        get
-        {
-            if (JsonConfig == null) return null;
-
-            var json = ServerConfigProtection.Unprotect(JsonConfig);
-
-            return json != null ? JsonSerializer.Deserialize<ServerConfiguration>(json) : null;
-        }
-        set => JsonConfig = value != null
-            ? ServerConfigProtection.Protect(JsonSerializer.Serialize(value))
-            : null;
-    }
+    public ServerConfiguration? Config { get; set; }
 
     public DateTime Created { get; init; } = DateTime.Now;
 }

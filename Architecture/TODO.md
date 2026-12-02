@@ -18,7 +18,9 @@
 4. [x] P3 احراز هویت و امنیت: C6, H1, H12, H5, H6, H7, M13, M14 — جزئیات اصلاحات در Docs/14
 5. [x] P4 زیرساخت job و I/O: H2, H3, H4, M17, M19, M20, M21, M22 — جزئیات اصلاحات در Docs/14 (بدون تغییر دیتابیس؛ timeout ها از `ServerBridgeOptions` در appsettings)
 6. [x] P5 باقی موارد متوسط/جزئی — **انجام شد (۱۴۰۵/۰۷)**: H10-H15 + M6-M12 + M16(ریسک پذیرفته‌شده) + M23 + M26 + M27 + L2/L3/L5/L6/L7(تعیین دامنه)/L9/L10/L11؛ M9/L4 منسوخ شدند؛ L8 defer. جزئیات اصلاحات در Docs/14
-   - ایندکس‌های یکتا و ستون `Config` در مجموعه‌ی fresh-install (`Account.sql`/`Server.sql`) ادغام شدند؛ دیپلوی دستی ندارد؛ پوشه `data-protection-keys` در بکاپ گیرد (M12)
+   - ایندکس‌های یکتا و ستون `Config` در مجموعه‌ی fresh-install (`Account.sql`/`Server.sql`) ادغام شدند؛ دیپلوی دستی ندارد؛ پوشه `data-protection-keys` در بکاپ گیرد (M12) — فقط تا پایان release فایل‌ها، Docs/20 D11)
+7. [x] **کانفیگ سرورها به‌صورت فایل + مودال ماسک‌شده (۲۰۲۶-۱۲-۰۱، Docs/20 §۸ D7–D14)**: `IServerConfigStore` (`<id>.config`/`<id>.key` بیرون درخت سرو‌شده)، sweep یک‌باره‌ی ستون legacy (D10)، hydration در repository (D12)، `GET config`/`set-config`/`set-ssh-key`، مودال کانفیگ + آپلود کلید در فرانت؛ کلید خصوصی هرگز داخل کانفیگ (D5)
+   - [ ] **release بعد**: ستون `Server.Config`، `ServerConfigProtection` + `ServerConfigProtectionWiring` و پوشه‌ی `data-protection-keys` حذف شوند وقتی همه‌ی استقرارها migration را گذراندند (Docs/20 D11)؛ `Database/LocalDatabase/README.md` و Docs/19 هم‌زمان به‌روزرسانی شوند
 
 # تغییرات اولیه بعد از فازهای اصلاحات
 ---------------------------------------

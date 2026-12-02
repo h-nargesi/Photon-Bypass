@@ -4,19 +4,33 @@ using PhotonBypass.Domain.Servers.Entity;
 using PhotonBypass.Domain.Servers.Types;
 using PhotonBypass.Infra.Database;
 using PhotonBypass.Infra.Repository.DbContext;
+using PhotonBypass.Tools;
 
 namespace PhotonBypass.Infra.Repository;
 
-class ServerRepository(LocalDbContext context, IMemoryCache cache) : EditableRepository<ServerEntity>(context), IServerRepository
+/// <summary>
+/// The server rows. Every entity-returning query runs through
+/// <see cref="HydrateAsync"/>: a row's <see cref="ServerEntity.Config"/> lives
+/// as files (Docs/20 D12) and is attached here, before the radius results go
+/// into their 30 s cache — so a saved config reaches the sync paths within
+/// that cache, never later. The legacy <c>Config</c> column is touched only by
+/// the migration pair (Docs/20 D10).
+/// </summary>
+class ServerRepository(LocalDbContext context, IMemoryCache cache, IServerConfigStore configStore)
+    : EditableRepository<ServerEntity>(context), IServerRepository
 {
     private static readonly TimeSpan RadiusCacheDuration = TimeSpan.FromSeconds(30);
+
+    private static readonly string ConfigColumn = EntityExtensions.GetColumnName<ServerEntity>(x => x.JsonConfig);
+
+    private IServerConfigStore ConfigStore { get; } = configStore;
 
     public async Task<List<ServerEntity>> GetAllServers()
     {
         var result = await FindAsync(statement => statement
             .OrderBy($"{nameof(ServerEntity.Id)}"));
 
-        return [.. result];
+        return await HydrateAsync(result);
     }
 
     public async Task<ServerEntity?> GetServerById(int id)
@@ -25,21 +39,21 @@ class ServerRepository(LocalDbContext context, IMemoryCache cache) : EditableRep
             .Where($"{nameof(ServerEntity.Id)} = @id")
             .WithParameters(new { id }));
 
-        return result.FirstOrDefault();
+        return (await HydrateAsync(result)).FirstOrDefault();
     }
 
     public async Task<List<ServerEntity>> FindConflicts(string ip, string name, string domain, int exclude_id)
     {
         var result = await FindAsync(statement => statement
             .Where($"""
-{nameof(ServerEntity.Id)} <> @exclude_id
-    and ({nameof(ServerEntity.IpAddress)} = @ip
-         or {nameof(ServerEntity.Name)} = @name
-         or {nameof(ServerEntity.DomainName)} = @domain)
-""")
+            {nameof(ServerEntity.Id)} <> @exclude_id
+                and ({nameof(ServerEntity.IpAddress)} = @ip
+                     or {nameof(ServerEntity.Name)} = @name
+                     or {nameof(ServerEntity.DomainName)} = @domain)
+            """)
             .WithParameters(new { ip, name, domain, exclude_id }));
 
-        return [.. result];
+        return await HydrateAsync(result);
     }
 
     public async Task<ServerEntity?> GetActiveNasInfo(string ip)
@@ -54,7 +68,7 @@ class ServerRepository(LocalDbContext context, IMemoryCache cache) : EditableRep
                     """)
             .WithParameters(new { ip, nas = ServerFeature.Nas }));
 
-        return result.FirstOrDefault();
+        return (await HydrateAsync(result)).FirstOrDefault();
     }
 
     public async Task<List<string>> GetAllActiveNasDomainInRealm(int? realm_id)
@@ -89,7 +103,8 @@ class ServerRepository(LocalDbContext context, IMemoryCache cache) : EditableRep
                     """)
             .WithParameters(new { nas = ServerFeature.Nas, realm_id }));
 
-        return result.GroupBy(server => server.RealmId)
+        return (await HydrateAsync(result))
+            .GroupBy(server => server.RealmId)
             .ToDictionary(grouping => grouping.Key, grouping => grouping.First())
             .Values
             .ToList();
@@ -121,7 +136,7 @@ class ServerRepository(LocalDbContext context, IMemoryCache cache) : EditableRep
             .Where($"{nameof(ServerEntity.IsActive)} = 1 and ({nameof(ServerEntity.Features)} & @radius) > 0")
             .WithParameters(new { radius = ServerFeature.Radius }));
 
-        return [..result];
+        return await HydrateAsync(result);
     }
 
     private async Task<List<ServerEntity>> LoadActiveRadiusInRealmOrAll(int? realm_id)
@@ -134,7 +149,8 @@ class ServerRepository(LocalDbContext context, IMemoryCache cache) : EditableRep
                     """)
             .WithParameters(new { radius = ServerFeature.Radius, realm_id }));
 
-        return result.GroupBy(server => server.RealmId)
+        return (await HydrateAsync(result))
+            .GroupBy(server => server.RealmId)
             .ToDictionary(grouping => grouping.Key, grouping => grouping.First())
             .Values
             .ToList();
@@ -146,14 +162,15 @@ class ServerRepository(LocalDbContext context, IMemoryCache cache) : EditableRep
         // a parenthesized "in (@ids)" fails to bind multiple values
         var result = await FindAsync(statement => statement
             .Where($"""
-{nameof(ServerEntity.IsActive)} = 1
-    and ({nameof(ServerEntity.Features)} & @nas) > 0
-    and {nameof(ServerEntity.RealmId)} in @realm_ids
-""")
+            {nameof(ServerEntity.IsActive)} = 1
+                and ({nameof(ServerEntity.Features)} & @nas) > 0
+                and {nameof(ServerEntity.RealmId)} in @realm_ids
+            """)
             .WithParameters(new { realm_ids, nas = ServerFeature.Nas }));
 
-        return result.GroupBy(k => k.RealmId)
-            .ToDictionary(k => k.Key, v=> v.ToList());
+        return (await HydrateAsync(result))
+            .GroupBy(k => k.RealmId)
+            .ToDictionary(k => k.Key, v => v.ToList());
     }
 
     public async Task<Dictionary<string, (int, int)>> GetServerIdByIpAddress(IEnumerable<string> ips)
@@ -175,13 +192,46 @@ class ServerRepository(LocalDbContext context, IMemoryCache cache) : EditableRep
     {
         var result = await FindAsync(statement => statement
             .Where($"""
-{nameof(ServerEntity.IsActive)} = 1
-    and ({nameof(ServerEntity.Features)} & @radius) > 0
-    and {nameof(ServerEntity.RealmId)} in @realm_ids
-""")
+            {nameof(ServerEntity.IsActive)} = 1
+                and ({nameof(ServerEntity.Features)} & @radius) > 0
+                and {nameof(ServerEntity.RealmId)} in @realm_ids
+            """)
             .WithParameters(new { realm_ids, radius = ServerFeature.Radius }));
 
-        return result.GroupBy(k => k.RealmId)
-            .ToDictionary(k => k.Key, v=> v.First());
+        return (await HydrateAsync(result))
+            .GroupBy(k => k.RealmId)
+            .ToDictionary(k => k.Key, v => v.First());
+    }
+
+    /// <summary>The legacy column values, raw — decryption is the migration's (Docs/20 D10).</summary>
+    public async Task<List<LegacyServerConfig>> GetLegacyConfigs()
+    {
+        var sql = $"""
+                   select {nameof(ServerEntity.Id)}, {ConfigColumn}
+                   from {TableName}
+                   where {ConfigColumn} is not null
+                   """;
+
+        return [.. await QueryAsync<LegacyServerConfig>(sql)];
+    }
+
+    public Task ClearLegacyConfig(int id)
+    {
+        var sql = $"update {TableName} set {ConfigColumn} = null where {nameof(ServerEntity.Id)} = @id";
+
+        return ExecuteAsync(sql, new { id });
+    }
+
+    /// <summary>Attaches every row's file-backed config (Docs/20 D12) — the one place a <see cref="ServerEntity"/> gets its <see cref="ServerEntity.Config"/>.</summary>
+    private async Task<List<ServerEntity>> HydrateAsync(IEnumerable<ServerEntity> rows)
+    {
+        var list = rows.ToList();
+
+        foreach (var row in list)
+        {
+            row.Config = await ConfigStore.ReadAsync(row.Id);
+        }
+
+        return list;
     }
 }

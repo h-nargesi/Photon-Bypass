@@ -134,7 +134,7 @@ public class XuiServiceProbeTest
         var handler = ScriptedHandler.Responding(LoginOk);
 
         var server = TunnelFacts.Server();
-        server.JsonConfig = """{"Transport":"SshTunnel","SshConfig":{"Username":"panel","Port":22}}""";
+        server.Config = new ServerConfiguration { Transport = ServerTransport.SshTunnel, SshConfig = new SshConfig { Username = "panel", Port = 22 } };
 
         var step = await Probe(handler).ProbeAsync(server, null);
 

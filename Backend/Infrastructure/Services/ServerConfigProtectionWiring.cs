@@ -9,11 +9,14 @@ public static class ServerConfigProtectionWiring
     private const string Purpose = "ServerEntity.Config.v1";
 
     /// <summary>
-    /// Encrypts <see cref="ServerEntity.JsonConfig"/> at rest with ASP.NET Data Protection.
-    /// Keys are file-based, stored under {app base dir}/data-protection-keys, shared by
-    /// nothing else: losing that folder makes stored server credentials unreadable
-    /// (recovery = re-entering the configs). Plaintext rows written before this wiring
-    /// remain readable; rows are re-encrypted on their next save.
+    /// Legacy reads only (Docs/20 D11): the server configurations live as
+    /// files (D7) and nothing writes <see cref="ServerEntity.JsonConfig"/>
+    /// anymore — the startup migration (D10) is the one reader left and
+    /// decrypts the rows of the previous releases with this ASP.NET Data
+    /// Protection wiring. Keys are file-based under {app base dir}/data-protection-keys:
+    /// the folder must survive the first publish of this release, or the legacy
+    /// rows cannot be migrated (recovery = re-entering the configs). It becomes
+    /// dead once every row is migrated; the wiring goes with the next release.
     /// </summary>
     public static void WireServerConfigProtection(this IServiceCollection services)
     {

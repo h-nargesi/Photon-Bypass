@@ -7,8 +7,8 @@ namespace PhotonBypass.Application.Management.Model;
 
 /// <summary>
 /// API row of the admin server list (Docs/20 phase 5, D8). Scalar fields plus
-/// the <see cref="HasConfig"/> flag only — the stored configuration itself is
-/// never exposed (write-without-read).
+/// the <see cref="HasConfig"/> flag and the transport — the stored
+/// configuration itself is never exposed (write-without-read).
 /// </summary>
 public class ServerRowModel
 {
@@ -36,8 +36,16 @@ public class ServerRowModel
 
     public ServerFeature Features { get; set; }
 
-    /// <summary>Whether a (protected) config is stored — the payload itself never leaves the server.</summary>
+    /// <summary>Whether a config is stored — the payload itself never leaves the server.</summary>
     public bool HasConfig { get; set; }
+
+    /// <summary>
+    /// The transport of the stored config as its name (<c>"Direct"</c> /
+    /// <c>"SshTunnel"</c>); it lives inside the config, which the list never
+    /// carries, so the edit modal reads it from here.
+    /// </summary>
+    [JsonConverter(typeof(JsonStringEnumConverter))]
+    public ServerTransport Transport { get; set; }
 
     [JsonConverter(typeof(UnixTimestampConverter))]
     public DateTime Created { get; set; }

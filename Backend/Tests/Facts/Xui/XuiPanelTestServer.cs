@@ -1,4 +1,3 @@
-using System.Text.Json;
 using PhotonBypass.Domain.Servers.Entity;
 using PhotonBypass.Domain.Servers.JsonType;
 using PhotonBypass.Test.Initializer;
@@ -8,9 +7,10 @@ namespace PhotonBypass.Test.Facts.Xui;
 /// <summary>
 /// Shared wiring for the Xui-Test VM (Docs/23): the in-memory server entity
 /// for direct <see cref="PhotonBypass.Xui.WebService.IXuiApi"/> calls, the
-/// plaintext-JsonConfig variant for DB-persisted rows, and per-test unique
-/// client emails (also used as VPN usernames: globally unique, &lt;= 32 chars,
-/// dotted-lowercase — the D3 shape).
+/// row shape for DB-persisted ones (their config goes through the store once
+/// the row has its id, Docs/20 D7), and per-test unique client emails (also
+/// used as VPN usernames: globally unique, &lt;= 32 chars, dotted-lowercase —
+/// the D3 shape).
 /// </summary>
 internal static class XuiPanelTestServer
 {
@@ -30,12 +30,12 @@ internal static class XuiPanelTestServer
         };
     }
 
+    /// <summary>
+    /// The persisted row; its config is written to the store beside the save
+    /// (<see cref="XuiLiveAccount"/>), as the application does it.
+    /// </summary>
     public static ServerEntity BuildDbRow(int realm_id)
     {
-        // JsonConfig is set directly (plaintext) instead of via the Config
-        // property: parallel test classes swap ServerConfigProtection's static
-        // delegates, and the plaintext pass-through of Unprotect is immune to
-        // that race (same rationale as XuiApiTransportTest.BuildServer).
         return new ServerEntity
         {
             IsActive = true,
@@ -46,10 +46,10 @@ internal static class XuiPanelTestServer
             CapacityBytes = 10_737_418_240,
             OsType = Domain.Servers.Types.OperatingSystem.Ubuntu,
             Features = Domain.Servers.Types.ServerFeature.Xui | Domain.Servers.Types.ServerFeature.V2ray,
-            JsonConfig = JsonSerializer.Serialize(new ServerConfiguration
+            Config = new ServerConfiguration
             {
                 WebApiConfig = BuildWebApiConfig(),
-            }),
+            },
         };
     }
 

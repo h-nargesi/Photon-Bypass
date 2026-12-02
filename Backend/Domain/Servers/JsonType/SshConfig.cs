@@ -1,3 +1,5 @@
+using System.Text.Json.Serialization;
+
 namespace PhotonBypass.Domain.Servers.JsonType;
 
 public class SshConfig
@@ -12,7 +14,12 @@ public class SshConfig
 
     public int Port { get; set; } = 22;
 
-    /// <summary>Full text of the private key (OpenSSH format) — required in <c>SshTunnel</c>.</summary>
+    /// <summary>
+    /// Full text of the private key (OpenSSH format) — required in <c>SshTunnel</c>.
+    /// It is never part of a config that is handed out (Docs/20 D5): the masked
+    /// read drops it and a null is not written at all.
+    /// </summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public string? PrivateKey { get; set; }
 
     /// <summary>Optional passphrase of <see cref="PrivateKey"/>.</summary>

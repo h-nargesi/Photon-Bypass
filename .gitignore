@@ -405,3 +405,7 @@ appsettings.Production.json
 
 # Deploy script logs (Scripts/deploy.sh)
 Scripts/logs/
+
+# Development folder of the file-backed server configurations (ServerConfigOptions:Path in
+# Backend/Portal/appsettings.Development.json) — plaintext server credentials, never committed
+Backend/.server-config/

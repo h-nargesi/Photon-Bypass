@@ -541,12 +541,8 @@ public class XuiApiTransportTest
         ServerTransport transport = ServerTransport.Direct, string host = "panel.local", int port = 5443)
 
     {
-        // JsonConfig is set directly (plaintext) instead of via the Config
-        // property: parallel test classes swap ServerConfigProtection's static
-        // delegates, and the protect/unprotect round-trip through the property
-        // would race with them. Plaintext is passed through unchanged by
-        // Unprotect regardless of the delegate state.
-        var server = new ServerEntity
+        // the config rides on the entity as the repository would attach it from the store (Docs/20 D12)
+        return new ServerEntity
         {
             Id = 50,
             IsActive = true,
@@ -555,23 +551,20 @@ public class XuiApiTransportTest
             IpAddress = "10.0.0.50",
             DomainName = "xui.photon-bypass.com",
             Features = ServerFeature.Xui | ServerFeature.V2ray,
-        };
-
-        server.JsonConfig = JsonSerializer.Serialize(new ServerConfiguration
-        {
-            Transport = transport,
-            WebApiConfig = new WebApiConfig
+            Config = new ServerConfiguration
             {
-                HostName = host,
-                Port = port,
-                Username = "admin",
-                Password = "secret",
-                BasePath = base_path,
-                InboundId = inbound_id,
+                Transport = transport,
+                WebApiConfig = new WebApiConfig
+                {
+                    HostName = host,
+                    Port = port,
+                    Username = "admin",
+                    Password = "secret",
+                    BasePath = base_path,
+                    InboundId = inbound_id,
+                },
             },
-        });
-
-        return server;
+        };
     }
 
     /// <summary>A tunnel server: the x-ui panel addressed on the server's own loopback (Docs/25 §4.1).</summary>
