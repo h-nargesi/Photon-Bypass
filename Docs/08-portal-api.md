@@ -42,30 +42,30 @@
 |---|---|---|---|---|---|
 | GET | `/api/basics/prices` | — | `BasicsController.GetPrices` | N | لیست پلن‌ها/قیمت‌ها برای صفحه‌ی Home. |
 | GET | `/api/auth/captcha` | — | `AuthController.Captcha` | N | کپچای تصویری خودمیزبان (SkiaSharp PNG data-url)؛ پاسخ در `IMemoryCache` با TTL `CodeExpirySeconds`، **single-use**. policy `captcha` (پیش‌فرض ۳۰/دقیقه — محافظت CPU). |
-| POST | `/api/auth/token` | body `TokenContext` + headers `X-Captcha-Id`/`X-Captcha-Code` (اختیاری) | `AuthController.Login` | N | لاگین؛ خروجی `access_token`/`token_type`/`expires_in`. policy `auth` (۱۰/دقیقه). بعد از آستانه خطای IP، کپچا اجباری → بدون/با کد نادرست `ApiResult {Code=428}` روی HTTP 200. ردِ لاگین (کاربر ناشناخته / کلمه‌ی عبور غلط / اکانت غیرفعال — Docs/14 L12): `ApiResult { Code = 401, Message = خنثی و یکسان برای هر سه }` روی HTTP 200؛ بدون سیگنال enumeration. |
-| POST | `/api/auth/forget-pass` | body `ResetPasswordContext` + headers `X-Captcha-*` (اختیاری) | `AuthController.ForgetPassword` | N | ارسال کد بازنشانی. policy `forget` (۳/دقیقه)؛ همان گیت کپچای adaptive (428). |
-| POST | `/api/auth/reset-pass` | body `ChangePasswordContext` + headers `X-Captcha-*` (اختیاری) | `AuthController.ResetPassword` | N | تغییر پسورد با کد. policy `reset` (۵/دقیقه)؛ همان گیت کپچای adaptive (428). |
+| POST | `/api/auth/token` | body `TokenRequest` + headers `X-Captcha-Id`/`X-Captcha-Code` (اختیاری) | `AuthController.Login` | N | لاگین؛ خروجی `access_token`/`token_type`/`expires_in`. policy `auth` (۱۰/دقیقه). بعد از آستانه خطای IP، کپچا اجباری → بدون/با کد نادرست `ApiResult {Code=428}` روی HTTP 200. ردِ لاگین (کاربر ناشناخته / کلمه‌ی عبور غلط / اکانت غیرفعال — Docs/14 L12): `ApiResult { Code = 401, Message = خنثی و یکسان برای هر سه }` روی HTTP 200؛ بدون سیگنال enumeration. |
+| POST | `/api/auth/forget-pass` | body `ResetPasswordRequest` + headers `X-Captcha-*` (اختیاری) | `AuthController.ForgetPassword` | N | ارسال کد بازنشانی. policy `forget` (۳/دقیقه)؛ همان گیت کپچای adaptive (428). |
+| POST | `/api/auth/reset-pass` | body `ChangePasswordRequest` + headers `X-Captcha-*` (اختیاری) | `AuthController.ResetPassword` | N | تغییر پسورد با کد. policy `reset` (۵/دقیقه)؛ همان گیت کپچای adaptive (428). |
 | POST | `/api/auth/register` | body `RegisterModel` + headers `X-Captcha-*` (اختیاری) | `AuthController.Register` | N | ثبت‌نام. policy `register` (۵/دقیقه)؛ همان گیت کپچای adaptive (428). |
 | GET | `/api/account/get-user` | — | `AccountController.GetUser` | Y | اطلاعات کاربر جاری + لیست اکانت‌های VPN (هر ردیف با `realmName` + `realmTitle`؛ UI فقط `realmTitle` را نشان می‌دهد — Docs/24 D6). |
 | GET | `/api/account/full-info` | `?target` | `AccountController.GetFullInfo` | Y | اطلاعات کامل target. |
 | POST | `/api/account/edit-user` | `?target` + body `EditUserModel` | `AccountController.EditUser` | Y | ویرایش اطلاعات target (نام/نام‌خانوادگی/ایمیل/موبایل؛ حداقل یکی از ایمیل/موبایل؛ تغییر ایمیل/موبایل فلگ تأیید آن را بازنشانی می‌کند؛ target باید فعال باشد؛ تکراری → 409). **IDEAS 5 D8**: ویرایش توسط دیگری (`actor ≠ target`) یک ردیف History روی target می‌نویسد (`Category=Action`, `Title=مدیریت`); مسیر self بدون History. مصرف‌کننده‌ی جدید: کارت کاربر در `/users` (همان endpoint، بدون endpoint جدید). |
-| POST | `/api/account/change-pass` | body `ChangePasswordContext` | `AccountController.ChangePassword` | Y | تغییر پسورد لاگین (بر اساس کاربر جاری). |
-| GET | `/api/account/history` | `?target` + query `HistoryContext` | `AccountController.GetHistory` | Y | تاریخچه‌ی target. |
+| POST | `/api/account/change-pass` | body `ChangePasswordRequest` | `AccountController.ChangePassword` | Y | تغییر پسورد لاگین (بر اساس کاربر جاری). |
+| GET | `/api/account/history` | `?target` + query `HistoryRequest` | `AccountController.GetHistory` | Y | تاریخچه‌ی target. |
 | GET | `/api/vpn/accounts` | `?target` | `VpnController.GetAccounts` | Y | لیست اکانت‌های VPN کاربر (یا زیرمجموعه) — سوییچر اکانت (Docs/22 §5)؛ هر ردیف `realmName` + `realmTitle` دارد و UI فقط `realmTitle` را نشان می‌دهد (Docs/24 D6). |
-| POST | `/api/vpn/change-ovpn` | body `ChangeOvpnContext` (`AccountId`) | `VpnController.ChangeOvpnPassword` | Y | تغییر پسورد/چرخش UUID اکانت VPN؛ نیازمند تأیید پسورد اکانت. |
+| POST | `/api/vpn/change-ovpn` | body `ChangeOvpnRequest` (`AccountId`) | `VpnController.ChangeOvpnPassword` | Y | تغییر پسورد/چرخش UUID اکانت VPN؛ نیازمند تأیید پسورد اکانت. |
 | GET | `/api/vpn/send-cert-email` | `?accountId` | `VpnController.SendCertEmail` | Y | ایمیل کانفیگ/گواهی به مالک اکانت. |
 | GET | `/api/vpn/config-info` | `?accountId` | `VpnController.ConfigInfo` | Y | kind دیتاپلین + لینک vless زنده (فقط x-ui). |
 | GET | `/api/vpn/download` | `?accountId` | `VpnController.DownloadConfig` | Y | دانلود واحد کانفیگ (endpoint جداگانه‌ی `download-cert` حذف شد): x-ui → `{username}.txt` با ساختار عنوان/مقدار دوخطی (قاعده‌ی RTL/LTR) + URLهای برندینگ؛ OpenVPN → `{username}.zip` شامل `config.ovpn` (عین گواهی) + `connection-info.txt`. مقادیر استاتیک از `BrandingOptions` می‌آیند. |
 | GET | `/api/vpn/traffic-data` | `?accountId` | `VpnController.TrafficData` | Y | داده‌های ترافیک (نمودار). |
 | GET | `/api/connection/current-con-state` | `?target` | `ConnectionController.GetCurrentConnectionState` | Y | وضعیت اتصال‌های فعال. |
-| POST | `/api/connection/close-con` | body `CloseConnectionContext` | `ConnectionController.CloseConnection` | Y | بستن کانکشن (`Server` + `SessionId`). |
+| POST | `/api/connection/close-con` | body `CloseConnectionRequest` | `ConnectionController.CloseConnection` | Y | بستن کانکشن (`Server` + `SessionId`). |
 | GET | `/api/plan/realms` | — | `PlanController.GetRealms` | Y | realmهای قابل انتخاب خرید: `Id` + `Name` + `Title` + `IsSelectable` — UI فقط `Title` (متن نمایشی، fallback به `Name`) را نشان می‌دهد (Docs/22 D4، Docs/24 D6). |
 | GET | `/api/plan/suggest-username` | — | `PlanController.SuggestUsername` | Y | پیشنهاد سیستم برای یوزرنیم VPN بعدی (D3). |
 | GET | `/api/plan/plan-state` | `?accountId` | `PlanController.GetPlanState` | Y | وضعیت پلن اکانت (از `TotalPlanState`). |
 | GET | `/api/plan/plan-info` | `?accountId` | `PlanController.GetPlanInfo` | Y | اطلاعات پلن جاری + `RequiresRealmChoice` (D6). |
-| POST | `/api/plan/estimate` | body `RenewalContext` (`AccountId`) | `PlanController.Estimate` | Y | برآورد قیمت تمدید. |
-| POST | `/api/plan/renewal` | body `RenewalContext` (`AccountId`, `RealmId?`) | `PlanController.Renewal` | Y | صدور فاکتور تمدید؛ `RealmId` برای اکانت stale الزامی (D6) و با تسویه مهاجرت realm اجرا می‌شود. |
-| POST | `/api/plan/new-account` | body `NewAccountContext` (`Username?`, `RealmId`, پلن) | `PlanController.NewAccount` | Y | خرید اول (D9): فاکتور با اکشن `n|...`؛ تسویه، اکانت VPN + اولین Renewal را اتمیک می‌سازد. |
+| POST | `/api/plan/estimate` | body `RenewalRequest` (`AccountId`) | `PlanController.Estimate` | Y | برآورد قیمت تمدید. |
+| POST | `/api/plan/renewal` | body `RenewalRequest` (`AccountId`, `RealmId?`) | `PlanController.Renewal` | Y | صدور فاکتور تمدید؛ `RealmId` برای اکانت stale الزامی (D6) و با تسویه مهاجرت realm اجرا می‌شود. |
+| POST | `/api/plan/new-account` | body `NewAccountRequest` (`Username?`, `RealmId`, پلن) | `PlanController.NewAccount` | Y | خرید اول (D9): فاکتور با اکشن `n|...`؛ تسویه، اکانت VPN + اولین Renewal را اتمیک می‌سازد. |
 | POST | `/api/billing/pay` | body `PayRequest {Value, Target?}` | `BillingController.Pay` | Y | صدور فاکتور TopUp (کد فاکتور برمی‌گرداند؛ bounds ۱..۱۰۰٬۰۰۰). |
 | GET | `/api/billing/get-invoice` | `?code` (int) `&target?` | `BillingController.GetInvoice` | Y | مدل کامل فاکتور: `code, kind, status, totalPrice, walletDeduction, payable, walletBalance, allowWallet, hasReceipt, items[], cardInfo[]`. |
 | POST | `/api/billing/register-receipt` | multipart: `code, target?, file XOR text` | `BillingController.RegisterReceipt` | Y | ثبت رسید (تصویر یا متن) → `Verifying`؛ برای فاکتور Plan، اجرای Renewal. اولین endpoint مولتی‌پارت (سقف درخواست ۳MB؛ فرمت‌های jpg/jpeg/png/webp). |
@@ -97,24 +97,37 @@
 
 > توجه: همه‌ی endpoint های `BillingController` دارای `[Authorize]` هستند و `LoadJobContext(target)` را صدا می‌زنند (چنداکانتی). `payment-callback` در فاز P2 حذف شد (درگاه پرداخت وجود ندارد). endpointهای `WalletController` (فاز ۳ پنل) همین الگو را دارند؛ `adjust` علاوه بر آن policy ادمین می‌خواهد. endpointهای `UserController` (فاز ۴ پنل) عمداً target را از `LoadJobContext(target)` عبور نمی‌دهند — رابطه actor→target در application زنده از دیتابیس اعتبارسنجی می‌شود (زیر دستِ تازه‌ساخته در همان نشست قابل مدیریت است). endpointهای `ServerController` (فاز ۵ پنل) همگی policy ادمین دارند و `LoadJobContext()` بدون target صدا می‌زنند؛ نقش ادمین علاوه بر policy در عمق application هم چک می‌شود.
 
-## Request DTOs (Context)
+## Request DTOs
 
-در `Backend/Portal/Context/` (۶ فایل) به‌علاوه‌ی `ResetPasswordContext` در `Application/Authentication/Model/`:
+همه‌ی DTOهای binding درخواست در `Backend/Portal/Requests/` (namespace `PhotonBypass.Portal.Requests`؛ ۲۰ فایل، یک کلاس در هر فایل، suffix `*Request`). قاعده: DTOای که اکشن کنترلر آن را bind می‌کند و به primitive باز می‌کند — و هرگز به‌صورت object به Application پاس نمی‌شود — اینجا می‌نشیند و هرگز داخل فایل کنترلر تعریف نمی‌شود؛ payloadای که application به‌صورت object می‌گیرد در `Application/<Area>/Model/*Model.cs` می‌ماند.
 
 | DTO | Used by | Fields |
 |---|---|---|
-| `TokenContext` | `/auth/token` | `Username`, `Password` |
-| `ResetPasswordContext` | `/auth/forget-pass` | `EmailMobile` |
-| `ChangePasswordContext` | `/auth/reset-pass`, `/account/change-pass` | `Token` (کد/پسورد قدیم), `Password` |
-| `ChangeOvpnContext` | `/vpn/change-ovpn` | `AccountId`, `Target?`, `Token` (پسورد اکانت), `Password?` (x-ui آن را نادیده می‌گیرد) |
-| `CloseConnectionContext` | `/connection/close-con` | `Target`, `Server`, `SessionId` |
-| `HistoryContext` | `/account/history` | `From`, `To` |
-| `RenewalContext` | `/plan/estimate`, `/plan/renewal` | `AccountId`, `Target?`, `SimultaneousUserCount`, `Days?`, `Gigabytes?`, `RealmId?` |
-| `NewAccountContext` | `/plan/new-account` | `Username?`, `RealmId`, `SimultaneousUserCount`, `Days?`, `Gigabytes?` |
+| `TokenRequest` | `/auth/token` | `Username`, `Password` |
+| `ResetPasswordRequest` | `/auth/forget-pass` | `EmailMobile` |
+| `ChangePasswordRequest` | `/auth/reset-pass`, `/account/change-pass` | `Token` (کد/پسورد قدیم), `Password` |
+| `ChangeOvpnRequest` | `/vpn/change-ovpn` | `AccountId`, `Target?`, `Token` (پسورد اکانت), `Password?` (x-ui آن را نادیده می‌گیرد) |
+| `CloseConnectionRequest` | `/connection/close-con` | `AccountId`, `Target?`, `Server`, `SessionId` |
+| `HistoryRequest` | `/account/history` (query) | `From`, `To` |
+| `RenewalRequest` | `/plan/estimate`, `/plan/renewal` | `AccountId`, `Target?`, `SimultaneousUserCount`, `Days?`, `Gigabytes?`, `RealmId?` |
+| `NewAccountRequest` | `/plan/new-account` | `Username?`, `Target?`, `RealmId`, `SimultaneousUserCount`, `Days?`, `Gigabytes?` |
+| `SetPasswordRequest` | `/user/set-password` | `Target`, `Password` |
+| `SetRoleRequest` | `/user/set-role` | `Target`, `Role` |
+| `SetOwnerRequest` | `/user/set-owner` | `Target`, `Owner` |
+| `SetGroupRequest` | `/user/set-group` | `Target`, `GroupId` |
+| `SetSelfServiceRequest` | `/user/set-self-service` | `Target`, `Allow` |
+| `SetStatusRequest` | `/user/set-status` | `Target`, `Status` |
+| `SetAccountStatusRequest` | `/user/set-account-status` | `AccountId`, `Status` |
+| `WalletAdjustRequest` | `/wallet/adjust` | `Target`, `Direction`, `Amount`, `Description` |
+| `PayRequest` | `/billing/pay` | `Value`, `Target` |
+| `SettleWalletRequest` | `/billing/settle-wallet` | `Code`, `Target` |
+| `InvoiceCodeRequest` | `/billing/approve-receipt`, `/billing/reject-receipt` | `Code` |
+| `ServerSetActiveRequest` | `/server/set-active` | `Id`, `Active` |
 
-مدل‌های دامنه‌ای که به‌عنوان body استفاده می‌شوند:
+مدل‌هایی که به‌صورت object به application پاس می‌شوند (قرارداد application، نه DTOی binding):
 - `RegisterModel` (`Domain/Account/Model/RegisterModel.cs`) — `extends EditUserModel`.
 - `EditUserModel` (`Domain/Account/Model/FullUserModel.cs`) — `Firstname`, `Lastname`, `Email`, `Mobile` و …
+- `CreateUserModel` (`Application/Account/Model/`) و مدل‌های `Application/Management/Model/`: `SaveServerModel`، `SetServerConfigModel`، `SetServerSshKeyModel`، `TestServerConnectionModel`، `SaveRealmModel`، مدل‌های گروه کاربر.
 
 ## Differences vs `Architecture/analyse.md`
 
@@ -123,10 +136,10 @@
 | Topic | `analyse.md` | Current implementation |
 |---|---|---|
 | `/auth/logout` | GET موجود بود | حذف شده؛ فرانت با پاک کردن توکن لاگ‌اوت می‌کند (مسیر `logout` به `LoginComponent` می‌رود). |
-| `/auth/forget-pass` request | `{ emailMobile }` | body `ResetPasswordContext` با فیلد `EmailMobile` (یکسان). |
-| `/connection/close-con` | بدون فیلد سرور | اکنون `Server` + `SessionId` (`CloseConnectionContext`). |
+| `/auth/forget-pass` request | `{ emailMobile }` | body `ResetPasswordRequest` با فیلد `EmailMobile` (یکسان). |
+| `/connection/close-con` | بدون فیلد سرور | اکنون `Server` + `SessionId` (`CloseConnectionRequest`). |
 | `/billing/*` | در analyse نبود | اضافه شده: `pay`, `get-invoice`, `register-receipt`, `settle-wallet` (`payment-callback` حذف شد). |
-| `/plan/renewal` request | شامل `type`/`value` | اکنون `Days`/`Gigabytes`/`SimultaneousUserCount` (`RenewalContext`). |
+| `/plan/renewal` request | شامل `type`/`value` | اکنون `Days`/`Gigabytes`/`SimultaneousUserCount` (`RenewalRequest`). |
 
 ## Request topology
 

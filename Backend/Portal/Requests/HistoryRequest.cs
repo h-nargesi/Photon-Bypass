@@ -1,6 +1,6 @@
-﻿namespace PhotonBypass.Portal.Context;
+namespace PhotonBypass.Portal.Requests;
 
-public class HistoryContext
+public class HistoryRequest
 {
     public long? From { get; set; }
 

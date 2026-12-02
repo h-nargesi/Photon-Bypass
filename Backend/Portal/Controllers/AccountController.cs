@@ -8,7 +8,7 @@ using PhotonBypass.Domain.Account;
 using PhotonBypass.Domain.Account.Model;
 using PhotonBypass.OutSource;
 using PhotonBypass.Portal.Basical;
-using PhotonBypass.Portal.Context;
+using PhotonBypass.Portal.Requests;
 using PhotonBypass.Result;
 
 namespace PhotonBypass.Portal.Controllers;
@@ -55,31 +55,31 @@ public class AccountController(
     // cannot be used as an unthrottled oracle for the portal password
     [HttpPost("change-pass")]
     [EnableRateLimiting(ServiceFactory.AuthRateLimitPolicy)]
-    public async Task<ApiResult> ChangePassword([FromBody] ChangePasswordContext context)
+    public async Task<ApiResult> ChangePassword([FromBody] ChangePasswordRequest request)
     {
         await LoadJobContextAsync();
 
-        if (string.IsNullOrWhiteSpace(context.Token))
+        if (string.IsNullOrWhiteSpace(request.Token))
         {
             return BadRequestApiResult(message: "کلمه عبور قبلی خالی است!");
         }
 
-        if (string.IsNullOrWhiteSpace(context.Password))
+        if (string.IsNullOrWhiteSpace(request.Password))
         {
             return BadRequestApiResult(message: "کلمه عبور خالی است!");
         }
 
-        var result = await application.ChangePassword(Username, context.Token, context.Password);
+        var result = await application.ChangePassword(Username, request.Token, request.Password);
 
         return SafeApiResult(result);
     }
 
     [HttpGet("history")]
-    public async Task<ApiResult> GetHistory([FromQuery] string? target, [FromQuery] HistoryContext context)
+    public async Task<ApiResult> GetHistory([FromQuery] string? target, [FromQuery] HistoryRequest request)
     {
         await LoadJobContextAsync(target);
 
-        var result = await application.GetHistory(JobContext.Target, context.FromDateTime, context.ToDateTime);
+        var result = await application.GetHistory(JobContext.Target, request.FromDateTime, request.ToDateTime);
 
         return SafeApiResult(result);
     }

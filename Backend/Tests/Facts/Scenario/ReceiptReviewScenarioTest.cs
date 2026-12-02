@@ -3,7 +3,7 @@ using PhotonBypass.Domain.Account.Entity;
 using PhotonBypass.Domain.Account.Model;
 using PhotonBypass.Domain.Servers;
 using PhotonBypass.Mikrotik.Radius.Application;
-using PhotonBypass.Portal.Context;
+using PhotonBypass.Portal.Requests;
 using PhotonBypass.ServerBridge.Services;
 using PhotonBypass.ServerBridge.Tik4net;
 using PhotonBypass.Test.Initializer;
@@ -169,7 +169,7 @@ public class ReceiptReviewScenarioTest(ProgramLevelInitializer.Factory factory) 
         // D11: the blocked account cannot renew until the debt is settled
         await Login(username, "Passw0rd1");
         var refusal = (await CheckResponse<object>(await Client.PostAsJsonAsync("/api/plan/renewal",
-            new RenewalContext { AccountId = account_id, SimultaneousUserCount = 1, Days = 120, Gigabytes = 50 }), 4))!;
+            new RenewalRequest { AccountId = account_id, SimultaneousUserCount = 1, Days = 120, Gigabytes = 50 }), 4))!;
         Assert.Contains("بدهی", refusal.Message);
 
         // the manual toggle cannot lift or set the block either (D4)

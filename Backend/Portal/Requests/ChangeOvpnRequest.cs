@@ -1,6 +1,6 @@
-﻿namespace PhotonBypass.Portal.Context;
+namespace PhotonBypass.Portal.Requests;
 
-public class ChangeOvpnContext
+public class ChangeOvpnRequest
 {
     /// <summary>VPN account the credential change applies to (Docs/22 target contract).</summary>
     public int? AccountId { get; set; }

@@ -1,6 +1,6 @@
-﻿namespace PhotonBypass.Portal.Context;
+namespace PhotonBypass.Portal.Requests;
 
-public class ChangePasswordContext
+public class ChangePasswordRequest
 {
     public string? Token { get; set; }
 

@@ -8,58 +8,10 @@ using PhotonBypass.Domain.Account.Model;
 using PhotonBypass.ErrorHandler;
 using PhotonBypass.Portal;
 using PhotonBypass.Portal.Basical;
+using PhotonBypass.Portal.Requests;
 using PhotonBypass.Result;
 
 namespace PhotonBypass.Portal.Controllers;
-
-public class SetPasswordRequest
-{
-    public string? Target { get; set; }
-
-    public string? Password { get; set; }
-}
-
-public class SetRoleRequest
-{
-    public string? Target { get; set; }
-
-    public AccountRole? Role { get; set; }
-}
-
-public class SetOwnerRequest
-{
-    public string? Target { get; set; }
-
-    public string? Owner { get; set; }
-}
-
-public class SetGroupRequest
-{
-    public string? Target { get; set; }
-
-    public int? GroupId { get; set; }
-}
-
-public class SetSelfServiceRequest
-{
-    public string? Target { get; set; }
-
-    public bool Allow { get; set; }
-}
-
-public class SetStatusRequest
-{
-    public string? Target { get; set; }
-
-    public PanelUserStatus? Status { get; set; }
-}
-
-public class SetAccountStatusRequest
-{
-    public int? AccountId { get; set; }
-
-    public VpnAccountStatus? Status { get; set; }
-}
 
 /// <summary>
 /// Manager/admin user management (Docs/20 phase 4). Note: these endpoints

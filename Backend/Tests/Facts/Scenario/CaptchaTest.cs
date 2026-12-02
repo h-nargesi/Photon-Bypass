@@ -1,9 +1,8 @@
 using FluentAssertions;
 using Microsoft.Extensions.Caching.Memory;
-using PhotonBypass.Application.Authentication.Model;
 using PhotonBypass.Domain.Account.Model;
 using PhotonBypass.Portal.Basical.Captcha;
-using PhotonBypass.Portal.Context;
+using PhotonBypass.Portal.Requests;
 using PhotonBypass.Result;
 using PhotonBypass.Test.Initializer;
 using System.Net.Http.Json;
@@ -135,7 +134,7 @@ public class CaptchaTest(CaptchaTest.CaptchaFactory factory)
     private Task<HttpResponseMessage> PostLogin(string username, string password,
         string? captcha_id = null, string? captcha_code = null)
     {
-        return Post("/api/auth/token", new TokenContext { Username = username, Password = password },
+        return Post("/api/auth/token", new TokenRequest { Username = username, Password = password },
             captcha_id, captcha_code);
     }
 
@@ -160,14 +159,14 @@ public class CaptchaTest(CaptchaTest.CaptchaFactory factory)
     private Task<HttpResponseMessage> PostForgetPass(string email_mobile,
         string? captcha_id = null, string? captcha_code = null)
     {
-        return Post("/api/auth/forget-pass", new ResetPasswordContext { EmailMobile = email_mobile },
+        return Post("/api/auth/forget-pass", new ResetPasswordRequest { EmailMobile = email_mobile },
             captcha_id, captcha_code);
     }
 
     private Task<HttpResponseMessage> PostResetPass(string token, string password,
         string? captcha_id = null, string? captcha_code = null)
     {
-        return Post("/api/auth/reset-pass", new ChangePasswordContext { Token = token, Password = password },
+        return Post("/api/auth/reset-pass", new ChangePasswordRequest { Token = token, Password = password },
             captcha_id, captcha_code);
     }
 

@@ -4,11 +4,11 @@ using Microsoft.IdentityModel.Tokens;
 using PhotonBypass.Domain.Account.Model;
 using PhotonBypass.Portal;
 using PhotonBypass.Portal.Basical;
+using PhotonBypass.Portal.Requests;
 using PhotonBypass.Test.Initializer;
 using System.IdentityModel.Tokens.Jwt;
 using System.Net.Http.Json;
 using System.Security.Claims;
-using TokenContext = PhotonBypass.Portal.Context.TokenContext;
 
 namespace PhotonBypass.Test.Facts.Scenario;
 
@@ -84,7 +84,7 @@ public class RolesAuthorizationTest(ProgramLevelInitializer.Factory factory) : H
 
     private async Task<string> LoginAndGetToken(string username, string password)
     {
-        var response = await Client.PostAsJsonAsync("/api/auth/token", new TokenContext
+        var response = await Client.PostAsJsonAsync("/api/auth/token", new TokenRequest
         {
             Username = username,
             Password = password,
