@@ -59,9 +59,7 @@ GO
 -- Re-run on a database created before Docs/28: the CREATE above is skipped
 -- once the table exists, so the column arrives here. The startup sweep then
 -- puts every non-admin with an empty group into "website".
-IF OBJECT_ID('UserGroup') IS NOT NULL
-   AND OBJECT_ID('PanelUser') IS NOT NULL
-   AND COL_LENGTH('PanelUser', 'GroupId') IS NULL
+IF COL_LENGTH('PanelUser', 'GroupId') IS NULL
 ALTER TABLE PanelUser ADD GroupId INT NULL
 	CONSTRAINT FK_PanelUser_GroupId_UserGroup FOREIGN KEY REFERENCES UserGroup (Id);
 GO
