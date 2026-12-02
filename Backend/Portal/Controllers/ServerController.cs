@@ -7,16 +7,10 @@ using PhotonBypass.Domain.Account;
 using PhotonBypass.Domain.Account.Model;
 using PhotonBypass.Portal;
 using PhotonBypass.Portal.Basical;
+using PhotonBypass.Portal.Requests;
 using PhotonBypass.Result;
 
 namespace PhotonBypass.Portal.Controllers;
-
-public class ServerSetActiveRequest
-{
-    public int Id { get; set; }
-
-    public bool Active { get; set; }
-}
 
 /// <summary>
 /// Admin server CRUD (Docs/20 phase 5, D8). The list never carries the stored

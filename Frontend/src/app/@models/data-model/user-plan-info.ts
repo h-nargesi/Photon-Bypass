@@ -12,7 +12,7 @@ export interface AccountAction {
   target?: string;
 }
 
-export interface RenewalContext extends AccountAction {
+export interface RenewalRequest extends AccountAction {
   days: number;
   gigabytes: number;
   simultaneousUserCount: number;
@@ -21,7 +21,7 @@ export interface RenewalContext extends AccountAction {
 }
 
 /// First purchase payload (Docs/22 D9): realm + username + plan.
-export interface NewAccountContext {
+export interface NewAccountRequest {
   username?: string;
   realmId?: number;
   days: number;

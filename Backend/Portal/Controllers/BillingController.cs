@@ -7,28 +7,10 @@ using PhotonBypass.Domain.Account;
 using PhotonBypass.Domain.Account.Model;
 using PhotonBypass.ErrorHandler;
 using PhotonBypass.Portal.Basical;
+using PhotonBypass.Portal.Requests;
 using PhotonBypass.Result;
 
 namespace PhotonBypass.Portal.Controllers;
-
-public class PayRequest
-{
-    public int Value { get; set; }
-
-    public string? Target { get; set; }
-}
-
-public class SettleWalletRequest
-{
-    public int Code { get; set; }
-
-    public string? Target { get; set; }
-}
-
-public class InvoiceCodeRequest
-{
-    public int Code { get; set; }
-}
 
 /// <summary>
 /// Customer billing endpoints plus the admin receipt review (Docs/15 review
