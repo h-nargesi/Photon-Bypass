@@ -6,6 +6,7 @@ import {
   RealmRow,
   SaveRealm,
   SaveServer,
+  ServerConfigModel,
   ServerConnectionReport,
   ServerConnectionTest,
   ServerRow,
@@ -13,7 +14,7 @@ import {
 } from '../../@models';
 import { ApiBaseService, REALM_API_URL, SERVER_API_URL, TranslationService } from '../../@services';
 
-/// Admin server CRUD API (Docs/20 phase 5, D8) and its connection test (Docs/25 D8).
+/// Admin server CRUD API (Docs/20 phase 5, D8), its config modal (Docs/20 D2–D5) and its connection test (Docs/25 D8).
 @Injectable({ providedIn: 'root' })
 export class ServersService extends ApiBaseService {
   list(): Observable<ServerRow[]> {
@@ -30,6 +31,22 @@ export class ServersService extends ApiBaseService {
 
   setActive(id: number, active: boolean): Observable<ApiResult> {
     return this.job(`${SERVER_API_URL}/set-active`, { id, active });
+  }
+
+  /// The masked config of a row (Docs/20 D3): secrets are masked and the private key omitted; the server answers with no-store.
+  /// The envelope is kept on purpose: a refused read has no data and must not pass for a row without config.
+  config(id: number): Observable<ApiResultData<ServerConfigModel>> {
+    return this.get<ServerConfigModel>(`${SERVER_API_URL}/config?id=${id}`);
+  }
+
+  /// Replaces the config of a row: an untouched mask keeps the stored secret, the stored key is kept (Docs/20 D3, D5).
+  setConfig(id: number, config: unknown): Observable<ApiResult> {
+    return this.job(`${SERVER_API_URL}/set-config`, { id, config });
+  }
+
+  /// Stores the private key of a row; null removes it (Docs/20 D5).
+  setSshKey(id: number, privateKey: string | null): Observable<ApiResult> {
+    return this.job(`${SERVER_API_URL}/set-ssh-key`, { id, privateKey });
   }
 
   realms(): Observable<RealmRow[]> {

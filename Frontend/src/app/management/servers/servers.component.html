@@ -163,6 +163,10 @@
                   [cTooltip]="'management.servers.actions.edit' | translate" (click)="openEdit(row)">
                   <svg [cIcon]="icons.cilPencil"></svg>
                 </button>
+                <button cButton size="sm" color="light" [disabled]="busy"
+                  [cTooltip]="'management.servers.actions.config' | translate" (click)="openConfig(row)">
+                  <svg [cIcon]="icons.cilCode"></svg>
+                </button>
                 <button cButton size="sm" color="light" [disabled]="busy || testing"
                   [cTooltip]="'management.servers.actions.test-connection' | translate" (click)="testRow(row)">
                   <svg [cIcon]="icons.cilMediaPlay"></svg>
@@ -189,7 +193,28 @@
   </c-col>
 </c-row>
 
-<!-- create / edit server -->
+<!-- The key row of the create and the config modals (Docs/20 D5, D14): the file is read in the
+     browser, its text never enters the config box and only the file name is shown. -->
+<ng-template #keyRow let-immediate="immediate">
+  <div class="mb-3">
+    <p class="mb-1">{{ "management.servers.modals.key-label" | translate }}</p>
+    <div class="d-flex flex-wrap align-items-center gap-2 mb-1">
+      <input type="file" class="form-control key-upload" accept=".key,.pem,text/plain" [disabled]="busy"
+        [attr.aria-label]="'management.servers.actions.key-upload' | translate"
+        (change)="onKeyFile($event, immediate)" />
+      @if (immediate) {
+        <button cButton color="light" size="sm" [disabled]="busy || !stored_has_key" (click)="removeKey()">
+          <svg [cIcon]="icons.cilTrash"></svg>
+          {{ "management.servers.actions.key-remove" | translate }}
+        </button>
+      }
+    </div>
+    <small class="d-block text-body-secondary">{{ keyStatusTitle(immediate) }}</small>
+    <small class="d-block text-body-secondary">{{ "management.servers.modals.key-hint" | translate }}</small>
+  </div>
+</ng-template>
+
+<!-- create / edit server: the edit modal carries scalars only — the config has its own modal (Docs/20 D4) -->
 <c-modal class="server-form" [(visible)]="edit_visible" [scrollable]="true" size="xl">
   <c-modal-header>
     <h5 cModalTitle>
@@ -257,20 +282,43 @@
       }
     </div>
 
-    <c-input-group class="mb-3">
-      <span cInputGroupText>{{ "management.servers.transport.label" | translate }}</span>
-      <select cFormControl [(ngModel)]="transport" (ngModelChange)="onTransportChange()">
-        @for (option of transports; track option) {
-          <option [ngValue]="option">{{ transportTitle(option) }}</option>
-        }
-      </select>
-    </c-input-group>
+    @if (edit_id === 0) {
+      <c-input-group class="mb-3">
+        <span cInputGroupText>{{ "management.servers.transport.label" | translate }}</span>
+        <select cFormControl [(ngModel)]="transport" (ngModelChange)="onTransportChange()">
+          @for (option of transports; track option) {
+            <option [ngValue]="option">{{ transportTitle(option) }}</option>
+          }
+        </select>
+      </c-input-group>
 
-    <p class="mb-1">
-      {{ (edit_id === 0 ? "management.servers.modals.config" : "management.servers.modals.config-keep") | translate }}
-    </p>
-    <textarea class="form-control ltr w-100" rows="9" [(ngModel)]="config_text" (ngModelChange)="onConfigChange()"
-      [placeholder]="'management.servers.modals.config-placeholder' | translate"></textarea>
+      <p class="mb-1">{{ "management.servers.modals.config" | translate }}</p>
+      <textarea class="form-control ltr w-100 mb-3" rows="9" [(ngModel)]="config_text" (ngModelChange)="onConfigChange()"
+        [placeholder]="'management.servers.modals.config-placeholder' | translate"></textarea>
+    } @else {
+      <c-input-group class="mb-1">
+        <span cInputGroupText>{{ "management.servers.transport.label" | translate }}</span>
+        <input cFormControl type="text" readonly [value]="storedTransportTitle(edit_row)" />
+      </c-input-group>
+      <small class="d-block text-body-secondary mb-3">
+        {{ "management.servers.modals.transport-stored" | translate }}
+      </small>
+
+      <p class="mb-1">{{ "management.servers.columns.config" | translate }}</p>
+      <div class="d-flex flex-wrap align-items-center gap-2 mb-3">
+        <c-badge [color]="edit_row?.hasConfig ? 'success' : 'light'">
+          {{ ((edit_row?.hasConfig ?? false) ? "management.servers.has-config" : "management.servers.no-config") | translate }}
+        </c-badge>
+        @if (edit_row; as row) {
+          <button cButton color="light" size="sm" (click)="openConfig(row)">
+            <svg [cIcon]="icons.cilCode" class="me-1"></svg>
+            {{ "management.servers.actions.config" | translate }}
+          </button>
+        }
+      </div>
+    }
+
+    <ng-container *ngTemplateOutlet="keyRow; context: { immediate: false }" />
   </c-modal-body>
   <c-modal-footer>
     <button cButton color="secondary" (click)="edit_visible = false">
@@ -281,6 +329,51 @@
     </button>
     <button cButton color="primary" [disabled]="busy || testing" (click)="submit()">
       {{ "management.modals.submit" | translate }}
+    </button>
+  </c-modal-footer>
+</c-modal>
+
+<!-- server config (Docs/20 D2–D5): the masked config of a row; a mask keeps the stored secret,
+     the private key is uploaded beside it and never written into the box -->
+<c-modal class="server-config" [(visible)]="config_visible" [scrollable]="true" size="xl">
+  <c-modal-header>
+    <h5 cModalTitle>{{ "management.servers.modals.config-title" | translate }}</h5>
+    <button cButtonClose (click)="config_visible = false"></button>
+  </c-modal-header>
+  <c-modal-body>
+    @if (config_loading) {
+      <c-spinner color="primary" size="sm" class="me-2"></c-spinner>
+      {{ "management.servers.modals.config-loading" | translate }}
+    } @else {
+      @if (config_unreadable) {
+        <div class="alert alert-warning">{{ "management.servers.modals.config-unreadable" | translate }}</div>
+      }
+
+      <c-input-group class="mb-3">
+        <span cInputGroupText>{{ "management.servers.transport.label" | translate }}</span>
+        <select cFormControl [(ngModel)]="transport" (ngModelChange)="onTransportChange()">
+          @for (option of transports; track option) {
+            <option [ngValue]="option">{{ transportTitle(option) }}</option>
+          }
+        </select>
+      </c-input-group>
+
+      <p class="mb-1">{{ "management.servers.modals.config-masked" | translate }}</p>
+      <textarea class="form-control ltr w-100 mb-3" rows="12" [(ngModel)]="config_text" (ngModelChange)="onConfigChange()"
+        [placeholder]="'management.servers.modals.config-placeholder' | translate"></textarea>
+
+      <ng-container *ngTemplateOutlet="keyRow; context: { immediate: true }" />
+    }
+  </c-modal-body>
+  <c-modal-footer>
+    <button cButton color="secondary" (click)="config_visible = false">
+      {{ "management.modals.cancel" | translate }}
+    </button>
+    <button cButton color="info" [disabled]="busy || testing" (click)="testConfig()">
+      {{ "management.servers.modals.test-form" | translate }}
+    </button>
+    <button cButton color="primary" [disabled]="busy || testing" (click)="submitConfig()">
+      {{ "management.servers.modals.save-config" | translate }}
     </button>
   </c-modal-footer>
 </c-modal>

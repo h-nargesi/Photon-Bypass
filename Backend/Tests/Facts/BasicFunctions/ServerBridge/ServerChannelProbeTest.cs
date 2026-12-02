@@ -266,7 +266,7 @@ public class ServerChannelProbeTest : IDisposable
     {
         var server = Server();
 
-        server.JsonConfig = JsonSerializer.Serialize(new ServerConfiguration { Transport = ServerTransport.SshTunnel });
+        server.Config = new ServerConfiguration { Transport = ServerTransport.SshTunnel };
 
         await using var result = await probe.ProbeAsync(server);
 

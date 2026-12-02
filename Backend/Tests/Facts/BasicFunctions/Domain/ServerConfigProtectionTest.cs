@@ -6,6 +6,10 @@ using PhotonBypass.Domain.Servers.JsonType;
 
 namespace PhotonBypass.Test.Facts.BasicFunctions.Domain;
 
+/// <summary>
+/// The legacy protect/unprotect bridge of the <c>Server.Config</c> column: read by the
+/// startup migration only since the configs live as files (Docs/20 D7, D10, D11).
+/// </summary>
 public class ServerConfigProtectionTest : IDisposable
 {
     private readonly Func<string, string>? protect_backup;
@@ -60,12 +64,15 @@ public class ServerConfigProtectionTest : IDisposable
         ServerConfigProtection.Unprotect("protected:bad").Should().BeNull();
     }
 
+    /// <summary>
+    /// Docs/20 D7 + D11: the entity no longer protects anything. The legacy
+    /// column is a plain string that nobody writes anymore and only the
+    /// startup migration reads; the config is a plain object the repository
+    /// attaches from the file store.
+    /// </summary>
     [Fact]
-    public void ServerEntity_Config_RoundTripsThroughProtection()
+    public void ServerEntity_CarriesItsConfigAsIs_AndNeverProtects()
     {
-        ServerConfigProtection.ProtectImpl = ToBase64;
-        ServerConfigProtection.UnprotectImpl = FromBase64;
-
         var server = new ServerEntity
         {
             Config = new ServerConfiguration
@@ -74,29 +81,12 @@ public class ServerConfigProtectionTest : IDisposable
             },
         };
 
-        server.JsonConfig.Should().StartWith("protected:");
-        server.JsonConfig.Should().NotContain("secret");
+        server.JsonConfig.Should().BeNull("the legacy column is written by nobody");
+        server.Config!.SshConfig!.Password.Should().Be("secret");
 
-        var round_tripped = new ServerEntity { JsonConfig = server.JsonConfig }.Config;
-
-        round_tripped.Should().NotBeNull();
-        round_tripped!.SshConfig!.Username.Should().Be("root");
-        round_tripped.SshConfig.Password.Should().Be("secret");
-    }
-
-    [Fact]
-    public void ServerEntity_Config_ReadsLegacyPlaintext()
-    {
-        var server = new ServerEntity
-        {
-            JsonConfig = JsonSerializer.Serialize(new ServerConfiguration
-            {
-                SshConfig = new SshConfig { Username = "root" },
-            }),
-        };
-
-        server.Config.Should().NotBeNull();
-        server.Config!.SshConfig!.Username.Should().Be("root");
+        // a value in the legacy column is not a config anymore
+        new ServerEntity { JsonConfig = JsonSerializer.Serialize(new ServerConfiguration { SshConfig = new SshConfig { Username = "root" } }) }
+            .Config.Should().BeNull();
     }
 
     /// <summary>

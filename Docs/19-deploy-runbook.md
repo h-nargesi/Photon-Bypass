@@ -93,7 +93,7 @@ yarn install
 yarn build --output-path Publish/wwwroot
 ```
 
-3. خروجی را فایل‌به‌فایل روی `httpdocs/` آپلود کنید (بدون حذف remote). مسیرهای محافظت‌شده — `data-protection-keys/`، `config/`، `events-*.log` — هرگز بازنویسی نمی‌شوند (جدول کامل PRESERVE در `Database/LocalDatabase/README.md`) و پوشه‌ی `private/` اصلاً هدف deploy نیست چون بیرون از `httpdocs` است. اگر app در زیرپوشه‌ی `httpdocs` منتشر شود، کاندید دوم لودر (`../../private/secrets.json`) همان فایل را می‌گیرد. الگوهای `.gitignore` (`**/private/secrets.json` و `appsettings.Production.json`) هم ارسال تصادفی فایل به repo را می‌بندند.
+3. خروجی را فایل‌به‌فایل روی `httpdocs/` آپلود کنید (بدون حذف remote). مسیرهای محافظت‌شده — `data-protection-keys/` (فقط تا پایان این release)، `config/` (legacy OpenVPN داخل درخت publish)، `events-*.log` — هرگز بازنویسی نمی‌شوند (جدول کامل PRESERVE در `Database/LocalDatabase/README.md`) و پوشه‌ی `private/` اصلاً هدف deploy نیست چون بیرون از `httpdocs` است. **کانفیگ سرورها از این release در `<vhost>/config/` است (کنار `private/`، بیرون `httpdocs` — Docs/20 D7/D9)**: این پوشه هدف deploy نیست؛ اپ خودش در اولین start می‌سازدش، ولی ACL باید از پنل به identity اپ داده شود (§۴). اگر app در زیرپوشه‌ی `httpdocs` منتشر شود، کاندید دوم لودر (`../../private/secrets.json`) همان فایل را می‌گیرد. الگوهای `.gitignore` (`**/private/secrets.json` و `appsettings.Production.json`) هم ارسال تصادفی فایل به repo را می‌بندند.
 
 4. اپراتور سایت را از پنل Plesk **راه‌اندازی** می‌کند.
 
@@ -105,7 +105,9 @@ yarn build --output-path Publish/wwwroot
 
 ## ۴. نکات عملیاتی اولین انتشار
 
-- **بکاپ `data-protection-keys`**: پوشه‌ی کلیدهای Data Protection (Docs/14 M12) باید در بکاپ vhost باشد؛ گم‌شدنش = ورود دوباره‌ی کانفیگ رمزنگاری‌شده‌ی سرورها.
+- **بکاپ `data-protection-keys` — فقط تا پایان این release (Docs/20 D11)**: پوشه‌ی کلیدهای Data Protection (Docs/14 M12) فقط برای migration یک‌باره‌ی ستون `Server.Config` به فایل‌ها لازم است؛ در اولین start این release sweep (`LegacyServerConfigMigration`) هر ردیف دارای ستون را decode می‌کند، در `<vhost>/config/<id>.config` و `<id>.key` می‌نویسد و ستون را NULL می‌کند. گم‌شدن پوشه قبل از این start = ردیف‌های رمزشده ناخوانا (با `Log.Warning` نگه می‌مانند و باید دستی دوباره وارد شوند). بعد از migration کامل پوشه مرده است و release بعد حذفش می‌کند.
+- **پوشه‌ی `<vhost>/config/` (کانفیگ سرورها — Docs/20 D7/D9)**: plaintext، بیرون `httpdocs`. اپ در اولین start آن را می‌سازد و اگر پوشه داخل درخت سرو‌شده باشد (content root یا `wwwroot`) بالا نمی‌آید. از پنل Plesk به identity اپ روی این پوشه **Modify** بدهید (مثل `private/`)؛ در بکاپ vhost باشد — این فایل‌ها با DB هم‌ارز ارزشمندند (ورود دوباره‌ی کانفیگ همه‌ی سرورها = کار دستی). فایل‌های `.key` روی Linux با مُد `600` نوشته می‌شوند. اگر layout وِهاست چیز دیگری است: `ServerConfigOptions:Path` در `private/secrets.json` (نسبی = نسبت به content root)؛ Development بدون `private/` است و مقدار در `Backend/Portal/appsettings.Development.json` (`../.server-config`، gitignored) می‌آید.
+- **دیپلوی فرانت بلافاصله بعد از بک‌اند**: bundle قدیمی `privateKey` را داخل کانفیگ می‌فرستد و بک‌اند جدید آن را 400 می‌کند (Docs/20 D5).
 - **ادمین**: seed پیش‌فرض حذف شده است؛ ادمین در گام (ج) با پسورد واقعی اپراتور ساخته و verify می‌شود (`Scripts/deploy.sh db`/`admin` → `DeployCli`) — پسورد پیش‌فرضی برای تعویض پس از نصب وجود ندارد.
 - **خطای گارد در لاگ‌های هاست** چیزی مخفی نمی‌کند؛ پیام فقط کلیدها و مسیرها را می‌گوید، نه مقادیر.
 - **poller تلگرام با کانال فعال**: همان پیش‌نیاز چرخه‌حیات Quartz `JobInterval` را دارد (recycle مدام = offset از دست می‌رود ولی دوباره-delivery بی‌ضرر است — کدها تک‌مصرف‌اند)؛ حلقه‌ی ~۲۵ ثانیه‌ای `getUpdates` خودش درخواست‌های درحال‌انجام نگه می‌دارد و keep-alive است. خطای 409 در لاگ یعنی یک poller دوم (هاست/نسخه‌ی همزمان دیگر) دارد poll می‌کند.

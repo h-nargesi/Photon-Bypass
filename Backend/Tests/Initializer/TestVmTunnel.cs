@@ -1,4 +1,3 @@
-using System.Text.Json;
 using PhotonBypass.Domain.Servers.Entity;
 using PhotonBypass.Domain.Servers.JsonType;
 using PhotonBypass.Domain.Servers.Types;
@@ -107,9 +106,8 @@ internal static class TestVmTunnel
             // RouterOS reports command failures as text on stdout: the verdict looks for it only on routers
             OsType = TestVmOptions.IsRouter(vmKey) ? OperatingSystem.Mikrotik : OperatingSystem.Ubuntu,
             Features = features,
-            // JsonConfig is set directly (plaintext): parallel test classes swap ServerConfigProtection's
-            // static delegates, and the plaintext pass-through of Unprotect is immune to that race
-            JsonConfig = JsonSerializer.Serialize(configuration),
+            // the config rides on the entity as the repository would attach it from the store (Docs/20 D12)
+            Config = configuration,
         };
     }
 

@@ -32,4 +32,16 @@ public interface IServerRepository : IEditableRepository<ServerEntity>
     Task<Dictionary<int, List<ServerEntity>>> GetAllActiveNasInRealm(IEnumerable<int> realm_ids);
 
     Task<Dictionary<string, (int Id, int ReamId)>> GetServerIdByIpAddress(IEnumerable<string> ips);
+
+    /// <summary>
+    /// The rows that still carry their config in the legacy <c>Config</c> column
+    /// (Docs/20 D10) — the raw column values, read by the one-time migration only.
+    /// </summary>
+    Task<List<LegacyServerConfig>> GetLegacyConfigs();
+
+    /// <summary>Clears the legacy <c>Config</c> column of one row once its config lives as files (Docs/20 D10).</summary>
+    Task ClearLegacyConfig(int id);
 }
+
+/// <summary>A server row's legacy config column value (Docs/20 D10).</summary>
+public record LegacyServerConfig(int Id, string? Config);

@@ -304,7 +304,7 @@ public class SshHandlerTest
     {
         var server = TunnelFacts.Server(transport: ServerTransport.Direct);
 
-        server.JsonConfig = JsonSerializer.Serialize(new ServerConfiguration());
+        server.Config = new ServerConfiguration();
 
         var error = await Assert.ThrowsAsync<Exception>(() => Handler().ConnectTo(server));
 

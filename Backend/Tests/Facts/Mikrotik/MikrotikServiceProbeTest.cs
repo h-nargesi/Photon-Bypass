@@ -122,7 +122,7 @@ public class MikrotikServiceProbeTest : UnitLevelServiceInitializer
     {
         var server = Server(ServerTransport.Direct);
 
-        server.JsonConfig = """{"Transport":"Direct"}""";
+        server.Config = new ServerConfiguration();
 
         using var scope = App.Services.CreateScope();
 

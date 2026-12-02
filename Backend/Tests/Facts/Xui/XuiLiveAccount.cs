@@ -86,6 +86,9 @@ internal sealed class XuiLiveAccount : IAsyncDisposable
         fixture.Server = XuiPanelTestServer.BuildDbRow(fixture.Realm.Id);
         await fixture.server_repo.Save(fixture.Server);
 
+        // the config is no column anymore (Docs/20 D7): the row gets its id first, then the store takes the config
+        await services.GetRequiredService<IServerConfigStore>().WriteAsync(fixture.Server.Id, fixture.Server.Config!);
+
         fixture.user = new PanelUserEntity { Username = email, Password = "T-xui-live" };
         await fixture.user_repo.Save(fixture.user);
 

@@ -190,7 +190,7 @@ public class Tik4NetHandlerTest
             Id = 7,
             Name = "T7",
             IpAddress = "10.0.0.7",
-            JsonConfig = """{"Transport":"SshTunnel","SshConfig":{"Username":"panel","Port":22}}""",
+            Config = new ServerConfiguration { Transport = ServerTransport.SshTunnel, SshConfig = new SshConfig { Username = "panel", Port = 22 } },
         };
 
         var error = await Assert.ThrowsAsync<Exception>(() => Handler().ConnectTo(server));

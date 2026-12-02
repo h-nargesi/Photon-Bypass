@@ -1,10 +1,10 @@
-using System.Text.Json;
 using Microsoft.Extensions.DependencyInjection;
 using PhotonBypass.Application.Account;
 using PhotonBypass.Application.Management.Model;
 using PhotonBypass.Domain.Account.Model;
 using PhotonBypass.Domain.Servers;
 using PhotonBypass.Domain.Servers.Entity;
+using PhotonBypass.Domain.Servers.JsonType;
 using PhotonBypass.Domain.Servers.Model;
 using PhotonBypass.Domain.Servers.Types;
 using PhotonBypass.ErrorHandler;
@@ -28,6 +28,7 @@ public interface IServerConnectionTester
 
 class ServerConnectionTester(
     Lazy<IServerRepository> server_repo,
+    IServerConfigStore config_store,
     Lazy<ISelfServiceGuard> self_service_guard,
     IServerChannelProbe channel_probe,
     [FromKeyedServices(ServerFeature.Xui)] IServiceProbe xui_probe,
@@ -36,6 +37,8 @@ class ServerConnectionTester(
     private const string NoConfigurationMessage = "پیکربندی سرور برای تست در دسترس نیست!";
 
     private Lazy<IServerRepository> ServerRepo { get; } = server_repo;
+
+    private IServerConfigStore Store { get; } = config_store;
 
     private Lazy<ISelfServiceGuard> SelfServiceGuard { get; } = self_service_guard;
 
@@ -100,10 +103,13 @@ class ServerConnectionTester(
                      ?? throw new UserException("سرور پیدا نشد!", $"Server not found. id:{model.Id}");
         }
 
-        var config_json = model.Config != null
-            ? JsonSerializer.Serialize(model.Config)
-            : stored?.JsonConfig ?? throw new UserException(NoConfigurationMessage, $"No configuration to test. id:{model.Id}");
+        var stored_config = stored?.Config;
 
+        var config = model.Config == null
+            ? stored_config ?? throw new UserException(NoConfigurationMessage, $"No configuration to test. id:{model.Id}")
+            : await MergeFormConfigAsync(model, stored_config);
+
+        // a throw-away row that is never saved: the merged object is the probes' config
         return new ServerEntity
         {
             Id = model.Id,
@@ -111,8 +117,30 @@ class ServerConnectionTester(
             IpAddress = Pick(model.IpAddress, stored?.IpAddress),
             OsType = model.OsType ?? stored?.OsType ?? 0,
             Features = model.Features ?? stored?.Features ?? 0,
-            JsonConfig = config_json,
+            Config = config,
         };
+    }
+
+    /// <summary>
+    /// The config the unsaved form is tested with: a mask takes the stored
+    /// secret (Docs/20 D3), and the key is the one the form uploaded
+    /// (<see cref="TestServerConnectionModel.SshKey"/>, D5) or the stored one —
+    /// read from its own file, so a key uploaded before the JSON counts too.
+    /// </summary>
+    private async Task<ServerConfiguration> MergeFormConfigAsync(TestServerConnectionModel model, ServerConfiguration? stored)
+    {
+        ServerConfigMask.RejectInlineKey(model.Config);
+
+        var merged = ServerConfigMask.Restore(model.Config!, stored);
+
+        if (merged.SshConfig != null)
+        {
+            merged.SshConfig.PrivateKey = model.SshKey != null
+                ? ServerConfigMask.NormalizeKey(model.SshKey)
+                : model.Id == 0 ? null : await Store.ReadKeyAsync(model.Id);
+        }
+
+        return merged;
     }
 
     private IServiceProbe? ResolveServiceProbe(ServerFeature features)

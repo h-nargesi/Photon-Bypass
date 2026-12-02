@@ -42,6 +42,9 @@ export enum ServerTransport {
   SshTunnel = 1,
 }
 
+/// The name of a transport as the API sends it (a list row carries only the name).
+export type ServerTransportName = 'Direct' | 'SshTunnel';
+
 /// One step of the admin connection test (backend `ConnectionStepModel`, Docs/25 D9), in the order it ran.
 export interface ConnectionStep {
   step: 'tcp' | 'host-key' | 'auth' | 'forward' | 'service';
@@ -60,6 +63,8 @@ export interface ServerConnectionReport {
 }
 
 /// Connection-test payload: the unsaved form (its config wins) or only an id, which tests the stored config.
+/// A mask in the config means the stored secret (Docs/20 D3); an uploaded private key
+/// goes in `sshKey` beside the config, never inside it (D5).
 export interface ServerConnectionTest {
   id: number;
   ipAddress?: string;
@@ -67,10 +72,25 @@ export interface ServerConnectionTest {
   features?: ServerFeature;
   osType?: OperatingSystem;
   config?: unknown;
+  sshKey?: string;
+}
+
+/// The mask the config modal shows in place of a stored secret (backend `ServerConfigMask.Secret`, Docs/20 D3).
+export const SERVER_CONFIG_MASK = '••••••';
+
+/// Answer of the config modal (backend `ServerConfigModel`, Docs/20 D2–D3, D5): the
+/// stored config with every secret masked and without the private key. `config` is
+/// null when nothing is stored or the stored one is unreadable — `hasConfig` tells the two apart.
+export interface ServerConfigModel {
+  hasConfig: boolean;
+  /// Whether a private key is stored; the key itself is never returned.
+  hasSshKey: boolean;
+  config?: Record<string, unknown> | null;
 }
 
 /// API row of the admin server list (backend `ServerRowModel`, Docs/20 phase 5).
-/// The stored config itself never leaves the server — only the has-config flag.
+/// The stored config itself never leaves the server — only the has-config flag
+/// and the transport, which lives inside that config.
 export interface ServerRow {
   id: number;
   isActive: boolean;
@@ -87,12 +107,16 @@ export interface ServerRow {
   osType: OperatingSystem;
   features: ServerFeature;
   hasConfig: boolean;
+  /// The transport of the stored config, by its name.
+  transport: ServerTransportName;
   created: number;
   createdTitle: string;
 }
 
 /// Admin server create/update payload (backend `SaveServerModel`, Docs/20 phase 5).
-/// Id = 0 means create; a null config on update keeps the stored protected blob.
+/// Id = 0 means create; a null config on update keeps the stored config. A mask in
+/// the config keeps the stored secret (Docs/20 D3); the SSH private key never travels
+/// inside the config — it goes in `sshKey` beside it (D5).
 export interface SaveServer {
   id: number;
   realmId: number;
@@ -106,4 +130,6 @@ export interface SaveServer {
   osType: OperatingSystem;
   features: ServerFeature;
   config?: unknown;
+  /// The private key read from the uploaded file: set, it replaces the stored key (the edit modal never sends one).
+  sshKey?: string;
 }

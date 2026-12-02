@@ -22,6 +22,13 @@ public static class ServiceFactory
         builder.Services.AddMemoryCache();
         builder.Services.AddScoped<LocalDbContext>();
 
+        // Docs/20 D7–D12: the server configurations live as files outside the web root
+        builder.Services.BindValidateReturn<ServerConfigOptions>("ServerConfigOptions");
+        builder.Services.AddLazySingleton<IServerConfigStore, ServerConfigFileStore>();
+        builder.Services.AddSingleton<LegacyServerConfigMigration>();
+        builder.Services.AddHostedService(provider => provider.GetRequiredService<LegacyServerConfigMigration>());
+
+        // legacy reads only (D11): the startup migration of the Server.Config column and nothing else
         builder.Services.WireServerConfigProtection();
 
         builder.Services.AddLazyTransient<IPanelUserRepository, PanelUserRepository>();

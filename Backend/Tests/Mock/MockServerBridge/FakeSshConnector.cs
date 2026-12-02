@@ -1,4 +1,3 @@
-using System.Text.Json;
 using PhotonBypass.Domain.Servers.Entity;
 using PhotonBypass.Domain.Servers.JsonType;
 using PhotonBypass.Domain.Servers.Types;
@@ -204,8 +203,8 @@ internal static class TunnelFacts
     public static readonly ServerBridgeOptions DefaultOptions = new();
 
     /// <summary>
-    /// A persisted server row in plaintext JSON (the protection delegates are
-    /// swapped by parallel test classes, so the Config property is not used).
+    /// A server row with its config attached the way the repository attaches
+    /// it from the store (Docs/20 D12) — an in-memory entity, nothing persisted.
     /// </summary>
     public static ServerEntity Server(
         int id = 7, string ip = "10.0.0.7", ServerTransport transport = ServerTransport.SshTunnel,
@@ -222,7 +221,7 @@ internal static class TunnelFacts
             DomainName = "t" + id,
             OsType = OperatingSystem.Ubuntu,
             Features = features,
-            JsonConfig = JsonSerializer.Serialize(new ServerConfiguration
+            Config = new ServerConfiguration
             {
                 Transport = transport,
                 SshConfig = new SshConfig
@@ -241,7 +240,7 @@ internal static class TunnelFacts
                     Username = "admin",
                     Password = "api-secret",
                 },
-            }),
+            },
         };
     }
 }

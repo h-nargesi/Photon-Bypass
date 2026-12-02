@@ -15,6 +15,7 @@ using PhotonBypass.ErrorHandler;
 using PhotonBypass.Test.Initializer;
 using PhotonBypass.Test.Mock.MockLocalRepository;
 using PhotonBypass.Test.Mock.MockServerBridge;
+using PhotonBypass.Test.Mock.MockServerBridge;
 using OperatingSystem = PhotonBypass.Domain.Servers.Types.OperatingSystem;
 using System.Text.Json;
 
@@ -190,7 +191,7 @@ public class ServerConnectionTesterTest : UnitLevelServiceInitializer
         Channel(AllChannelSteps());
         Service(xui_probe, ConnectionStepModel.Pass(ConnectionStepModel.Service, "xui"));
 
-        await context.Tester.TestAsync(Model(config: TunnelFacts.Server().Config, ip: " 10.0.0.9 "));
+        await context.Tester.TestAsync(Model(config: Form(), ssh_key: TunnelFacts.KeyText, ip: " 10.0.0.9 "));
 
         var tested = Tested();
 
@@ -199,6 +200,21 @@ public class ServerConnectionTesterTest : UnitLevelServiceInitializer
         tested.Features.Should().Be(ServerFeature.Xui | ServerFeature.V2ray);
         tested.Config!.Transport.Should().Be(ServerTransport.SshTunnel);
         tested.Config.SshConfig!.HostKeySha256.Should().Be(TunnelFacts.PinnedKey);
+        tested.Config.SshConfig.PrivateKey.Should().Be(TunnelFacts.KeyText, "the uploaded key reaches the probe beside the config");
+    }
+
+    [Fact]
+    public async Task UnsavedForm_WithAnInlineKeyInTheConfig_IsRefused()
+    {
+        using var context = Admin();
+
+        var config = Form();
+        config.SshConfig!.PrivateKey = TunnelFacts.KeyText;
+
+        var error = (await Assert.ThrowsAsync<UserException>(() => context.Tester.TestAsync(Model(config: config))))!;
+
+        error.UserMessage.Should().Be("کلید خصوصی SSH فقط با آپلود فایل ثبت می‌شود؛ داخل کانفیگ پذیرفته نمی‌شود!");
+        channel_probe.Verify(p => p.ProbeAsync(It.IsAny<ServerEntity>(), It.IsAny<CancellationToken>()), Times.Never);
     }
 
     [Fact]
@@ -218,7 +234,8 @@ public class ServerConnectionTesterTest : UnitLevelServiceInitializer
         tested.Name.Should().Be(stored.Name);
         tested.Features.Should().Be(stored.Features);
         tested.OsType.Should().Be(stored.OsType);
-        tested.JsonConfig.Should().Be(stored.JsonConfig, "the protected blob is handed over untouched");
+        tested.Config.Should().BeEquivalentTo(stored.Config, "the stored config reaches the probes as it is");
+        tested.Config!.SshConfig!.Password.Should().Be("stored-ssh-secret");
     }
 
     [Fact]
@@ -235,7 +252,80 @@ public class ServerConnectionTesterTest : UnitLevelServiceInitializer
         var tested = Tested();
 
         tested.IpAddress.Should().Be("10.0.0.9");
-        tested.JsonConfig.Should().Be(StoredConfig);
+        tested.Config.Should().BeEquivalentTo(JsonSerializer.Deserialize<ServerConfiguration>(StoredConfig));
+    }
+
+    [Fact]
+    public async Task ConfigForm_WithMasks_AndAStoredId_TestsTheStoredSecretsAndKey()
+    {
+        using var context = Admin();
+        var stored = context.Stored(TunnelFacts.Server(transport: ServerTransport.Direct).Config);
+
+        Channel(AllChannelSteps());
+        Service(xui_probe, ConnectionStepModel.Pass(ConnectionStepModel.Service, "xui"));
+
+        // what the config modal posts: the masked read with one changed port, the key never inside it
+        var sent = ServerConfigMask.Mask(stored.Config!);
+        sent.WebApiConfig!.Port = 2054;
+
+        await context.Tester.TestAsync(new TestServerConnectionModel { Id = stored.Id, Config = sent });
+
+        var tested = Tested();
+
+        tested.Config!.WebApiConfig!.Port.Should().Be(2054);
+        tested.Config.SshConfig!.Password.Should().Be(TunnelFacts.Password, "the mask means: the stored secret");
+        tested.Config.SshConfig.PassPhrase.Should().Be(TunnelFacts.PassPhrase);
+        tested.Config.SshConfig.PrivateKey.Should().Be(TunnelFacts.KeyText, "the stored key is used — the form never carries it");
+        tested.Config.WebApiConfig.Password.Should().Be("api-secret");
+    }
+
+    [Fact]
+    public async Task ConfigForm_AnUploadedKey_WinsOverTheStoredOne()
+    {
+        using var context = Admin();
+        var stored = context.Stored(TunnelFacts.Server().Config);
+
+        Channel(AllChannelSteps());
+        Service(xui_probe, ConnectionStepModel.Pass(ConnectionStepModel.Service, "xui"));
+
+        var sent = ServerConfigMask.Mask(stored.Config!);
+
+        await context.Tester.TestAsync(new TestServerConnectionModel { Id = stored.Id, Config = sent, SshKey = TunnelFacts.OtherKeyText });
+
+        Tested().Config!.SshConfig!.PrivateKey.Should().Be(TunnelFacts.OtherKeyText);
+    }
+
+    [Fact]
+    public async Task ConfigForm_WithoutMasks_StillGetsTheStoredKey()
+    {
+        using var context = Admin();
+        var stored = context.Stored(TunnelFacts.Server().Config);
+
+        Channel(AllChannelSteps());
+        Service(xui_probe, ConnectionStepModel.Pass(ConnectionStepModel.Service, "xui"));
+
+        // a tunnel config typed fresh on an existing row: no key anywhere in it
+        await context.Tester.TestAsync(new TestServerConnectionModel { Id = stored.Id, Config = Form() });
+
+        Tested().Config!.SshConfig!.PrivateKey.Should().Be(TunnelFacts.KeyText);
+    }
+
+    [Fact]
+    public async Task ConfigForm_OfAnUnknownRow_MasksBecomeNull()
+    {
+        using var context = Admin();
+
+        Channel(AllChannelSteps());
+        Service(xui_probe, ConnectionStepModel.Pass(ConnectionStepModel.Service, "xui"));
+
+        // an unsaved form (id 0) with a mask: nothing is stored to keep
+        await context.Tester.TestAsync(Model(config: ServerConfigMask.Mask(Form())));
+
+        var tested = Tested();
+
+        tested.Config!.SshConfig!.Password.Should().BeNull();
+        tested.Config.SshConfig.PrivateKey.Should().BeNull();
+        context.Servers.Data.Should().NotContainKey(7, "no stored row is read for an unsaved form");
     }
 
     [Theory]
@@ -244,7 +334,7 @@ public class ServerConnectionTesterTest : UnitLevelServiceInitializer
     public async Task NoConfigurationAnywhere_IsAUserMessage(int id)
     {
         using var context = Admin();
-        context.Stored().JsonConfig = null;
+        context.StoredWithoutConfig(); // a row without any config in the store
 
         var error = (await Assert.ThrowsAsync<UserException>(() => context.Tester.TestAsync(new TestServerConnectionModel { Id = id })))!;
 
@@ -280,7 +370,7 @@ public class ServerConnectionTesterTest : UnitLevelServiceInitializer
         using var context = Admin(role);
 
         var error = (await Assert.ThrowsAsync<UserException>(
-            () => context.Tester.TestAsync(Model(config: TunnelFacts.Server().Config))))!;
+            () => context.Tester.TestAsync(Model(config: Form(), ssh_key: TunnelFacts.KeyText))))!;
 
         error.HttpCode.Should().Be(403);
         channel_probe.Verify(p => p.ProbeAsync(It.IsAny<ServerEntity>(), It.IsAny<CancellationToken>()), Times.Never);
@@ -294,7 +384,7 @@ public class ServerConnectionTesterTest : UnitLevelServiceInitializer
         Channel(AllChannelSteps(), host_key: DiscoveredKey);
         Service(xui_probe, ConnectionStepModel.Pass(ConnectionStepModel.Service, "x-ui"));
 
-        var report = await context.Tester.TestAsync(Model(config: TunnelFacts.Server().Config));
+        var report = await context.Tester.TestAsync(Model(config: Form(), ssh_key: TunnelFacts.KeyText));
 
         var json = JsonSerializer.Serialize(report);
 
@@ -330,7 +420,8 @@ public class ServerConnectionTesterTest : UnitLevelServiceInitializer
         user_manager_probe.Setup(p => p.ProbeAsync(It.IsAny<ServerEntity>(), It.IsAny<int?>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync(() => ConnectionStepModel.Pass(ConnectionStepModel.Service, "user-manager"));
 
-        return new Context(scope, scope.ServiceProvider.GetRequiredService<IServerConnectionTester>(), servers);
+        return new Context(scope, scope.ServiceProvider.GetRequiredService<IServerConnectionTester>(), servers,
+            scope.ServiceProvider.GetRequiredService<ServerConfigStoreMoq>());
     }
 
     private void Channel(ConnectionStepModel[] steps, string? host_key = null, int? forwarded_local_port = null)
@@ -367,7 +458,7 @@ public class ServerConnectionTesterTest : UnitLevelServiceInitializer
 
     private static TestServerConnectionModel Model(
         ServerFeature features = ServerFeature.Xui | ServerFeature.V2ray,
-        ServerConfiguration? config = null, string ip = "10.0.0.7")
+        ServerConfiguration? config = null, string ip = "10.0.0.7", string? ssh_key = null)
     {
         return new TestServerConnectionModel
         {
@@ -375,8 +466,22 @@ public class ServerConnectionTesterTest : UnitLevelServiceInitializer
             IpAddress = ip,
             Features = features,
             OsType = OperatingSystem.Ubuntu,
-            Config = config ?? TunnelFacts.Server(transport: ServerTransport.Direct).Config,
+            Config = config ?? Form(),
+            SshKey = ssh_key,
         };
+    }
+
+    /// <summary>
+    /// A form config of the given transport with the key taken out (Docs/20 D5):
+    /// the key only ever travels beside the config, as <see cref="TestServerConnectionModel.SshKey"/>.
+    /// </summary>
+    private static ServerConfiguration Form(ServerTransport transport = ServerTransport.SshTunnel)
+    {
+        var config = TunnelFacts.Server(transport: transport).Config!;
+
+        config.SshConfig!.PrivateKey = null;
+
+        return config;
     }
 
     [Fact]
@@ -400,9 +505,36 @@ public class ServerConnectionTesterTest : UnitLevelServiceInitializer
         tested.Config!.SshConfig!.Password.Should().BeNull("a tunnel row carries no SSH password");
     }
 
-    private sealed record Context(IServiceScope Scope, IServerConnectionTester Tester, ServerRepositoryMoq Servers) : IDisposable
+    private sealed record Context(
+        IServiceScope Scope,
+        IServerConnectionTester Tester,
+        ServerRepositoryMoq Servers,
+        ServerConfigStoreMoq Store) : IDisposable
     {
-        public ServerEntity Stored()
+        /// <summary>
+        /// Registers the stored row 7 and puts its config into the store, the
+        /// way a real row gets one (Docs/20 D7, D12); the returned entity
+        /// carries the same config for the test's comparisons.
+        /// </summary>
+        public ServerEntity Stored(ServerConfiguration? config = null)
+        {
+            config ??= JsonSerializer.Deserialize<ServerConfiguration>(StoredConfig)!;
+
+            var stored = Register();
+
+            Store.WriteAsync(stored.Id, config).GetAwaiter().GetResult();
+            Store.WriteKeyAsync(stored.Id, config.SshConfig?.PrivateKey).GetAwaiter().GetResult();
+
+            // the same config on the entity, for the test's comparisons
+            stored.Config = Store.ReadAsync(stored.Id).GetAwaiter().GetResult();
+
+            return stored;
+        }
+
+        /// <summary>The stored row 7 with no config and no key anywhere.</summary>
+        public ServerEntity StoredWithoutConfig() => Register();
+
+        private ServerEntity Register()
         {
             var stored = new ServerEntity
             {
@@ -412,7 +544,6 @@ public class ServerConnectionTesterTest : UnitLevelServiceInitializer
                 DomainName = "stored",
                 OsType = OperatingSystem.Mikrotik,
                 Features = ServerFeature.Xui | ServerFeature.V2ray,
-                JsonConfig = StoredConfig,
             };
 
             Servers.Data[stored.Id] = stored;
