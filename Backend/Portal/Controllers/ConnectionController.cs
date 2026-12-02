@@ -1,7 +1,7 @@
 ﻿using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using PhotonBypass.Portal.Basical;
-using PhotonBypass.Portal.Context;
+using PhotonBypass.Portal.Requests;
 using PhotonBypass.Application.Connection;
 using PhotonBypass.Domain;
 using PhotonBypass.Domain.Account;
@@ -32,26 +32,26 @@ public class ConnectionController(
     }
 
     [HttpPost("close-con")]
-    public async Task<ApiResult> CloseConnection([FromBody] CloseConnectionContext context)
+    public async Task<ApiResult> CloseConnection([FromBody] CloseConnectionRequest request)
     {
-        if (context.AccountId == null)
+        if (request.AccountId == null)
         {
             return BadRequestApiResult(message: MissingAccountIdMessage);
         }
 
-        await LoadJobContextAsync(context.AccountId);
+        await LoadJobContextAsync(request.AccountId);
 
-        if (string.IsNullOrWhiteSpace(context.Server))
+        if (string.IsNullOrWhiteSpace(request.Server))
         {
             return BadRequestApiResult(message: "سرور خالی است!");
         }
 
-        if (string.IsNullOrWhiteSpace(context.SessionId))
+        if (string.IsNullOrWhiteSpace(request.SessionId))
         {
             return BadRequestApiResult(message: "کد اتصال خالی است!");
         }
 
-        var result = await application.CloseConnection(context.Server, context.AccountId!.Value, context.SessionId);
+        var result = await application.CloseConnection(request.Server, request.AccountId!.Value, request.SessionId);
 
         return SafeApiResult(result);
     }
