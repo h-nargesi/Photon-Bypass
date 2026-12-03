@@ -169,7 +169,7 @@ class PlanApplication(
         var owner = await GetOwner(account);
         var payer = PayingUser(actor, owner);
 
-        await EnsureAboveThreshold(payer);
+        await EnsureAtOrAboveFloor(payer);
 
         JobContext.Value.InjectJobContext(payer.Id, payer.Username, account.Username);
 
@@ -222,7 +222,7 @@ class PlanApplication(
             : await GetOwnerUser(target);
         var payer = PayingUser(actor, owner);
 
-        await EnsureAboveThreshold(payer);
+        await EnsureAtOrAboveFloor(payer);
 
         var vpn_username = await ResolveNewUsername(owner, username);
 
@@ -275,7 +275,7 @@ class PlanApplication(
         return ApiResult<List<RenewalReportRow>>.Success(rows);
     }
 
-    public async Task<ApiResult<RenewalResult>> SettlePurchase(int payer_user_id, int? payment_id, string action, int? invoice_code = null)
+    public async Task<ApiResult<RenewalResult>> SettlePurchase(int payer_user_id, int? payment_id, string action, int invoice_code)
     {
         var purchase = PurchaseActionParser.Parse(action);
         var settled = await ReadQuote(invoice_code);
@@ -285,6 +285,8 @@ class PlanApplication(
                     ?? throw new UserException("کاربر مورد نظر پیدا نشد!",
                         $"Payer user not found or inactive: id={payer_user_id}");
 
+        var actor_note = await ActorNoteOf(settled, payer);
+
         if (purchase.IsNewAccount)
         {
             JobContext.Value.InjectJobContext(payer.Id, payer.Username, payer.Username);
@@ -293,7 +295,7 @@ class PlanApplication(
                 ? payer
                 : await GetOwnerUser(purchase.Owner);
 
-            return await PurchaseNewAccount(owner, payer, purchase.Target, purchase.RealmId, payment_id, limits, settled);
+            return await PurchaseNewAccount(owner, payer, purchase.Target, purchase.RealmId, payment_id, limits, settled, actor_note);
         }
 
         var account = await VpnAccountRepo.Value.GetAccount(purchase.Target)
@@ -302,11 +304,11 @@ class PlanApplication(
 
         JobContext.Value.InjectJobContext(payer.Id, payer.Username, account.Username);
 
-        return await RenewalCore(account, payer, purchase.RealmId, payment_id, limits, settled);
+        return await RenewalCore(account, payer, purchase.RealmId, payment_id, limits, settled, actor_note);
     }
 
     private async Task<ApiResult<RenewalResult>> PurchaseNewAccount(PanelUserEntity owner, PanelUserEntity payer, string vpn_username, int? realm_id,
-        int? payment_id, PurchaseLimits limits, InvoiceEntity? settled)
+        int? payment_id, PurchaseLimits limits, InvoiceEntity settled, string? actor_note)
     {
         // D9: the VPN account and its first renewal are created together, in
         // one transaction with the radius sync — no VPN account without a plan.
@@ -346,10 +348,9 @@ class PlanApplication(
             : null;
         renewal.CumulativeTrafficLeft = renewal.TrafficLimit;
 
-        var estimate = settled != null
-            ? settled.TotalPrice
-            : (await PlanPurchase.Quote(payer, owner, new_realm, plan_id: null,
-                limits.Users, limits.Days, (int?)(limits.TrafficBytes / StaticValues.BytesInGigLong), limits.Bandwidth, state: null)).Price;
+        // the price was fixed when the invoice was issued (Docs/29): the
+        // settlement never quotes again
+        var estimate = settled.TotalPrice;
         var balance = await WalletRepo.Value.GetBalance(payer.Id);
 
         if (payer.CheckMoneyNeed(balance, estimate, out _))
@@ -378,8 +379,8 @@ class PlanApplication(
                 Amount = estimate,
                 Direction = BalanceDirection.Debit,
                 Status = BalanceStatus.Completed,
-                InvoiceCode = settled?.Code,
-                ActorId = settled?.ActorId,
+                InvoiceCode = settled.Code,
+                ActorId = settled.ActorId,
                 Description = renewal.GetPlanTitle(),
             };
             await WalletRepo.Value.Save(wallet_debit);
@@ -424,7 +425,7 @@ class PlanApplication(
             throw;
         }
 
-        await SaveAccountSuccessHistory(account, "اکانت جدید ساخته شد.", renewal.GetPlanTitle());
+        await SaveAccountSuccessHistory(account, $"اکانت جدید ساخته شد{ActorSuffix(actor_note)}.", renewal.GetPlanTitle());
 
         await NotifyRenewalSuccess(owner, renewal, estimate);
 
@@ -439,7 +440,7 @@ class PlanApplication(
     }
 
     private async Task<ApiResult<RenewalResult>> RenewalCore(VpnAccountEntity account, PanelUserEntity payer, int? realm_id,
-        int? payment_id, PurchaseLimits limits, InvoiceEntity? settled)
+        int? payment_id, PurchaseLimits limits, InvoiceEntity settled, string? actor_note)
     {
         if (payer.Status == PanelUserStatus.Deactivated)
         {
@@ -509,10 +510,9 @@ class PlanApplication(
             renew.CumulativeTrafficLeft = renew.TrafficLimit;
         }
 
-        var estimate = settled != null
-            ? settled.TotalPrice
-            : (await PlanPurchase.Quote(payer, await GetOwner(account), realm_id ?? account.RealmId, plan_id: null,
-                limits.Users, limits.Days, (int?)(limits.TrafficBytes / StaticValues.BytesInGigLong), limits.Bandwidth, current_state)).Price;
+        // the price was fixed when the invoice was issued (Docs/29): the
+        // settlement never quotes again
+        var estimate = settled.TotalPrice;
         var balance = await WalletRepo.Value.GetBalance(payer.Id);
 
         if (payer.CheckMoneyNeed(balance, estimate, out _))
@@ -544,8 +544,8 @@ class PlanApplication(
                 Amount = estimate,
                 Direction = BalanceDirection.Debit,
                 Status = BalanceStatus.Completed,
-                InvoiceCode = settled?.Code,
-                ActorId = settled?.ActorId,
+                InvoiceCode = settled.Code,
+                ActorId = settled.ActorId,
                 Description = renew.GetPlanTitle(),
             };
             await WalletRepo.Value.Save(wallet_debit);
@@ -561,7 +561,7 @@ class PlanApplication(
                 Category = EventCategory.Transaction,
                 Type = EventType.Information,
                 Title = "مالی",
-                Description = "از حساب کم شد.",
+                Description = $"از حساب کم شد{ActorSuffix(actor_note)}.",
                 Price = -estimate,
             });
 
@@ -649,7 +649,7 @@ class PlanApplication(
                 "Closing connections after renewal commit failed: target={0}", account.Username);
         }
 
-        await SaveAccountSuccessHistory(account, "پلن تمید شد.", renew.GetPlanTitle());
+        await SaveAccountSuccessHistory(account, $"پلن تمدید شد{ActorSuffix(actor_note)}.", renew.GetPlanTitle());
 
         try
         {
@@ -778,7 +778,7 @@ class PlanApplication(
     /// in-depth twin for an already-issued invoice is the money-need check of
     /// the settlement.
     /// </summary>
-    private async Task EnsureAboveThreshold(PanelUserEntity payer)
+    private async Task EnsureAtOrAboveFloor(PanelUserEntity payer)
     {
         var balance = await WalletRepo.Value.GetBalance(payer.Id);
         var floor = await GroupThreshold.PurchaseFloor(payer.Id);
@@ -863,18 +863,39 @@ class PlanApplication(
         return owner;
     }
 
-    private async Task<InvoiceEntity?> ReadQuote(int? invoice_code)
+    private async Task<InvoiceEntity> ReadQuote(int invoice_code)
     {
-        if (invoice_code == null) return null;
+        var settled = await InvoiceRepo.Value.GetByCode(invoice_code);
 
-        return await InvoiceRepo.Value.GetByCode(invoice_code.Value);
+        return settled
+               ?? throw new UserException("فاکتور تسویه پیدا نشد!",
+                   $"Settlement invoice not found: code={invoice_code}");
     }
+
+    /// <summary>
+    /// Username of the admin who issued an on-behalf invoice (Docs/26
+    /// ActorId audit), for the History descriptions of the settlement. Null
+    /// when the payer paid themself or the actor is no longer resolvable —
+    /// the wallet row keeps the authoritative <c>ActorId</c> either way.
+    /// </summary>
+    private async Task<string?> ActorNoteOf(InvoiceEntity settled, PanelUserEntity payer)
+    {
+        if (settled.ActorId is not int actor_id || actor_id == payer.Id)
+        {
+            return null;
+        }
+
+        return (await PanelUserRepo.Value.GetActiveUser(actor_id))?.Username;
+    }
+
+    /// <summary>The Persian suffix an on-behalf History description carries; empty when the payer acted alone.</summary>
+    private static string ActorSuffix(string? actor_note) => actor_note == null ? "" : $" (به درخواست {actor_note})";
 
     private static string TitleOf(PlanQuote quote)
     {
         var renewal = new RenewalEntity
         {
-            SimultaneousUser = quote.Connections ?? 0,
+            SimultaneousUser = quote.Connections,
             TimeLimitInDays = quote.Days,
             TrafficLimit = quote.TrafficBytes,
         };

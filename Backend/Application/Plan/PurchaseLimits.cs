@@ -13,12 +13,11 @@ public readonly record struct PurchaseLimits(byte? Users, short? Days, long? Tra
     /// (Docs/29): the limits were fixed when the invoice was issued and are
     /// never computed again at settlement. Invoices from before the quote
     /// snapshot (<see cref="InvoiceEntity.PlanId"/> null) still read their
-    /// limits from the action's legacy tokens, and so does a settlement
-    /// without an invoice; both must carry them.
+    /// limits from the action's legacy tokens, and both must be complete.
     /// </summary>
-    public static PurchaseLimits From(InvoiceEntity? invoice, PurchaseAction action)
+    public static PurchaseLimits From(InvoiceEntity invoice, PurchaseAction action)
     {
-        if (invoice?.PlanId != null)
+        if (invoice.PlanId != null)
         {
             return new PurchaseLimits(invoice.QuoteUsers, invoice.QuoteDays, invoice.QuoteTraffic, invoice.QuoteBandwidth);
         }

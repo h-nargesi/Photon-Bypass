@@ -4,6 +4,7 @@ using PhotonBypass.Application.Management.Model;
 using PhotonBypass.Domain.Account;
 using PhotonBypass.Domain.Account.Entity;
 using PhotonBypass.Domain.Account.Model;
+using PhotonBypass.Domain.Plan;
 using PhotonBypass.ErrorHandler;
 using PhotonBypass.Result;
 using PhotonBypass.Tools;
@@ -22,6 +23,7 @@ public interface IUserGroupApplication
 
 class UserGroupApplication(
     IUserGroupRepository groups,
+    Lazy<IPricingPlanRepository> plans,
     Lazy<ISelfServiceGuard> self_service_guard) : IUserGroupApplication
 {
     private const int CodeMaxLength = 32;
@@ -32,6 +34,8 @@ class UserGroupApplication(
     private static readonly Regex CodePattern = new($"^[a-z][a-z0-9-]{{0,{CodeMaxLength - 1}}}$", RegexOptions.Compiled);
 
     private IUserGroupRepository Groups { get; } = groups;
+
+    private Lazy<IPricingPlanRepository> Plans { get; } = plans;
 
     private Lazy<ISelfServiceGuard> SelfServiceGuard { get; } = self_service_guard;
 
@@ -125,6 +129,14 @@ class UserGroupApplication(
         {
             throw new UserException("این گروه عضو دارد و قابل حذف نیست!",
                 $"User group still has members: id={id}");
+        }
+
+        // the un-cascaded FK_PricingPlan_GroupId would otherwise surface as a
+        // raw database error
+        if (await Plans.Value.AnyOfGroup(id))
+        {
+            throw new UserException("این گروه پلن خرید دارد و قابل حذف نیست!",
+                $"User group still has pricing plans: id={id}");
         }
 
         await Groups.Delete(group);

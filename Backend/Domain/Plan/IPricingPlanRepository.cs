@@ -15,6 +15,9 @@ public interface IPricingPlanRepository : IEditableRepository<PricingPlanEntity>
     /// <summary>One active plan with its script and the code of its group — the quote path.</summary>
     Task<PricingPlanEntity?> GetForQuote(int plan_id);
 
+    /// <summary>Whether any plan still belongs to the group — the admin delete guard (Docs/28).</summary>
+    Task<bool> AnyOfGroup(int group_id);
+
     /// <summary>Every plan with its script: the startup compile (Docs/29).</summary>
     Task<List<PricingPlanEntity>> GetAll();
 }

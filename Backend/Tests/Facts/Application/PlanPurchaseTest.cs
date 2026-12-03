@@ -77,6 +77,23 @@ public class PlanPurchaseTest : UnitLevelServiceInitializer
         Assert.Equal(message, error.UserMessage);
     }
 
+    [Fact]
+    public async Task Quote_GroupWithoutAnyActivePlan_IsRefusedWithAClearMessage()
+    {
+        using var scope = App.Services.CreateScope();
+        var purchase = scope.ServiceProvider.GetRequiredService<IPlanPurchase>();
+        var (actor, target) = Users(scope.ServiceProvider);
+
+        // a pricing group with no active plan is a configuration problem, not
+        // a missing plan id: it gets its own message (Docs/29)
+        scope.ServiceProvider.GetRequiredService<PricingPlanRepositoryMoq>().Data.Clear();
+
+        var error = await Assert.ThrowsAsync<UserException>(() =>
+            purchase.Quote(actor, target, null, null, null, null, null, null, null));
+
+        Assert.Equal("هیچ پلن فعالی برای گروه شما تعریف نشده است!", error.UserMessage);
+    }
+
     private static (PanelUserEntity Actor, PanelUserEntity Target) Users(IServiceProvider provider)
     {
         var users = provider.GetRequiredService<PanelUserRepositoryMoq>().Data;

@@ -38,7 +38,7 @@ class UserGroupRepository(LocalDbContext context) : EditableRepository<UserGroup
     {
         var sql = $"""
                    select case when exists (
-                       select 1 from PanelUser
+                       select 1 from {PanelUserRepository.TableName}
                        where {nameof(PanelUserEntity.GroupId)} = @group_id
                    ) then 1 else 0 end
                    """;
@@ -49,7 +49,7 @@ class UserGroupRepository(LocalDbContext context) : EditableRepository<UserGroup
     public Task<int> AssignMissingNonAdmins(int website_group_id)
     {
         var sql = $"""
-                   update PanelUser
+                   update {PanelUserRepository.TableName}
                    set {nameof(PanelUserEntity.GroupId)} = @website_group_id
                    where {nameof(PanelUserEntity.GroupId)} is null
                      and {nameof(PanelUserEntity.Role)} <> @admin
@@ -63,7 +63,7 @@ class UserGroupRepository(LocalDbContext context) : EditableRepository<UserGroup
         // no status filter: a deactivated debtor keeps the floor of their group
         var sql = $"""
                    select g.{nameof(UserGroupEntity.Threshold)}
-                   from PanelUser u
+                   from {PanelUserRepository.TableName} u
                    inner join {TableName} g on g.{nameof(UserGroupEntity.Id)} = u.{nameof(PanelUserEntity.GroupId)}
                    where u.{nameof(PanelUserEntity.Id)} = @user_id
                    """;

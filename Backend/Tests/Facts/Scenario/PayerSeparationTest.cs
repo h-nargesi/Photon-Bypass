@@ -93,7 +93,9 @@ public class PayerSeparationTest(ProgramLevelInitializer.Factory factory) : Http
 
         await FakeAddMoney(target, price);
 
-        var renewal = await Renewal(account_id, 1, 120, 50, target: target);
+        // the purchase target is the account itself: the payer derives from
+        // the account's owner (Docs/29) — no user-level target on the request
+        var renewal = await Renewal(account_id, 1, 120, 50);
         var code = int.Parse(renewal["invoiceCode"]!);
 
         // the response names the wallet that pays
@@ -159,7 +161,22 @@ public class PayerSeparationTest(ProgramLevelInitializer.Factory factory) : Http
         await Login("admin", "admin");
 
         // no self-service wallet: the admin cannot pay for this target
-        await Renewal(account_id, 1, 120, 50, target: target, status: 400);
+        await Renewal(account_id, 1, 120, 50, status: 400);
+    }
+
+    [Fact]
+    public async Task NewAccount_WithForeignTarget_IsRefused()
+    {
+        var target = "dep_target05";
+
+        await InsertAccount(target, UserTypes.None);
+
+        await Register("dep_payer06", "83", "Passw0rd1");
+        await Login("dep_payer06", "Passw0rd1");
+
+        // the on-behalf owner of a first purchase goes through the user-level
+        // access check (Docs/29): a plain user owns no target but themself
+        await NewAccount(username: null, realm_id: 1, users: 1, days: 120, gigs: 50, target: target, status: 403);
     }
 
     [Fact]

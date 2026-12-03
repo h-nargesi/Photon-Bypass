@@ -169,7 +169,21 @@ public class RenewalStackingTest : UnitLevelServiceInitializer
             ? $"User2t|2u|120d|25g|{migrated_realm.Value}r"
             : "User2t|2u|120d|25g";
 
-        var result = await plan_app.SettlePurchase(99, 1, action);
+        // the replayed invoice (Docs/29): a legacy row issued before the
+        // quote snapshot — its price was fixed at issue time
+        scope.ServiceProvider.GetRequiredService<InvoiceRepositoryMoq>().Data.Add(new InvoiceEntity
+        {
+            Code = 7060,
+            UserId = 99,
+            VpnAccountId = 2,
+            Kind = InvoiceKind.Plan,
+            Title = "25 گیگی و 120 روزه و 2 کاربره",
+            TotalPrice = 130,
+            Payable = 130,
+            Action = action,
+        });
+
+        var result = await plan_app.SettlePurchase(99, 1, action, 7060);
 
         result.Code.Should().BeGreaterThanOrEqualTo(200);
         result.Code.Should().BeLessThan(300);

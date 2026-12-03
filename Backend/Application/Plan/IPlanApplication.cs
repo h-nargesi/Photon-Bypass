@@ -46,9 +46,10 @@ public interface IPlanApplication
     /// Settlement entry (wallet/receipt): the invoice action routes to the
     /// new-account branch (<c>n</c> token) or to the renewal of the VPN
     /// username it carries. The limits come from the invoice quote
-    /// (<see cref="PurchaseLimits"/>).
+    /// (<see cref="PurchaseLimits"/>) — the invoice is mandatory: settlement
+    /// never re-quotes.
     /// </summary>
-    Task<ApiResult<RenewalResult>> SettlePurchase(int payer_user_id, int? payment_id, string action, int? invoice_code = null);
+    Task<ApiResult<RenewalResult>> SettlePurchase(int payer_user_id, int? payment_id, string action, int invoice_code);
 
     /// <summary>Renewal report for administrators: newest first, at most 200 rows.</summary>
     Task<ApiResult<List<RenewalReportRow>>> Renewals(string? username, string? sort);

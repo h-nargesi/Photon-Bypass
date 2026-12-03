@@ -71,10 +71,27 @@ public class PlanApplicationTest : UnitLevelServiceInitializer
 
         job_context.InjectJobContext(99, "User99", "User2");
 
-        (await Assert.ThrowsAsync<UserException>(() => plan_app.SettlePurchase(99, null, "User2t|1u|30d|25g")))
+        LegacyInvoice(scope.ServiceProvider, 7003, 99, "User2t|1u|30d|25g", price: 130);
+
+        (await Assert.ThrowsAsync<UserException>(() => plan_app.SettlePurchase(99, null, "User2t|1u|30d|25g", 7003)))
             .UserMessage.Should().Contain("سرویس VPN شما توسط مدیریت غیرفعال است");
 
         Assert.Equal(VpnAccountStatus.Suspended, vpn_account_moq.Data.First(account => account.Username == "User2").Status);
+    }
+
+    /// <summary>An invoice issued before the quote snapshot: limits in the action tokens.</summary>
+    private static void LegacyInvoice(IServiceProvider provider, int code, int user_id, string action, int price)
+    {
+        provider.GetRequiredService<InvoiceRepositoryMoq>().Data.Add(new InvoiceEntity
+        {
+            Code = code,
+            UserId = user_id,
+            Kind = InvoiceKind.Plan,
+            Title = "50 گیگی و 30 روزه و 3 کاربره",
+            TotalPrice = price,
+            Payable = price,
+            Action = action,
+        });
     }
 
     [Fact]
@@ -366,7 +383,10 @@ public class PlanApplicationTest : UnitLevelServiceInitializer
         EmailMessage? sent = null;
         scope.ServiceProvider.GetRequiredService<EmailHandlerMoq>().OnSend += mail => sent = mail;
 
-        var result = await plan_app.SettlePurchase(99, 1, "User2t|2u|120d|25g");
+        // 2u/25G prices as 60 + 20 + 50 on the website formula
+        LegacyInvoice(scope.ServiceProvider, 7010, 99, "User2t|2u|120d|25g", price: 130);
+
+        var result = await plan_app.SettlePurchase(99, 1, "User2t|2u|120d|25g", 7010);
 
         Assert.NotNull(result);
         Assert.Equal(2, result.Code / 100);
@@ -406,7 +426,9 @@ public class PlanApplicationTest : UnitLevelServiceInitializer
         scope.ServiceProvider.GetRequiredService<EmailHandlerMoq>().OnSend +=
             _ => throw new InvalidOperationException("smtp unavailable");
 
-        var result = await plan_app.SettlePurchase(99, 1, "User2t|2u|120d|25g");
+        LegacyInvoice(scope.ServiceProvider, 7010, 99, "User2t|2u|120d|25g", price: 130);
+
+        var result = await plan_app.SettlePurchase(99, 1, "User2t|2u|120d|25g", 7010);
 
         // the plan is committed and the money is gone: a failed email must
         // not turn the settled renewal into an error
@@ -588,34 +610,130 @@ public class PlanApplicationTest : UnitLevelServiceInitializer
     }
 
     [Fact]
+    public async Task Renewal_UnlimitedConnections_TheInvoiceTitleSaysUnlimited()
+    {
+        using var scope = App.Services.CreateScope();
+        var provider = scope.ServiceProvider;
+        var job_context = provider.GetRequiredService<IJobContext>();
+        var plan_app = provider.GetRequiredService<IPlanApplication>();
+        var invoice_moq = provider.GetRequiredService<InvoiceRepositoryMoq>();
+
+        job_context.InjectJobContext(2, "User2", "User2");
+
+        // a plan that leaves the connection axis open: the calculator decides,
+        // and its null must read as "unlimited" on the invoice title — not 0
+        provider.GetRequiredService<PricingPlanRepositoryMoq>().Data.Add(new PricingPlanEntity
+        {
+            Id = 8,
+            GroupId = 1,
+            Name = "open-connections",
+            Title = "اتصال نامحدود",
+            Description = "",
+            CalculatorCode = """
+                using PhotonBypass.Domain.Plan;
+
+                public class Calculator : IPlanCalculator
+                {
+                    public PlanQuote Compute(PlanCalcInput input)
+                    {
+                        return new PlanQuote { Price = 100, Days = 30, Connections = null, TrafficBytes = input.TrafficBytes, Bandwidth = null };
+                    }
+                }
+                """,
+            TrafficBase = 25 * StaticValues.BytesInGigLong,
+            TrafficCeiling = 300 * StaticValues.BytesInGigLong,
+        });
+
+        var result = await plan_app.Renewal(2, users: null, days: null, gigabytes: 25, realm_id: null, plan_id: 8);
+
+        Assert.Equal(2, result.Code / 100);
+
+        var invoice = invoice_moq.Data.Single(i => i.Code == result.Data!.InvoiceCode);
+
+        invoice.Title.Should().Contain("اتصال نامحدود");
+        invoice.Title.Should().NotContain("0 کاربره");
+        invoice.QuoteUsers.Should().BeNull();
+    }
+
+    [Fact]
+    public async Task SettlePurchase_OnBehalf_RecordsTheAdminActorInTheHistory()
+    {
+        using var scope = App.Services.CreateScope();
+        var provider = scope.ServiceProvider;
+        var job_context = provider.GetRequiredService<IJobContext>();
+        var plan_app = provider.GetRequiredService<IPlanApplication>();
+
+        // replay path: the target user pays what the admin issued for them
+        job_context.InjectJobContext(2, "User2", "User2");
+
+        provider.GetRequiredService<InvoiceRepositoryMoq>().Data.Add(new InvoiceEntity
+        {
+            Code = 7009,
+            UserId = 2,
+            VpnAccountId = 2,
+            Kind = InvoiceKind.Plan,
+            Title = "50 گیگی و 100 روزه و اتصال نامحدود",
+            TotalPrice = 230,
+            Payable = 230,
+            Action = "User2t",
+            PlanId = 1,
+            QuoteUsers = null,
+            QuoteDays = 100,
+            QuoteTraffic = 50 * StaticValues.BytesInGigLong,
+            QuoteBandwidth = 40,
+            ActorId = 99,
+        });
+
+        var result = await plan_app.SettlePurchase(2, null, "User2t", 7009);
+
+        Assert.Equal(2, result.Code / 100);
+
+        // the admin who issued the invoice stays visible on the payer's
+        // history rows (Docs/26 actor audit; the wallet row keeps ActorId)
+        var history = provider.GetRequiredService<HistoryRepositoryMoq>().Data;
+
+        history.Should().Contain(h =>
+            h.Target == 2 && h.Title == "مالی" && h.Description == "از حساب کم شد (به درخواست User99).");
+        history.Should().Contain(h =>
+            h.Target == 2 && h.Description == "پلن تمدید شد (به درخواست User99).");
+    }
+
+    [Fact]
     public async Task SettlePurchase_InvalidAction()
     {
         using var scope = App.Services.CreateScope();
         var plan_app = scope.ServiceProvider.GetRequiredService<IPlanApplication>();
 
-        var func = () => plan_app.SettlePurchase(2, 1, "");
+        // these break in the parser, before the invoice is read
+        var func = () => plan_app.SettlePurchase(2, 1, "", 7000);
         await func.Should().ThrowAsync<Exception>();
 
-        func = () => plan_app.SettlePurchase(2, 1, "10u");
+        func = () => plan_app.SettlePurchase(2, 1, "10u", 7000);
         await func.Should().ThrowAsync<Exception>();
 
-        func = () => plan_app.SettlePurchase(2, 1, "20d");
+        func = () => plan_app.SettlePurchase(2, 1, "20d", 7000);
         await func.Should().ThrowAsync<Exception>();
 
-        func = () => plan_app.SettlePurchase(2, 1, "20g");
+        func = () => plan_app.SettlePurchase(2, 1, "20g", 7000);
         await func.Should().ThrowAsync<Exception>();
 
-        func = () => plan_app.SettlePurchase(2, 1, "10u|20d");
+        func = () => plan_app.SettlePurchase(2, 1, "10u|20d", 7000);
         await func.Should().ThrowAsync<Exception>();
 
-        func = () => plan_app.SettlePurchase(2, 1, "10u|20g");
+        func = () => plan_app.SettlePurchase(2, 1, "10u|20g", 7000);
         await func.Should().ThrowAsync<Exception>();
 
-        func = () => plan_app.SettlePurchase(2, 1, "10d|20g");
+        func = () => plan_app.SettlePurchase(2, 1, "10d|20g", 7000);
         await func.Should().ThrowAsync<Exception>();
 
-        // Docs/29: a routing-only action is enough only for an invoice that carries a quote
-        func = () => plan_app.SettlePurchase(2, 1, "User2t");
+        // Docs/29: a routing-only action is enough only for an invoice that
+        // carries a quote — this one has neither
+        LegacyInvoice(scope.ServiceProvider, 7004, 2, "User2t", price: 130);
+        func = () => plan_app.SettlePurchase(2, 1, "User2t", 7004);
+        await func.Should().ThrowAsync<Exception>();
+
+        // and a settlement whose invoice cannot be read is refused outright
+        func = () => plan_app.SettlePurchase(2, 1, "User2t", 7000);
         await func.Should().ThrowAsync<Exception>();
     }
 
@@ -748,7 +866,11 @@ public class PlanApplicationTest : UnitLevelServiceInitializer
 
         Assert.NotNull(estimate);
 
-        var result = await plan_app.SettlePurchase(99, 1, "User2t|5u|120d|75g");
+        // the settlement debits what the invoice fixed at issue time — the
+        // same price the live estimate quotes for this basket
+        LegacyInvoice(scope.ServiceProvider, 7005, 99, "User2t|5u|120d|75g", price: estimate.Data!.Price);
+
+        var result = await plan_app.SettlePurchase(99, 1, "User2t|5u|120d|75g", 7005);
 
         Assert.NotNull(result);
         Assert.Equal(2, result.Code / 100);
@@ -761,6 +883,13 @@ public class PlanApplicationTest : UnitLevelServiceInitializer
             w.Direction == BalanceDirection.Debit && w.Amount == estimate.Data!.Price);
         Assert.DoesNotContain(wallet_moq.Data[2], w => w.Direction == BalanceDirection.Debit);
 
+        // a settlement the payer issued themself carries no actor note
+        var history_moq = scope.ServiceProvider.GetRequiredService<HistoryRepositoryMoq>();
+        history_moq.Data.Should().Contain(h =>
+            h.Target == 99 && h.Title == "مالی" && h.Description == "از حساب کم شد.");
+        history_moq.Data.Should().Contain(h =>
+            h.Target == 2 && h.Description == "پلن تمدید شد.");
+
         var renewal = renewal_moq.Data.Single(r => r.VpnAccountId == 2 && r.SimultaneousUser == 5);
         Assert.Equal(75, renewal.TrafficLimit / StaticValues.BytesInGigLong);
     }
@@ -771,8 +900,10 @@ public class PlanApplicationTest : UnitLevelServiceInitializer
         using var scope = App.Services.CreateScope();
         var plan_app = scope.ServiceProvider.GetRequiredService<IPlanApplication>();
 
+        LegacyInvoice(scope.ServiceProvider, 7006, 99, "User3t|2u|120d|50g", price: 300);
+
         // payer (99) has no wallet at all: the money-need is judged on the payer
-        var func = () => plan_app.SettlePurchase(99, 1, "User3t|2u|120d|50g");
+        var func = () => plan_app.SettlePurchase(99, 1, "User3t|2u|120d|50g", 7006);
 
         await func.Should().ThrowAsync<UserException>();
     }
@@ -783,7 +914,9 @@ public class PlanApplicationTest : UnitLevelServiceInitializer
         using var scope = App.Services.CreateScope();
         var plan_app = scope.ServiceProvider.GetRequiredService<IPlanApplication>();
 
-        var func = () => plan_app.SettlePurchase(777, 1, "User2t|2u|120d|50g");
+        LegacyInvoice(scope.ServiceProvider, 7007, 2, "User2t|2u|120d|50g", price: 300);
+
+        var func = () => plan_app.SettlePurchase(777, 1, "User2t|2u|120d|50g", 7007);
 
         await func.Should().ThrowAsync<UserException>();
     }
@@ -973,7 +1106,9 @@ public class PlanApplicationTest : UnitLevelServiceInitializer
             },
         ];
 
-        var result = await plan_app.SettlePurchase(99, null, "User3t|2u|30d|25g|1r");
+        LegacyInvoice(scope.ServiceProvider, 7008, 99, "User3t|2u|30d|25g|1r", price: 130);
+
+        var result = await plan_app.SettlePurchase(99, null, "User3t|2u|30d|25g|1r", 7008);
 
         Assert.NotNull(result);
         Assert.Equal(2, result.Code / 100);

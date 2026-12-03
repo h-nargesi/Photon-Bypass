@@ -3,15 +3,13 @@ namespace PhotonBypass.Portal.Requests;
 /// <summary>
 /// Quote or renewal request (Docs/29). Only the axes the chosen plan
 /// constrains have to carry a value; the application refuses a missing one
-/// with a user-facing message.
+/// with a user-facing message. The purchase target is the account being
+/// renewed — there is no user-level target on this request.
 /// </summary>
 public class RenewalRequest
 {
     /// <summary>VPN account being renewed (Docs/22 target contract); null on new-account requests.</summary>
     public int? AccountId { get; set; }
-
-    /// <summary>User-level target username (manager on-behalf flows).</summary>
-    public string? Target { get; set; }
 
     public byte? SimultaneousUserCount { get; set; }
 

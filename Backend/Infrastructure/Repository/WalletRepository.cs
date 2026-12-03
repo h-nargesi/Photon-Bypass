@@ -96,17 +96,21 @@ class WalletRepository(LocalDbContext context) : EditableRepository<WalletEntity
     {
         // One scan for the hourly sweep (Docs/28 D4): every user ruled by a
         // numeric group threshold, flagged when their counted balance is below
-        // it. Users with no wallet rows count as balance 0.
+        // it. Users with no wallet rows count as balance 0. The group filter
+        // sits inside the balance subquery so only ruled users are aggregated.
         var sql = $"""
                    select u.{nameof(PanelUserEntity.Id)} as {nameof(GroupSweepRow.UserId)}
                         , cast(case when isnull(b.Balance, 0) < g.{nameof(UserGroupEntity.Threshold)} then 1 else 0 end as bit) as {nameof(GroupSweepRow.Below)}
-                   from PanelUser u
-                   inner join UserGroup g on g.{nameof(UserGroupEntity.Id)} = u.{nameof(PanelUserEntity.GroupId)}
+                   from {PanelUserRepository.TableName} u
+                   inner join {UserGroupRepository.TableName} g on g.{nameof(UserGroupEntity.Id)} = u.{nameof(PanelUserEntity.GroupId)}
                    left join (
                        select {RowAlias}.{nameof(WalletEntity.UserId)},
                               sum({RowAlias}.{nameof(WalletEntity.Amount)} * {RowAlias}.{nameof(WalletEntity.Direction)}) as Balance
                        from {TableName} {RowAlias}
+                       inner join {PanelUserRepository.TableName} pu on pu.{nameof(PanelUserEntity.Id)} = {RowAlias}.{nameof(WalletEntity.UserId)}
+                       inner join {UserGroupRepository.TableName} pg on pg.{nameof(UserGroupEntity.Id)} = pu.{nameof(PanelUserEntity.GroupId)}
                        where {CountedRowSql}
+                         and pg.{nameof(UserGroupEntity.Threshold)} is not null
                        group by {RowAlias}.{nameof(WalletEntity.UserId)}
                    ) b on b.{nameof(WalletEntity.UserId)} = u.{nameof(PanelUserEntity.Id)}
                    where g.{nameof(UserGroupEntity.Threshold)} is not null

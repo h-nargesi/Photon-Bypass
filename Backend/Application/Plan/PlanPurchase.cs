@@ -54,6 +54,12 @@ class PlanPurchase(
     {
         var available = await List(actor, target, realm_id);
 
+        if (plan_id == null && available.Count == 0)
+        {
+            throw new UserException("هیچ پلن فعالی برای گروه شما تعریف نشده است!",
+                $"Pricing group of actor={actor.Username}, target={target.Username}, realm={realm_id} has no active plan");
+        }
+
         var choice = plan_id == null
             ? available.Count == 1
                 ? available[0]

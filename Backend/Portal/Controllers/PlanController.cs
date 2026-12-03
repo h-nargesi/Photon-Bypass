@@ -118,12 +118,13 @@ public class PlanController(
 
     /// <summary>
     /// First purchase (Docs/22 D9): realm + VPN username + plan, settled
-    /// through the same invoice flow as renewals.
+    /// through the same invoice flow as renewals. The on-behalf owner goes
+    /// through the user-level access check, like every financial target.
     /// </summary>
     [HttpPost("new-account")]
     public async Task<ApiResult> NewAccount([FromBody] NewAccountRequest request)
     {
-        await LoadJobContextAsync();
+        await LoadJobContextAsync(request.Target);
 
         if (!request.RealmId.HasValue)
         {

@@ -157,13 +157,16 @@ public partial class HttpHandler(ProgramLevelInitializer.Factory factory) : Prog
         return await CheckResponseObject(response, status);
     }
 
+    /// <summary>
+    /// Renewal POST: the purchase target is the account itself — there is no
+    /// user-level target on the request (Docs/29).
+    /// </summary>
     protected async Task<Dictionary<string, string?>> Renewal(int account_id, byte users, short? days, short? gigs,
-        int? realm_id = null, string? target = null, int status = 2)
+        int? realm_id = null, int status = 2)
     {
         var request = new RenewalRequest
         {
             AccountId = account_id,
-            Target = target,
             SimultaneousUserCount = users,
             Days = days,
             Gigabytes = gigs,
@@ -173,9 +176,13 @@ public partial class HttpHandler(ProgramLevelInitializer.Factory factory) : Prog
         return await CheckResponseObject(response, status);
     }
 
-    /// <summary>First purchase (Docs/22 D9): realm + optional username + plan.</summary>
+    /// <summary>
+    /// First purchase (Docs/22 D9): realm + optional username + plan. A
+    /// <paramref name="target"/> buys on someone's behalf and goes through the
+    /// user-level access check.
+    /// </summary>
     protected async Task<Dictionary<string, string?>> NewAccount(string? username, int realm_id,
-        byte users, short? days, short? gigs, int status = 2)
+        byte users, short? days, short? gigs, string? target = null, int status = 2)
     {
         var request = new NewAccountRequest
         {
@@ -184,6 +191,7 @@ public partial class HttpHandler(ProgramLevelInitializer.Factory factory) : Prog
             SimultaneousUserCount = users,
             Days = days,
             Gigabytes = gigs,
+            Target = target,
         };
         var response = await Client.PostAsJsonAsync("/api/plan/new-account", request);
         return await CheckResponseObject(response, status);

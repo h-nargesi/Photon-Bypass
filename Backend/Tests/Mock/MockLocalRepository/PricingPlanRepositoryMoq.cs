@@ -70,6 +70,9 @@ internal class PricingPlanRepositoryMoq : Mock<IPricingPlanRepository>, IUnitLev
         Setup(x => x.GetAll())
             .Returns(() => Task.FromResult(Data.OrderBy(plan => plan.Name).ToList()));
 
+        Setup(x => x.AnyOfGroup(It.IsAny<int>()))
+            .Returns<int>(group_id => Task.FromResult(Data.Any(plan => plan.GroupId == group_id)));
+
         Setup(x => x.DbContext).Returns(global::Moq.Mock.Of<IDbContext>());
     }
 

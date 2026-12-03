@@ -51,6 +51,18 @@ class PricingPlanRepository(LocalDbContext context) : EditableRepository<Pricing
         return rows.FirstOrDefault();
     }
 
+    public async Task<bool> AnyOfGroup(int group_id)
+    {
+        var sql = $"""
+                   SELECT CASE WHEN EXISTS (
+                       SELECT 1 FROM {TableName} p
+                       WHERE p.{nameof(PricingPlanEntity.GroupId)} = @group_id)
+                   THEN 1 ELSE 0 END
+                   """;
+
+        return await ExecuteScalarAsync<int>(sql, new { group_id }) == 1;
+    }
+
     public async Task<List<PricingPlanEntity>> GetAll()
     {
         var rows = await FindAsync(statement => statement
