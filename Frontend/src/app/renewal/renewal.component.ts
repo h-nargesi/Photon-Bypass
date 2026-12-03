@@ -225,24 +225,7 @@ export class RenewalComponent implements OnInit {
     }
 
     this.service.renewal(this.renewal).subscribe({
-      next: async (result) => {
-        this.result = result;
-
-        const current_user = await this.user_service.user();
-        current_user.balance = result.currentPrice;
-        this.user_service.reload();
-
-        // The invoice is always issued on the paying account (Docs/20 D4), so
-        // the payment/receipt page must open in the payer's own view — the
-        // renewed target never owns the invoice.
-        if (result.invoiceCode) {
-          this.router.navigate(['payment'], {
-            queryParams: { invoice: result.invoiceCode },
-          });
-        }
-
-        this.submitting = false;
-      },
+      next: (result) => this.finishPurchase(result),
       error: () => (this.submitting = false),
     });
   }
@@ -260,23 +243,35 @@ export class RenewalComponent implements OnInit {
     }
 
     this.service.newAccount(this.newAccount).subscribe({
-      next: async (result) => {
-        this.result = result;
-
-        const current_user = await this.user_service.user();
-        current_user.balance = result.currentPrice;
-        this.user_service.reload();
-
-        if (result.invoiceCode) {
-          this.router.navigate(['payment'], {
-            queryParams: { invoice: result.invoiceCode },
-          });
-        }
-
-        this.submitting = false;
-      },
+      next: (result) => this.finishPurchase(result),
       error: () => (this.submitting = false),
     });
+  }
+
+  /// Docs/29: the invoice is issued on the payer's wallet — the target user
+  /// when an admin buys on their behalf, the acting user otherwise (a manager
+  /// pays themself). The payment page opens in the payer's view, and only the
+  /// acting user's own balance display is refreshed from the response.
+  private async finishPurchase(result: RenewalResult) {
+    this.result = result;
+
+    const current_user = await this.user_service.user();
+    const self = !result.payer || result.payer === current_user.username;
+
+    if (self) {
+      current_user.balance = result.currentPrice;
+    }
+    this.user_service.reload();
+
+    if (result.invoiceCode) {
+      this.router.navigate(['payment'], {
+        queryParams: self
+          ? { invoice: result.invoiceCode }
+          : { invoice: result.invoiceCode, target: result.payer },
+      });
+    }
+
+    this.submitting = false;
   }
 
   setTime() {

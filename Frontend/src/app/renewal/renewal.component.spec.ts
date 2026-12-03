@@ -146,10 +146,9 @@ describe('RenewalComponent', () => {
     expect(component.submitting).toBeFalse();
   });
 
-  it('on-behalf renewal opens the payment page in the payer view (no target)', async () => {
-    // manager with a selected dependent target (Docs/20 D4: the invoice is
-    // issued on the manager, so the payment page must not carry the target).
-    // The renewed VPN account is the subordinate's.
+  async function openOnBehalfRenewal(): Promise<[RouterTestingHarness, RenewalComponent]> {
+    // a selected dependent target (Docs/20 D4); the renewed VPN account is
+    // the subordinate's
     localStorage.setItem('user|target', JSON.stringify('sub'));
 
     const harness = await RouterTestingHarness.create();
@@ -206,6 +205,23 @@ describe('RenewalComponent', () => {
     flushEstimate(230, 120);
     await drain();
 
+    return [harness, component];
+  }
+
+  async function submitRenewal(harness: RouterTestingHarness, response: object): Promise<void> {
+    http.expectOne(
+      req => req.method === 'POST' && req.url === '/api/plan/renewal',
+    ).flush({ code: 200, data: response }, { status: 200, statusText: 'OK' });
+
+    await new Promise(resolve => setTimeout(resolve, 0));
+    await harness.fixture.whenStable();
+  }
+
+  it('on-behalf renewal opens the payment page in the payer view (no target)', async () => {
+    // manager with a selected dependent target (Docs/20 D4: the invoice is
+    // issued on the manager, so the payment page must not carry the target).
+    const [harness, component] = await openOnBehalfRenewal();
+
     component.submit();
 
     const request = http.expectOne(
@@ -220,13 +236,27 @@ describe('RenewalComponent', () => {
     });
 
     request.flush(
-      { code: 200, data: { invoiceCode: 9013, currentPrice: 230 } },
+      { code: 200, data: { invoiceCode: 9013, currentPrice: 230, payer: 'main' } },
       { status: 200, statusText: 'OK' },
     );
     await new Promise(resolve => setTimeout(resolve, 0));
     await harness.fixture.whenStable();
 
     expect(router.url).toBe('/payment?invoice=9013');
+    expect(component.current_user.balance).toBe(230);
+  });
+
+  it('an admin renewal of a target account opens the invoice in the target view (Docs/29)', async () => {
+    const [harness, component] = await openOnBehalfRenewal();
+
+    component.submit();
+
+    // the invoice is issued on the target's wallet: the response names the payer
+    await submitRenewal(harness, { invoiceCode: 9014, currentPrice: 230, payer: 'sub' });
+
+    expect(router.url).toBe('/payment?invoice=9014&target=sub');
+    // 230 is the target's balance — the acting user's own display stays untouched
+    expect(component.current_user.balance).toBe(0);
   });
 
   it('does not open a self purchase when the selected user has no VPN account', async () => {

@@ -4,10 +4,10 @@ import { MatTableModule } from '@angular/material/table';
 import {
   ButtonCloseDirective,
   ButtonDirective,
-  FormControlDirective,
   CardBodyComponent,
   CardComponent,
   CardHeaderComponent,
+  FormControlDirective,
   ModalBodyComponent,
   ModalComponent,
   ModalFooterComponent,
@@ -27,9 +27,9 @@ import { GroupsService, SaveUserGroup, UserGroupRow } from './groups.service';
     CardComponent,
     CardHeaderComponent,
     CardBodyComponent,
-  ButtonDirective,
-  ButtonCloseDirective,
-  FormControlDirective,
+    ButtonDirective,
+    ButtonCloseDirective,
+    FormControlDirective,
     ModalComponent,
     ModalHeaderComponent,
     ModalTitleDirective,
@@ -50,6 +50,11 @@ export class GroupsComponent implements OnInit {
   code = '';
   title = '';
   threshold = '';
+
+  /// the group the delete confirmation is about; the delete is sent on the
+  /// modal's button only — the row button just asks
+  deleting?: UserGroupRow;
+  confirm_visible = false;
 
   ngOnInit(): void {
     this.reload();
@@ -94,13 +99,23 @@ export class GroupsComponent implements OnInit {
     });
   }
 
-  remove(row: UserGroupRow): void {
+  askRemove(row: UserGroupRow): void {
     if (this.busy || row.isSystem) return;
+
+    this.deleting = row;
+    this.confirm_visible = true;
+  }
+
+  remove(): void {
+    const row = this.deleting;
+    if (this.busy || !row) return;
 
     this.busy = true;
     this.service.delete(row.id).subscribe((result) => {
       this.busy = false;
       if (result.status() !== ResultStatus.success) return;
+      this.confirm_visible = false;
+      this.deleting = undefined;
       this.reload();
     });
   }

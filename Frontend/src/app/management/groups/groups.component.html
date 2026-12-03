@@ -31,7 +31,7 @@
           <button cButton color="secondary" size="sm" class="me-2" (click)="openEdit(row)">
             {{ "management.groups.actions.edit" | translate }}
           </button>
-          <button cButton color="danger" size="sm" [disabled]="row.isSystem || busy" (click)="remove(row)">
+          <button cButton color="danger" size="sm" [disabled]="row.isSystem || busy" (click)="askRemove(row)">
             {{ "management.groups.actions.delete" | translate }}
           </button>
         </td>
@@ -63,6 +63,25 @@
     </button>
     <button cButton color="primary" [disabled]="busy" (click)="save()">
       {{ "management.modals.submit" | translate }}
+    </button>
+  </c-modal-footer>
+</c-modal>
+
+<c-modal [(visible)]="confirm_visible">
+  <c-modal-header>
+    <h5 cModalTitle>{{ "management.groups.confirm.title" | translate }}</h5>
+    <button cButtonClose (click)="confirm_visible = false"></button>
+  </c-modal-header>
+  <c-modal-body>
+    {{ "management.groups.confirm.body" | translate }}
+    <strong>{{ deleting?.title }}</strong>
+  </c-modal-body>
+  <c-modal-footer>
+    <button cButton color="secondary" (click)="confirm_visible = false">
+      {{ "management.modals.cancel" | translate }}
+    </button>
+    <button cButton color="danger" [disabled]="busy" (click)="remove()">
+      {{ "management.groups.actions.delete" | translate }}
     </button>
   </c-modal-footer>
 </c-modal>

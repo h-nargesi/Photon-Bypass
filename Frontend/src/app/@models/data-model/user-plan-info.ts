@@ -18,6 +18,10 @@ export interface RenewalRequest extends AccountAction {
   simultaneousUserCount: number;
   /// realm re-pick on a stale renewal (Docs/22 D6)
   realmId?: number;
+  /// Docs/29: bandwidth limit in Mbps, and the chosen plan when the pricing
+  /// group offers more than one (the form does not send them yet).
+  bandwidth?: number;
+  planId?: number;
 }
 
 /// First purchase payload (Docs/22 D9): realm + username + plan.
@@ -27,6 +31,8 @@ export interface NewAccountRequest {
   days: number;
   gigabytes: number;
   simultaneousUserCount: number;
+  bandwidth?: number;
+  planId?: number;
 }
 
 /// One selectable realm of the purchase flow (Docs/22 D4). `title` is the only
@@ -58,8 +64,12 @@ export interface VpnConfigInfo {
 }
 
 export interface RenewalResult {
+  /// Balance of the wallet that pays (Docs/29) — not necessarily the acting user's.
   currentPrice: number;
   invoiceCode?: number;
+  /// Username of the wallet owner the invoice was issued on: the target user
+  /// for an admin buying on their behalf, the acting user otherwise.
+  payer?: string;
 }
 
 export interface EstimateResult {
