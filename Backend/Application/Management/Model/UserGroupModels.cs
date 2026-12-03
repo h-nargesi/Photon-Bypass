@@ -27,8 +27,3 @@ public class SaveUserGroupModel
 
     public int? Threshold { get; set; }
 }
-
-public class DeleteUserGroupModel
-{
-    public int? Id { get; set; }
-}

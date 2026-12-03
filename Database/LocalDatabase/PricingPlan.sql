@@ -8,7 +8,8 @@ CREATE TABLE PricingPlan (
 	Name				VARCHAR(32)		NOT NULL,
 	Title				NVARCHAR(50)	NOT NULL,
 	Description			NVARCHAR(255)	NOT NULL	CONSTRAINT DF_PricingPlan_Description DEFAULT N'',
-	CalculatorCode		VARCHAR(MAX)	NOT NULL,
+	-- C# source: Unicode, so a Persian message inside a script survives the round trip
+	CalculatorCode		NVARCHAR(MAX)	NOT NULL,
 	Active				BIT				NOT NULL	CONSTRAINT DF_PricingPlan_Active DEFAULT 1,
 	DaysBase			INT					NULL,
 	DaysCeiling			INT					NULL,
@@ -33,8 +34,28 @@ CREATE TABLE PricingPlan (
 		(BandwidthBase IS NULL AND BandwidthCeiling IS NULL) OR
 		(BandwidthBase >= 1 AND BandwidthCeiling >= BandwidthBase AND BandwidthCeiling % BandwidthBase = 0)),
 	CONSTRAINT CK_PricingPlan_SomeAxis CHECK (
-		DaysBase IS NOT NULL OR TrafficBase IS NOT NULL OR ConnectionsBase IS NOT NULL OR BandwidthBase IS NOT NULL)
+		DaysBase IS NOT NULL OR TrafficBase IS NOT NULL OR ConnectionsBase IS NOT NULL OR BandwidthBase IS NOT NULL),
+	-- the renewal columns are SMALLINT / TINYINT: a larger ceiling would overflow at settlement
+	CONSTRAINT CK_PricingPlan_AxisRanges CHECK (
+		(DaysCeiling IS NULL OR DaysCeiling <= 32767) AND
+		(BandwidthCeiling IS NULL OR BandwidthCeiling <= 255))
 )
+GO
+
+-- Re-run on a database created from an earlier draft of this table (Docs/29):
+-- the CREATE above is skipped, so the later changes arrive here. Each block
+-- is a no-op once it has run.
+IF EXISTS (SELECT 1 FROM sys.columns
+           WHERE object_id = OBJECT_ID('PricingPlan') AND name = 'CalculatorCode' AND system_type_id = 47)
+ALTER TABLE PricingPlan ALTER COLUMN CalculatorCode NVARCHAR(MAX) NOT NULL
+GO
+
+IF OBJECT_ID('PricingPlan') IS NOT NULL
+   AND NOT EXISTS (SELECT 1 FROM sys.check_constraints
+                   WHERE name = 'CK_PricingPlan_AxisRanges' AND parent_object_id = OBJECT_ID('PricingPlan'))
+ALTER TABLE PricingPlan ADD CONSTRAINT CK_PricingPlan_AxisRanges CHECK (
+	(DaysCeiling IS NULL OR DaysCeiling <= 32767) AND
+	(BandwidthCeiling IS NULL OR BandwidthCeiling <= 255))
 GO
 
 IF OBJECT_ID('PricingPlanRealm') IS NULL
@@ -54,9 +75,9 @@ public class Calculator : IPlanCalculator
 {
     public PlanQuote Compute(PlanCalcInput input)
     {
-		var traffic = input.TrafficBytes ?? 0;
+		var traffic = input.TrafficBytes;
 		var users = input.Users ?? 1;
-		var packages = traffic / 1073741824 / 25;
+		var packages = traffic / 1073741824 / 25 ?? 0;
 
 		return new PlanQuote
 		{
@@ -76,6 +97,12 @@ public class Calculator : IPlanCalculator
     }
 }
 ',
-26843545600, 322122547200, 1, 255
+-- connections: the formula keeps a positive day count up to 8 users at the smallest package
+26843545600, 322122547200, 1, 8
 FROM UserGroup WHERE Code = 'website'
+GO
+
+-- The earlier draft of the seed carried 255; the purchase path rejects the
+-- non-positive day counts it produced (Docs/29).
+UPDATE PricingPlan SET ConnectionsCeiling = 8 WHERE Name = 'website' AND ConnectionsCeiling = 255
 GO

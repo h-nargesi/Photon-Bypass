@@ -1,8 +1,16 @@
 using FluentAssertions;
+using Microsoft.Extensions.DependencyInjection;
+using PhotonBypass.Domain;
 using PhotonBypass.Domain.Account;
+using PhotonBypass.Domain.Account.Entity;
+using PhotonBypass.Domain.Account.Model;
 using PhotonBypass.Domain.Plan;
+using PhotonBypass.Domain.Plan.Entity;
+using PhotonBypass.Domain.Servers;
+using PhotonBypass.Domain.Servers.Entity;
 using PhotonBypass.Test.Initializer;
 using PhotonBypass.Test.Initializer.OutSourceManager;
+using PhotonBypass.Tools;
 
 namespace PhotonBypass.Test.Facts.LocalDatabase;
 
@@ -39,5 +47,143 @@ public class RenewalRepositoryTest : OutSourceLevelServiceInitializer
         result[renew_b].Comment.Should().Be("T-renew-b-only");
 
         (await renewal_repo.GetLatestByAccountIds([])).Should().BeEmpty();
+    }
+
+    [Fact]
+    public async Task Search_SortsEveryColumn_WithNullAsTheLargestLimit()
+    {
+        using var scope = App.Services.CreateScope();
+        await scope.Register<LocalDatabaseInitializer>(TestPackage, this);
+
+        var renewal_repo = scope.ServiceProvider.GetRequiredService<IRenewalRepository>();
+        var rows = await SeedReportRowsAsync(scope, "RptSortA");
+
+        // NULL is unlimited: on every limit column it sorts before any number
+        var by_connections = await renewal_repo.Search(rows.Username, "connections", 200);
+
+        by_connections.Should().HaveCount(3);
+        by_connections[0].Id.Should().Be(rows.Limited);
+        by_connections[0].Connections.Should().BeNull();
+        by_connections[0].TrafficBytes.Should().Be(100 * StaticValues.BytesInGigLong);
+        by_connections[1].Connections.Should().Be(2);
+        by_connections[2].Connections.Should().Be(1);
+
+        var by_days = await renewal_repo.Search(rows.Username, "days", 200);
+
+        by_days.Take(2).Should().OnlyContain(row => row.Days == null);
+        by_days[2].Id.Should().Be(rows.Limited);
+        by_days[2].Days.Should().Be(30);
+
+        var by_traffic = await renewal_repo.Search(rows.Username, "traffic", 200);
+
+        by_traffic.Take(2).Should().OnlyContain(row => row.TrafficBytes == null);
+        by_traffic[2].Id.Should().Be(rows.Limited);
+
+        (await renewal_repo.Search(rows.Username, "bandwidth", 200)).Should().OnlyContain(row => row.Bandwidth == null);
+
+        // the price is the wallet debit the renewal points at
+        var by_price = await renewal_repo.Search(rows.Username, "price", 200);
+
+        by_price.Should().HaveCount(3).And.OnlyContain(row => row.Price == 500);
+
+        // an unknown sort key falls back to newest first
+        var newest = await renewal_repo.Search(rows.Username, "bogus", 200);
+
+        newest[0].Id.Should().Be(rows.Limited);
+        newest[0].Created.Should().BeCloseTo(DateTime.Now, TimeSpan.FromMinutes(5));
+
+        // TOP is clamped to at least one row
+        (await renewal_repo.Search(rows.Username, null, 0)).Should().ContainSingle();
+    }
+
+    [Fact]
+    public async Task Search_FiltersByUsername_AndEscapesTheLikeWildcards()
+    {
+        using var scope = App.Services.CreateScope();
+        await scope.Register<LocalDatabaseInitializer>(TestPackage, this);
+
+        var renewal_repo = scope.ServiceProvider.GetRequiredService<IRenewalRepository>();
+        var rows = await SeedReportRowsAsync(scope, "RptSortB");
+
+        // containment, case-insensitive, trimmed
+        var found = await renewal_repo.Search("  rptsortb ", null, 200);
+
+        found.Should().HaveCount(3);
+        found.Should().OnlyContain(row => row.Username == rows.Username);
+
+        // a wildcard typed by the administrator matches nothing literally
+        (await renewal_repo.Search("%", null, 200)).Should().BeEmpty();
+        (await renewal_repo.Search("rptsortb_", null, 200)).Should().BeEmpty();
+    }
+
+    private sealed record ReportRows(string Username, int Limited);
+
+    /// <summary>
+    /// The catalog is shared by the class: every test seeds its own user and
+    /// account under a unique name and reads them back through the username
+    /// filter. Renewals are seeded oldest first: 1 user, 2 users, then a
+    /// fully limited plan; all share one 500 debit.
+    /// </summary>
+    private static async Task<ReportRows> SeedReportRowsAsync(IServiceScope scope, string tag)
+    {
+        var user_repo = scope.ServiceProvider.GetRequiredService<IPanelUserRepository>();
+        var realm_repo = scope.ServiceProvider.GetRequiredService<IRealmRepository>();
+        var vpn_repo = scope.ServiceProvider.GetRequiredService<IVpnAccountRepository>();
+        var wallet_repo = scope.ServiceProvider.GetRequiredService<IWalletRepository>();
+        var renewal_repo = scope.ServiceProvider.GetRequiredService<IRenewalRepository>();
+
+        var mobile_suffix = Math.Abs(tag.GetHashCode(StringComparison.Ordinal)) % 10_000_000;
+
+        var user = new PanelUserEntity
+        {
+            Username = tag,
+            Password = PasswordHasher.Hash("password"),
+            Email = tag.ToLowerInvariant() + "@mail.com",
+            Mobile = "+98912" + mobile_suffix.ToString("D7"),
+        };
+
+        await user_repo.Save(user);
+
+        var realm = new RealmEntity { Name = tag + "Realm" };
+
+        await realm_repo.Save(realm);
+
+        var account = new VpnAccountEntity
+        {
+            UserId = user.Id,
+            RealmId = realm.Id,
+            Username = tag + "Vpn",
+            VpnPassword = "vpn",
+        };
+
+        await vpn_repo.Save(account);
+
+        var debit = new WalletEntity
+        {
+            UserId = user.Id,
+            Amount = 500,
+            Direction = BalanceDirection.Debit,
+            Status = BalanceStatus.Completed,
+            Description = tag + "-debit",
+        };
+
+        await wallet_repo.Save(debit);
+
+        await renewal_repo.Save(new RenewalEntity { VpnAccountId = account.Id, SimultaneousUser = 1, WalletDebit = debit.Id });
+        await renewal_repo.Save(new RenewalEntity { VpnAccountId = account.Id, SimultaneousUser = 2, WalletDebit = debit.Id });
+
+        // unlimited connections, 100 GB, 30 days
+        var limited = new RenewalEntity
+        {
+            VpnAccountId = account.Id,
+            SimultaneousUser = null,
+            TrafficLimit = 100 * StaticValues.BytesInGigLong,
+            TimeLimitInDays = 30,
+            WalletDebit = debit.Id,
+        };
+
+        await renewal_repo.Save(limited);
+
+        return new ReportRows(account.Username, limited.Id);
     }
 }

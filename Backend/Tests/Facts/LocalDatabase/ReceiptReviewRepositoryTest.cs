@@ -184,10 +184,10 @@ public class ReceiptReviewRepositoryTest : OutSourceLevelServiceInitializer
         payer!.GroupId = website.Id;
         await provider.GetRequiredService<IPanelUserRepository>().Save(payer);
 
-        var below = await wallet_repo.GetUserIdsBelowGroupThreshold();
+        var sweep = await wallet_repo.GetUserGroupSweep();
 
-        Assert.Contains(seed.UserId, below);
-        Assert.DoesNotContain(admin_id.Value, below);
+        Assert.Contains(sweep, row => row.UserId == seed.UserId && row.Below);
+        Assert.DoesNotContain(sweep, row => row.UserId == admin_id.Value);
         Assert.Empty(await wallet_repo.GetBalances([]));
     }
 

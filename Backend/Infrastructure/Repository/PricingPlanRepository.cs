@@ -1,5 +1,7 @@
+using PhotonBypass.Domain.Account.Entity;
 using PhotonBypass.Domain.Plan;
 using PhotonBypass.Domain.Plan.Entity;
+using PhotonBypass.Domain.Plan.Model;
 using PhotonBypass.Infra.Database;
 using PhotonBypass.Infra.Repository.DbContext;
 
@@ -7,43 +9,53 @@ namespace PhotonBypass.Infra.Repository;
 
 class PricingPlanRepository(LocalDbContext context) : EditableRepository<PricingPlanEntity>(context), IPricingPlanRepository
 {
-    public async Task<PricingPlanEntity?> GetPlan(int id)
+    public async Task<List<PricingPlanChoice>> GetForPurchase(int group_id, int? realm_id)
     {
-        var rows = await FindAsync(statement =>
-            statement.Where($"{nameof(PricingPlanEntity.Id)} = {id}"));
-        var plan = rows?.FirstOrDefault();
-        if (plan == null) return null;
+        // One round trip, no script column. A plan bound to no realm is offered
+        // in every realm; a null realm skips the realm filter.
+        var sql = $"""
+                   SELECT p.{nameof(PricingPlanChoice.Id)}
+                        , p.{nameof(PricingPlanEntity.GroupId)}
+                        , p.{nameof(PricingPlanEntity.Name)}
+                        , p.{nameof(PricingPlanEntity.Title)}
+                        , p.{nameof(PricingPlanEntity.Description)}
+                   FROM {TableName} p
+                   WHERE p.{nameof(PricingPlanEntity.GroupId)} = @group_id
+                     AND p.{nameof(PricingPlanEntity.Active)} = 1
+                     AND (@realm_id IS NULL
+                          OR NOT EXISTS (SELECT 1 FROM PricingPlanRealm pr WHERE pr.PlanId = p.{nameof(PricingPlanEntity.Id)})
+                          OR EXISTS (SELECT 1 FROM PricingPlanRealm pr
+                                     WHERE pr.PlanId = p.{nameof(PricingPlanEntity.Id)} AND pr.RealmId = @realm_id))
+                   ORDER BY p.{nameof(PricingPlanEntity.Name)}
+                   """;
 
-        plan.RealmIds = await RealmIds(plan.Id);
-        return plan;
+        var rows = await QueryAsync<PricingPlanChoice>(sql, new { group_id, realm_id });
+
+        return [.. rows];
     }
 
-    public async Task<List<PricingPlanEntity>> GetForPurchase(int group_id, int? realm_id)
+    public async Task<PricingPlanEntity?> GetForQuote(int plan_id)
     {
-        var rows = await FindAsync(statement =>
-            statement.Where($"{nameof(PricingPlanEntity.GroupId)} = {group_id} AND {nameof(PricingPlanEntity.Active)} = 1")
-                .OrderBy($"{nameof(PricingPlanEntity.Name)}"));
+        // One round trip: the plan with its script and the code of its group
+        var sql = $"""
+                   SELECT p.*
+                        , g.{nameof(UserGroupEntity.Code)} AS {nameof(PricingPlanEntity.GroupCode)}
+                   FROM {TableName} p
+                   JOIN {UserGroupRepository.TableName} g ON g.{nameof(UserGroupEntity.Id)} = p.{nameof(PricingPlanEntity.GroupId)}
+                   WHERE p.{nameof(PricingPlanEntity.Id)} = @plan_id
+                     AND p.{nameof(PricingPlanEntity.Active)} = 1
+                   """;
 
-        var plans = rows?.ToList() ?? [];
+        var rows = await QueryAsync<PricingPlanEntity>(sql, new { plan_id });
 
-        foreach (var plan in plans)
-        {
-            plan.RealmIds = await RealmIds(plan.Id);
-        }
-
-        if (realm_id == null) return plans;
-
-        return plans
-            .Where(plan => plan.RealmIds.Count == 0 || plan.RealmIds.Contains(realm_id.Value))
-            .ToList();
+        return rows.FirstOrDefault();
     }
 
-    private async Task<List<int>> RealmIds(int plan_id)
+    public async Task<List<PricingPlanEntity>> GetAll()
     {
-        var rows = await QueryAsync<int>(
-            "SELECT RealmId FROM PricingPlanRealm WHERE PlanId = @plan_id",
-            new { plan_id });
+        var rows = await FindAsync(statement => statement
+            .OrderBy($"{nameof(PricingPlanEntity.Name)}"));
 
-        return rows.ToList();
+        return [.. rows];
     }
 }

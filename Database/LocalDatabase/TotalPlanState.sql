@@ -14,6 +14,9 @@ SELECT va.Id
 	, va.RealmId
     , pl.Created
     -- Plan Info
+    -- RenewalId: the latest renewal's own Id, NULL for an account without a renewal.
+    -- It is the only "has a plan" signal: every plan column is nullable (NULL = unlimited).
+    , pl.RenewalId
     , pl.RowNumber
     , pl.SimultaneousUser
     , pl.TrafficLimit
@@ -29,6 +32,7 @@ FROM VpnAccount va
 LEFT JOIN (
     SELECT rn.VpnAccountId
         , rn.RowNumber
+        , rn.Id AS RenewalId
         , rn.Created
         -- Plan Info
         , rn.SimultaneousUser

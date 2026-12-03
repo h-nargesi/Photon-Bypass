@@ -16,30 +16,40 @@ public interface IPlanApplication
 
     Task<ApiResult<PlanInfoModel>> GetPlanInfo(int account_id);
 
-    Task<ApiResult<EstimateResult>> Estimate(int account_id, byte users, short days, int gigabytes);
+    /// <summary>
+    /// Quotes a purchase (Docs/29). Only an axis the chosen plan constrains
+    /// has to be sent; a missing or out-of-range one is refused with a
+    /// user-facing message. <paramref name="plan_id"/> null means the pricing
+    /// group must offer exactly one plan.
+    /// </summary>
+    Task<ApiResult<EstimateResult>> Estimate(int account_id, byte? users, short? days, int? gigabytes,
+        int? bandwidth = null, int? plan_id = null);
 
     /// <summary>
     /// Renewal of an existing VPN account (Docs/22 D5): stacks on the same
     /// realm/username. <paramref name="realm_id"/> is mandatory when the
     /// account is stale (D6) and re-runs the realm migration.
     /// </summary>
-    Task<ApiResult<RenewalResult>> Renewal(int account_id, byte users, short days, int gigabytes, int? realm_id);
+    Task<ApiResult<RenewalResult>> Renewal(int account_id, byte? users, short? days, int? gigabytes, int? realm_id,
+        int? bandwidth = null, int? plan_id = null);
 
     /// <summary>
     /// First purchase (Docs/22 D9): issues the invoice whose settlement creates
     /// the VPN account and its first renewal in one transaction. No VPN account
     /// exists without a plan. <paramref name="target"/> is the on-behalf owner
-    /// (Docs/20) — null buys for the acting user; the wallet debit is always
-    /// the paying actor.
+    /// (Docs/20) — null buys for the acting user.
     /// </summary>
-    Task<ApiResult<RenewalResult>> NewAccount(string? username, int realm_id, byte users, short days, int gigabytes, string? target = null);
+    Task<ApiResult<RenewalResult>> NewAccount(string? username, int realm_id, byte? users, short? days, int? gigabytes,
+        string? target = null, int? bandwidth = null, int? plan_id = null);
 
     /// <summary>
-    /// Settlement entry (wallet/receipt): parses the invoice action — an
-    /// <c>n|</c> prefix routes to the new-account branch, otherwise the renewal
-    /// of the VPN username carried by the action.
+    /// Settlement entry (wallet/receipt): the invoice action routes to the
+    /// new-account branch (<c>n</c> token) or to the renewal of the VPN
+    /// username it carries. The limits come from the invoice quote
+    /// (<see cref="PurchaseLimits"/>).
     /// </summary>
     Task<ApiResult<RenewalResult>> SettlePurchase(int payer_user_id, int? payment_id, string action, int? invoice_code = null);
 
+    /// <summary>Renewal report for administrators: newest first, at most 200 rows.</summary>
     Task<ApiResult<List<RenewalReportRow>>> Renewals(string? username, string? sort);
 }

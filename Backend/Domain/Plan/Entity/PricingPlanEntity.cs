@@ -47,6 +47,7 @@ public class PricingPlanEntity : IBaseEntity
 
     public DateTime Created { get; init; } = DateTime.Now;
 
+    /// <summary>Code of <see cref="GroupId"/>, attached by <c>GetForQuote</c>; never written.</summary>
     [NotMapped]
-    public List<int> RealmIds { get; set; } = [];
+    public string GroupCode { get; set; } = "";
 }

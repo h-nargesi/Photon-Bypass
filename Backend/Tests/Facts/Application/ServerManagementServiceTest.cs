@@ -492,6 +492,51 @@ public partial class ServerManagementServiceTest : UnitLevelServiceInitializer
     }
 
     [Fact]
+    public async Task GetRealmsCapacityState_RateLimited_UnlimitedConnections_QuotaDecides()
+    {
+        using var scope = App.Services.CreateScope();
+        var manager = scope.ServiceProvider.GetRequiredService<IServerManagementService>();
+
+        // no connection count, no rate ceiling (Docs/24 D9): the quota bound is the demand
+        UsePlanStates(scope, NewPlan(realm_id: 3, traffic_limit: 100 * BytesInGigLong, days: 30, rate_limit_meg: 8, users: null));
+
+        var states = (await manager.GetRealmsCapacityState()).ToDictionary(s => s.RealmId);
+
+        Assert.Equal(100 * BytesInGigLong, states[3].DemandBytes);
+    }
+
+    [Fact]
+    public async Task GetRealmsCapacityState_RateLimited_UnlimitedConnections_QuotaAboveOneConnection_IsNotCapped()
+    {
+        using var scope = App.Services.CreateScope();
+        var manager = scope.ServiceProvider.GetRequiredService<IServerManagementService>();
+
+        // a single 8 Mbps connection carries about 2.36 TiB in the window; the
+        // quota is larger and is not capped by a rate that unlimited users do not share
+        const long quota = 3L * 1024 * BytesInGigLong;
+
+        UsePlanStates(scope, NewPlan(realm_id: 3, traffic_limit: quota, days: 30, rate_limit_meg: 8, users: null));
+
+        var states = (await manager.GetRealmsCapacityState()).ToDictionary(s => s.RealmId);
+
+        Assert.Equal(quota, states[3].DemandBytes);
+    }
+
+    [Fact]
+    public async Task GetRealmsCapacityState_RateLimited_UnlimitedConnections_WithoutQuota_FallsBackToConfiguredDemand()
+    {
+        using var scope = App.Services.CreateScope();
+        var manager = scope.ServiceProvider.GetRequiredService<IServerManagementService>();
+
+        // nothing bounds this plan: the unmetered default applies to it like to any other
+        UsePlanStates(scope, NewPlan(realm_id: 3, rate_limit_meg: 8, users: null));
+
+        var states = (await manager.GetRealmsCapacityState()).ToDictionary(s => s.RealmId);
+
+        Assert.Equal(25 * BytesInGigLong, states[3].DemandBytes);
+    }
+
+    [Fact]
     public async Task GetRealmsCapacityState_UnlimitedPlan_FallsBackToConfiguredDemand()
     {
         using var scope = App.Services.CreateScope();
@@ -823,7 +868,7 @@ public partial class ServerManagementServiceTest : UnitLevelServiceInitializer
     }
 
     private static PlanStateEntity NewPlan(int realm_id, long? traffic_limit = null, short? days = null,
-        int? rate_limit_meg = null, byte users = 1, bool expired = false, long? traffic_left = null,
+        int? rate_limit_meg = null, byte? users = 1, bool expired = false, long? traffic_left = null,
         bool inactive = false, string username = "User1")
     {
         return new PlanStateEntity

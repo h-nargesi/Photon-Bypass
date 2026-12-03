@@ -1,8 +1,8 @@
-# Database/LocalDatabase — fresh-install set
+# Database/LocalDatabase — install set + guarded data migrations
 
-> **English summary**: Fresh-install SQL set for the `FastBypass` MSSQL database. Nothing has shipped yet, so there are **no migration scripts** — every later-added column is folded into its `CREATE TABLE`. Run the batch with `Scripts/deploy.sh db` (it enforces the order below and refuses unlisted `.sql` files). All scripts are idempotent and re-run as one batch on every release. **There is no admin seed**: the first-release admin is created at deploy time by `DeployCli` (`Scripts/deploy.sh db` prompts for it / `Scripts/deploy.sh admin`). The test databases (`FastBypass_*`) are built from this same folder by `Backend/Tests/Initializer/LocalDatabaseInitializer.cs`.
+> **English summary**: SQL set for the `FastBypass` MSSQL database, re-applied as one idempotent batch on every release (`Scripts/deploy.sh db` enforces the order below and refuses unlisted `.sql` files). Tables use `CREATE IF NULL` and later-added columns are folded into their `CREATE TABLE`; since the pricing-group release (Docs/28) a change to an **existing** database is a one-time guarded block inside its script (`COL_LENGTH` / `sys.*` checks) — `Price.State`, dropped legacy columns, `PanelUser.GroupId`; the full table is in Docs/09 «مهاجرت داده» and the pre-deploy checks in Docs/19 §4. **There is no admin seed**: the first-release admin is created at deploy time by `DeployCli`. The test databases (`FastBypass_*`) are built from this same folder by `Backend/Tests/Initializer/LocalDatabaseInitializer.cs`.
 
-> **فارسی**: مجموعه‌ی نصب اولیه‌ی دیتابیس `FastBypass`. هنوز انتشار نداشته‌ایم — اسکریپت migration وجود ندارد و هر ستون بعدی داخل `CREATE TABLE` ادغام شده است. اجرا با `Scripts/deploy.sh db`. همه‌ی اسکریپت‌ها idempotent هستند و هر release همان batch دوباره اجرا می‌شود. **seed ادمین وجود ندارد**؛ ادمین اول با DeployCli در زمان دیپلوی ساخته می‌شود.
+> **فارسی**: مجموعه‌ی دیتابیس `FastBypass`. هر release همان batch دوباره اجرا می‌شود؛ جدول‌ها با `CREATE IF NULL` و ستون‌های بعدی داخل `CREATE TABLE` ادغام شده‌اند. از release ایده ۱ هر تغییر روی دیتابیس موجود یک بلوک guard یک‌باره در خود اسکریپت است (فهرست: Docs/09 «مهاجرت داده»؛ چک‌های پیش از deploy: Docs/19 §۴). **seed ادمین وجود ندارد**؛ ادمین اول با DeployCli در زمان دیپلوی ساخته می‌شود.
 
 ## Run order (manifest)
 
@@ -12,10 +12,10 @@
 |---|---|---|---|
 | 1 | `Database.sql` | database `FastBypass` | بدون `USE` — در بافت master اجرا می‌شود |
 | 2 | `Realm.sql` | `Realm` | |
-| 3 | `Price.sql` | `Price` | کاتالوگ عمومی صفحه‌ی اول؛ ستون‌های legacy (`IsDefault`، `CalculatorCode`) را drop می‌کند |
+| 3 | `Price.sql` | `Price` | کاتالوگ عمومی صفحه‌ی اول. **مهاجرت داده‌ی یک‌باره** روی DB موجود: `State` ۲→۱ و ۱→۰ (guard: ستون legacy `IsDefault` هنوز هست و `State = 2` وجود دارد)، default constraint به ۱؛ سپس drop ستون‌های legacy (`IsDefault`، `CalculatorCode`) |
 | 3b | `UserGroup.sql` | `UserGroup` | گروه قیمت و آستانه (Docs/28)؛ seed گروه `website` |
-| 3c | `PricingPlan.sql` | `PricingPlan`, `PricingPlanRealm` | پلن خرید (Docs/29)؛ `CalculatorCode` = اسکریپت C# قرارداد `IPlanCalculator`؛ seed پلن `website` (mirrorِ `WebsitePlanCalculator.Source`؛ متن داخل literal نباید `'` داشته باشد) |
-| 4 | `PanelUser.sql` | `PanelUser` | سابق `Account.sql` (Docs/22 D1)؛ بدون seed؛ `Role`/`UserType`/`TelegramChatId`/`GroupId` ادغام‌شده |
+| 3c | `PricingPlan.sql` | `PricingPlan`, `PricingPlanRealm` | پلن خرید (Docs/29)؛ `CalculatorCode NVARCHAR(MAX)` = اسکریپت C# قرارداد `IPlanCalculator`؛ `CK_PricingPlan_AxisRanges` (روز ≤ ۳۲۷۶۷، پهنای باند ≤ ۲۵۵)؛ seed پلن `website` (mirrorِ `WebsitePlanCalculator.Source`؛ متن داخل literal نباید `'` داشته باشد؛ سقف اتصال ۸). بلوک‌های guard برای DB ساخته‌شده از پیش‌نویس اولیه‌ی این جدول |
+| 4 | `PanelUser.sql` | `PanelUser` | سابق `Account.sql` (Docs/22 D1)؛ بدون seed؛ `Role`/`UserType`/`TelegramChatId`/`GroupId` ادغام‌شده؛ ستون legacy `CalculationMethod` (+ FK به `Price`) با guard drop می‌شود |
 | 5 | `Server.sql` | `Server` | `Config VARCHAR(4000)` — **legacy carrier** (Docs/20 D7/D10): از ۲۰۲۶-۱۲ کانفیگ سرورها فایل‌های `<vhost>/config/<id>.config` + `<id>.key` هستند؛ sweep یک‌باره‌ی startup این ستون را migrate و NULL می‌کند و بعد از آن هیچ کدی در آن نمی‌نویسد. ستون فقط تا release بعد می‌ماند (حذفش کار release بعد است) |
 | 6 | `VpnAccount.sql` | `VpnAccount` | اکانت VPN (Docs/22 D1) |
 | 7 | `Wallet.sql` | `Wallet` | |
@@ -56,7 +56,7 @@ Scripts/deploy.sh admin --secrets /path/to/private/secrets.json
 
 ## Idempotent model
 
-هر release **همان batch** را دوباره اجرا می‌کند: همه‌ی اسکریپت‌ها با `IF OBJECT_ID ... IS NULL` / `IF NOT EXISTS` گارد شده‌اند و اجرای دوباره no-op است. چون تغییر ستون‌ها باید داخل همین `CREATE TABLE` ها ادغام شود (نه اسکریپت delta)، مدل برای دیتابیس‌های از-صفر و بازنصب است؛ legacy data وجود ندارد.
+هر release **همان batch** را دوباره اجرا می‌کند: همه‌ی اسکریپت‌ها با `IF OBJECT_ID ... IS NULL` / `IF NOT EXISTS` گارد شده‌اند و اجرای دوباره no-op است. ستون‌های جدید داخل همین `CREATE TABLE` ها ادغام می‌شوند (نه اسکریپت delta)، ولی از release ایده ۱ **تغییر معنای داده‌ی موجود** یک بلوک guard یک‌باره در همان فایل است و باید با نشانه‌ای قابل‌اتکا گارد شود (`COL_LENGTH` ستون legacy، `sys.*`، یا مقداری که مدل جدید دیگر نمی‌نویسد) — نه با `IF NOT EXISTS` روی چیزی که بعد از اجرا هم صادق می‌ماند. چک‌های پیش از deploy این release: [Docs/19 §۴](../../Docs/19-deploy-runbook.md).
 
 ## Admin account
 

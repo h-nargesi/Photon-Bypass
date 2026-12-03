@@ -80,39 +80,21 @@ internal class WalletRepositoryMoq : Mock<IWalletRepository>, IUnitLevelService
                 return Task.FromResult(result);
             });
 
-        Setup(x => x.GetUserIdsBelowGroupThreshold())
+        Setup(x => x.GetUserGroupSweep())
             .Returns(() =>
             {
                 var thresholds = group_moq.Data.ToDictionary(group => group.Id, group => group.Threshold);
 
                 var result = panel_user_moq.Data.Values
-                    .Where(user =>
+                    .Where(user => user.GroupId is int group_id && thresholds.TryGetValue(group_id, out var threshold) && threshold != null)
+                    .Select(user =>
                     {
-                        if (user.GroupId is not int group_id
-                            || !thresholds.TryGetValue(group_id, out var threshold)
-                            || threshold == null)
-                        {
-                            return false;
-                        }
-
+                        // the filter above guarantees a group with a numeric threshold
+                        var threshold = thresholds[user.GroupId!.Value]!.Value;
                         var rows = Data.TryGetValue(user.Id, out var found) ? found : [];
 
-                        return CountedBalance(rows, true) < threshold;
+                        return new GroupSweepRow { UserId = user.Id, Below = CountedBalance(rows, true) < threshold };
                     })
-                    .Select(user => user.Id)
-                    .ToList();
-
-                return Task.FromResult(result);
-            });
-
-        Setup(x => x.GetUserIdsWithGroupThreshold())
-            .Returns(() =>
-            {
-                var ruled = group_moq.Data.Where(group => group.Threshold != null).Select(group => group.Id).ToHashSet();
-
-                var result = panel_user_moq.Data.Values
-                    .Where(user => user.GroupId is int group_id && ruled.Contains(group_id))
-                    .Select(user => user.Id)
                     .ToList();
 
                 return Task.FromResult(result);

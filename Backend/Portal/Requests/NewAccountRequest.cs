@@ -16,4 +16,10 @@ public class NewAccountRequest
     public short? Days { get; set; }
 
     public short? Gigabytes { get; set; }
+
+    /// <summary>Bandwidth limit in Mbps.</summary>
+    public int? Bandwidth { get; set; }
+
+    /// <summary>Chosen pricing plan; null means the pricing group must offer exactly one.</summary>
+    public int? PlanId { get; set; }
 }

@@ -20,11 +20,15 @@ class InvoiceRepository(LocalDbContext context) : DapperRepository<InvoiceEntity
 
     public Task<int> Insert(InvoiceEntity invoice)
     {
+        // the quote snapshot (Docs/29) is written here once and never recomputed
         var sql = $"""
                    insert into {TableName} ({nameof(InvoiceEntity.Code)}, {nameof(InvoiceEntity.UserId)}, {nameof(InvoiceEntity.VpnAccountId)}, {nameof(InvoiceEntity.Kind)},
                                               {nameof(InvoiceEntity.Title)}, {nameof(InvoiceEntity.TotalPrice)}, {nameof(InvoiceEntity.WalletDeduction)},
-                                              {nameof(InvoiceEntity.Payable)}, {nameof(InvoiceEntity.Action)}, {nameof(InvoiceEntity.Status)})
-                   values (@code, @user_id, @vpn_account_id, @kind, @title, @total_price, @wallet_deduction, @payable, @action, @status)
+                                              {nameof(InvoiceEntity.Payable)}, {nameof(InvoiceEntity.Action)}, {nameof(InvoiceEntity.Status)},
+                                              {nameof(InvoiceEntity.PlanId)}, {nameof(InvoiceEntity.QuoteUsers)}, {nameof(InvoiceEntity.QuoteDays)},
+                                              {nameof(InvoiceEntity.QuoteTraffic)}, {nameof(InvoiceEntity.QuoteBandwidth)}, {nameof(InvoiceEntity.ActorId)})
+                   values (@code, @user_id, @vpn_account_id, @kind, @title, @total_price, @wallet_deduction, @payable, @action, @status,
+                           @plan_id, @quote_users, @quote_days, @quote_traffic, @quote_bandwidth, @actor_id)
                    """;
 
         return ExecuteAsync(sql, new
@@ -39,6 +43,12 @@ class InvoiceRepository(LocalDbContext context) : DapperRepository<InvoiceEntity
             payable = invoice.Payable,
             action = invoice.Action,
             status = invoice.Status,
+            plan_id = invoice.PlanId,
+            quote_users = invoice.QuoteUsers,
+            quote_days = invoice.QuoteDays,
+            quote_traffic = invoice.QuoteTraffic,
+            quote_bandwidth = invoice.QuoteBandwidth,
+            actor_id = invoice.ActorId,
         });
     }
 

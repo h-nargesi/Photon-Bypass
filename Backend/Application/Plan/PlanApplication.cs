@@ -25,7 +25,6 @@ class PlanApplication(
     Lazy<IRenewalRepository> renewal_repo,
     Lazy<IPlanStateRepository> plan_repo,
     Lazy<IPlanUsageReader> plan_usage_reader,
-    IPriceCalculator price_calc,
     IPlanPurchase plan_purchase,
     Lazy<IInvoiceRepository> invoice_repo,
     Lazy<IWalletRepository> wallet_repo,
@@ -43,16 +42,15 @@ class PlanApplication(
     IOptions<ManagementOptions> options)
     : IPlanApplication
 {
-    /// <summary>Leading marker of a new-account invoice action (Docs/22 D9).</summary>
-    private const string NewAccountActionPrefix = "n|";
-
     /// <summary>Debt refusal of a purchase (Docs/15 review phase, D11): below the threshold, or on a blocked account.</summary>
     private const string DebtMessage = "ابتدا بدهی را تسویه کنید!";
+
+    /// <summary>Rows of the renewal report (Docs/30 slice 4).</summary>
+    private const int ReportRowLimit = 200;
 
     private Lazy<IRenewalRepository> RenewalRepo { get; } = renewal_repo;
     private Lazy<IPlanStateRepository> PlanRepo { get; } = plan_repo;
     private Lazy<IPlanUsageReader> PlanUsageReader { get; } = plan_usage_reader;
-    private IPriceCalculator PriceCalc { get; } = price_calc;
     private IPlanPurchase PlanPurchase { get; } = plan_purchase;
     private Lazy<IInvoiceRepository> InvoiceRepo { get; } = invoice_repo;
     private Lazy<IWalletRepository> WalletRepo { get; } = wallet_repo;
@@ -140,15 +138,16 @@ class PlanApplication(
         });
     }
 
-    public async Task<ApiResult<EstimateResult>> Estimate(int account_id, byte users, short days, int gigabytes)
+    public async Task<ApiResult<EstimateResult>> Estimate(int account_id, byte? users, short? days, int? gigabytes,
+        int? bandwidth = null, int? plan_id = null)
     {
         await SelfServiceGuard.Value.EnsureSelfService();
 
         var account = await GetRenewableAccount(account_id);
         var owner = await GetOwner(account);
         var payer = await SelfServiceGuard.Value.ResolvePayingActor();
-        var quote = await PlanPurchase.Quote(payer, owner, account.RealmId, plan_id: 0,
-            users, days, gigabytes, bandwidth: null, state: null);
+        var quote = await PlanPurchase.Quote(payer, owner, account.RealmId, plan_id,
+            users, days, gigabytes, bandwidth, state: null);
 
         return ApiResult<EstimateResult>.Success(new EstimateResult
         {
@@ -159,10 +158,12 @@ class PlanApplication(
         });
     }
 
-    public async Task<ApiResult<RenewalResult>> Renewal(int account_id, byte count, short days, int gigabytes, int? realm_id)
+    public async Task<ApiResult<RenewalResult>> Renewal(int account_id, byte? count, short? days, int? gigabytes, int? realm_id,
+        int? bandwidth = null, int? plan_id = null)
     {
-        // D4: the invoice and the wallet debit always belong to the paying
-        // actor; the renewal itself is applied to the target account.
+        // The invoice and the wallet debit belong to the paying user — the
+        // target for an admin buying on their behalf (Docs/29), the acting
+        // user otherwise — while the renewal is applied to the target account.
         var actor = await SelfServiceGuard.Value.ResolvePayingActor();
         var account = await GetRenewableAccount(account_id);
         var owner = await GetOwner(account);
@@ -181,11 +182,10 @@ class PlanApplication(
         }
 
         var state = await PlanRepo.Value.GetPlanState(account.Id);
-        var quote = await PlanPurchase.Quote(actor, owner, realm_id ?? account.RealmId, 0,
-            count, days, gigabytes, null, state);
+        var quote = await PlanPurchase.Quote(actor, owner, realm_id ?? account.RealmId, plan_id,
+            count, days, gigabytes, bandwidth, state);
 
-        var action = BuildAction(account.Username, quote.Connections ?? count, quote.Days ?? days,
-            (int)((quote.TrafficBytes ?? 0) / StaticValues.BytesInGigLong), realm_id);
+        var action = PurchaseActionBuilder.Renewal(account.Username, realm_id);
 
         var invoice_code = await BillingApp.Value.IssuePlanInvoice(quote.Price,
             action, TitleOf(quote), account.Id, quote, actor.Id);
@@ -205,10 +205,12 @@ class PlanApplication(
         {
             CurrentPrice = await WalletRepo.Value.GetBalance(payer.Id),
             InvoiceCode = invoice_code.Data,
+            Payer = payer.Username,
         });
     }
 
-    public async Task<ApiResult<RenewalResult>> NewAccount(string? username, int realm_id, byte count, short days, int gigabytes, string? target = null)
+    public async Task<ApiResult<RenewalResult>> NewAccount(string? username, int realm_id, byte? count, short? days, int? gigabytes,
+        string? target = null, int? bandwidth = null, int? plan_id = null)
     {
         var actor = await SelfServiceGuard.Value.ResolvePayingActor();
 
@@ -226,12 +228,11 @@ class PlanApplication(
 
         await EnsureRealmSelectable(realm_id);
 
-        var quote = await PlanPurchase.Quote(actor, owner, realm_id, 0, count, days, gigabytes, null, state: null);
+        var quote = await PlanPurchase.Quote(actor, owner, realm_id, plan_id, count, days, gigabytes, bandwidth, state: null);
 
         JobContext.Value.InjectJobContext(payer.Id, payer.Username, owner.Username);
 
-        var action = BuildNewAccountAction(vpn_username, quote.Connections ?? count, quote.Days ?? days,
-            (int)((quote.TrafficBytes ?? 0) / StaticValues.BytesInGigLong), realm_id, owner.Username);
+        var action = PurchaseActionBuilder.NewAccount(vpn_username, owner.Username, realm_id);
 
         var invoice_code = await BillingApp.Value.IssuePlanInvoice(quote.Price,
             action, TitleOf(quote), quote: quote, actor_id: actor.Id);
@@ -251,6 +252,7 @@ class PlanApplication(
         {
             CurrentPrice = await WalletRepo.Value.GetBalance(payer.Id),
             InvoiceCode = invoice_code.Data,
+            Payer = payer.Username,
         });
     }
 
@@ -263,99 +265,54 @@ class PlanApplication(
             throw new UserException("گزارش تمدید فقط برای ادمین است!", $"Renewal report refused for {actor.Username}", 403);
         }
 
-        return ApiResult<List<RenewalReportRow>>.Success(await RenewalRepo.Value.Search(username, sort, 200));
+        var rows = await RenewalRepo.Value.Search(username, sort, ReportRowLimit);
+
+        foreach (var row in rows)
+        {
+            row.CreatedTitle = row.Created.ToPersianString();
+        }
+
+        return ApiResult<List<RenewalReportRow>>.Success(rows);
     }
 
     public async Task<ApiResult<RenewalResult>> SettlePurchase(int payer_user_id, int? payment_id, string action, int? invoice_code = null)
     {
-        string? target_name = null;
-        string? owner_name = null;
-        byte? count = null;
-        short? days = null;
-        int? gigabytes = null;
-        int? realm_id = null;
-        var is_new_account = false;
-
-        action.Split('|')
-            .Where(x => !string.IsNullOrEmpty(x))
-            .Foreach(x =>
-            {
-                if (x == NewAccountActionPrefix.TrimEnd('|'))
-                {
-                    is_new_account = true;
-                    return;
-                }
-
-                switch (x.Last())
-                {
-                    case 't': target_name = x[..^1]; break;
-                    case 'o': owner_name = x[..^1]; break;
-                    case 'u':
-                        if (!byte.TryParse(x[..^1], out var parsed_count))
-                        {
-                            throw new UserException("درخواست تمدید نامعتبر است!", $"Invalid renewal action user-count: {x}");
-                        }
-                        count = parsed_count;
-                        break;
-                    case 'd':
-                        if (!short.TryParse(x[..^1], out var parsed_days))
-                        {
-                            throw new UserException("درخواست تمدید نامعتبر است!", $"Invalid renewal action days: {x}");
-                        }
-                        days = parsed_days;
-                        break;
-                    case 'g':
-                        if (!int.TryParse(x[..^1], out var parsed_gigabytes))
-                        {
-                            throw new UserException("درخواست تمدید نامعتبر است!", $"Invalid renewal action gigabytes: {x}");
-                        }
-                        gigabytes = parsed_gigabytes;
-                        break;
-                    case 'r':
-                        if (!int.TryParse(x[..^1], out var parsed_realm))
-                        {
-                            throw new UserException("درخواست تمدید نامعتبر است!", $"Invalid renewal action realm: {x}");
-                        }
-                        realm_id = parsed_realm;
-                        break;
-                }
-            });
-
-        if (target_name == null || count == null || days == null || gigabytes == null)
-        {
-            throw new Exception($"Invalid action={action} [target={target_name}, owner={owner_name}, count={count}, days={days}, gigabytes={gigabytes}]");
-        }
+        var purchase = PurchaseActionParser.Parse(action);
+        var settled = await ReadQuote(invoice_code);
+        var limits = PurchaseLimits.From(settled, purchase);
 
         var payer = await PanelUserRepo.Value.GetActiveUser(payer_user_id)
                     ?? throw new UserException("کاربر مورد نظر پیدا نشد!",
                         $"Payer user not found or inactive: id={payer_user_id}");
 
-        if (is_new_account)
+        if (purchase.IsNewAccount)
         {
             JobContext.Value.InjectJobContext(payer.Id, payer.Username, payer.Username);
 
-            var owner = owner_name == null
+            var owner = purchase.Owner == null
                 ? payer
-                : await GetOwnerUser(owner_name);
+                : await GetOwnerUser(purchase.Owner);
 
-            return await PurchaseNewAccount(owner, payer, target_name!, realm_id, payment_id, count.Value, days.Value, gigabytes.Value, invoice_code);
+            return await PurchaseNewAccount(owner, payer, purchase.Target, purchase.RealmId, payment_id, limits, settled);
         }
 
-        var account = await VpnAccountRepo.Value.GetAccount(target_name!)
+        var account = await VpnAccountRepo.Value.GetAccount(purchase.Target)
                     ?? throw new UserException("اکانت VPN مورد نظر پیدا نشد!",
-                        $"VPN account not found: username={target_name}");
+                        $"VPN account not found: username={purchase.Target}");
 
         JobContext.Value.InjectJobContext(payer.Id, payer.Username, account.Username);
 
-        return await RenewalCore(account, payer, realm_id, payment_id, count.Value, days.Value, gigabytes.Value, invoice_code);
+        return await RenewalCore(account, payer, purchase.RealmId, payment_id, limits, settled);
     }
 
     private async Task<ApiResult<RenewalResult>> PurchaseNewAccount(PanelUserEntity owner, PanelUserEntity payer, string vpn_username, int? realm_id,
-        int? payment_id, byte count, short days, int gigabytes, int? invoice_code)
+        int? payment_id, PurchaseLimits limits, InvoiceEntity? settled)
     {
         // D9: the VPN account and its first renewal are created together, in
         // one transaction with the radius sync — no VPN account without a plan.
-        var resolved_username = await ResolveNewUsername(payer, vpn_username);
+        // The username follows the owner's D3 rule, as it did when the invoice
+        // was issued — the payer may be someone else.
+        var resolved_username = await ResolveNewUsername(owner, vpn_username);
 
         if (realm_id is not int new_realm)
         {
@@ -373,14 +330,13 @@ class PlanApplication(
             VpnPassword = HashHandler.GenerateHashCode(),
         };
 
-        var settled = await ReadQuote(invoice_code);
         var renewal = new RenewalEntity
         {
             VpnAccountId = account.Id,
-            TimeLimitInDays = settled?.QuoteDays ?? days,
-            TrafficLimit = settled?.QuoteTraffic ?? gigabytes * StaticValues.BytesInGigLong,
-            RateLimitInMeg = settled?.QuoteBandwidth,
-            SimultaneousUser = settled?.QuoteUsers ?? count,
+            TimeLimitInDays = limits.Days,
+            TrafficLimit = limits.TrafficBytes,
+            RateLimitInMeg = limits.Bandwidth,
+            SimultaneousUser = limits.Users,
             WalletCredit = payment_id,
         };
 
@@ -392,7 +348,8 @@ class PlanApplication(
 
         var estimate = settled != null
             ? settled.TotalPrice
-            : (await PlanPurchase.Quote(payer, owner, new_realm, 0, count, days, gigabytes, null, null)).Price;
+            : (await PlanPurchase.Quote(payer, owner, new_realm, plan_id: null,
+                limits.Users, limits.Days, (int?)(limits.TrafficBytes / StaticValues.BytesInGigLong), limits.Bandwidth, state: null)).Price;
         var balance = await WalletRepo.Value.GetBalance(payer.Id);
 
         if (payer.CheckMoneyNeed(balance, estimate, out _))
@@ -404,10 +361,10 @@ class PlanApplication(
         Log.Information(@"
 [user: {0}] New VPN account purchase:
     payer=(user:{2}, balance:{3})
-    request=(username:{1}, realm:{4}, count:{5}, days={6}, gigabytes:{7}, estimate:{8})
+    request=(username:{1}, realm:{4}, connections:{5}, days:{6}, gigabytes:{7}, bandwidth:{8}, estimate:{9})
 ",
             JobContext.Value.Username, resolved_username, payer.Username, balance, new_realm,
-            count, days, gigabytes, estimate);
+            limits.Users, limits.Days, limits.TrafficBytes / StaticValues.BytesInGigLong, limits.Bandwidth, estimate);
 
         await PanelUserRepo.Value.DbContext.BeginTransactionAsync();
 
@@ -421,7 +378,7 @@ class PlanApplication(
                 Amount = estimate,
                 Direction = BalanceDirection.Debit,
                 Status = BalanceStatus.Completed,
-                InvoiceCode = invoice_code,
+                InvoiceCode = settled?.Code,
                 ActorId = settled?.ActorId,
                 Description = renewal.GetPlanTitle(),
             };
@@ -471,8 +428,9 @@ class PlanApplication(
 
         await NotifyRenewalSuccess(owner, renewal, estimate);
 
-        Log.Information("[user: {0}] New VPN account purchase finished: ({1}, {2}, {3}, {4})",
-            JobContext.Value.Username, resolved_username, count, days, gigabytes);
+        Log.Information("[user: {0}] New VPN account purchase finished: ({1}, connections:{2}, days:{3}, gigabytes:{4}, bandwidth:{5})",
+            JobContext.Value.Username, resolved_username, limits.Users, limits.Days, limits.TrafficBytes / StaticValues.BytesInGigLong,
+            limits.Bandwidth);
 
         return ApiResult<RenewalResult>.Success(new RenewalResult
         {
@@ -481,7 +439,7 @@ class PlanApplication(
     }
 
     private async Task<ApiResult<RenewalResult>> RenewalCore(VpnAccountEntity account, PanelUserEntity payer, int? realm_id,
-        int? payment_id, byte count, short days, int gigabytes, int? invoice_code)
+        int? payment_id, PurchaseLimits limits, InvoiceEntity? settled)
     {
         if (payer.Status == PanelUserStatus.Deactivated)
         {
@@ -506,14 +464,13 @@ class PlanApplication(
 
         var current_state = await PlanRepo.Value.GetPlanState(account.Id);
 
-        var settled = await ReadQuote(invoice_code);
         var renew = new RenewalEntity
         {
             VpnAccountId = account.Id,
-            TimeLimitInDays = settled?.QuoteDays ?? days,
-            TrafficLimit = settled?.QuoteTraffic ?? gigabytes * StaticValues.BytesInGigLong,
-            RateLimitInMeg = settled?.QuoteBandwidth,
-            SimultaneousUser = settled?.QuoteUsers ?? count,
+            TimeLimitInDays = limits.Days,
+            TrafficLimit = limits.TrafficBytes,
+            RateLimitInMeg = limits.Bandwidth,
+            SimultaneousUser = limits.Users,
             WalletCredit = payment_id,
         };
 
@@ -554,7 +511,8 @@ class PlanApplication(
 
         var estimate = settled != null
             ? settled.TotalPrice
-            : (await PlanPurchase.Quote(payer, await GetOwner(account), realm_id ?? account.RealmId, 0, count, days, gigabytes, null, current_state)).Price;
+            : (await PlanPurchase.Quote(payer, await GetOwner(account), realm_id ?? account.RealmId, plan_id: null,
+                limits.Users, limits.Days, (int?)(limits.TrafficBytes / StaticValues.BytesInGigLong), limits.Bandwidth, current_state)).Price;
         var balance = await WalletRepo.Value.GetBalance(payer.Id);
 
         if (payer.CheckMoneyNeed(balance, estimate, out _))
@@ -566,15 +524,15 @@ class PlanApplication(
         Log.Information(@"
 [user: {0}] Plan current state:
     account=(user:{11}, balance:{9})
-    request=(taget:{1}, count:{2}, days={3}, gigabytes:{4}, estimate:{10})
+    purchase=(taget:{1}, connections:{2}, days:{3}, gigabytes:{4}, bandwidth:{12}, estimate:{10})
     current=(count:{5}, left-days:{6}, left-hours:{7}, left-gigabytes:{8})
 ",
             JobContext.Value.Username,
-            account.Username, count, days, gigabytes,
+            account.Username, limits.Users, limits.Days, limits.TrafficBytes / StaticValues.BytesInGigLong,
             current_state?.SimultaneousUser, current_state?.TimeLeft?.TotalDays, current_state?.TimeLeft?.Hours,
             current_state?.GetTrafficLeftInGig(),
             balance, estimate,
-            payer.Username);
+            payer.Username, limits.Bandwidth);
 
         await VpnAccountRepo.Value.DbContext.BeginTransactionAsync();
 
@@ -586,7 +544,7 @@ class PlanApplication(
                 Amount = estimate,
                 Direction = BalanceDirection.Debit,
                 Status = BalanceStatus.Completed,
-                InvoiceCode = invoice_code,
+                InvoiceCode = settled?.Code,
                 ActorId = settled?.ActorId,
                 Description = renew.GetPlanTitle(),
             };
@@ -672,13 +630,15 @@ class PlanApplication(
         // the money is gone.
         try
         {
-            if (count < current_state?.SimultaneousUser)
+            // compare the plans, not the request: an unlimited new plan has no
+            // connection count and never closes the user's sessions
+            if (ShrankConnections(current_state?.SimultaneousUser, renew.SimultaneousUser))
             {
                 Log.Information("""
                                 [user: {0}] Plan renewal change user count: (closing connections)
                                     change=(taget:{1}, user-count:{2}, to:{3})
                                 """,
-                    JobContext.Value.Username, account.Username, current_state.SimultaneousUser, count);
+                    JobContext.Value.Username, account.Username, current_state!.SimultaneousUser, renew.SimultaneousUser);
 
                 await SessionRadiusSrv.Value.CloseConnectionByUsername(account.RealmId, account.Username);
             }
@@ -706,13 +666,24 @@ class PlanApplication(
 
         await NotifyRenewalSuccess(owner, renew, estimate);
 
-        Log.Information("[user: {0}] Plan renewal finished: ({1}, {2}, {3}, {4})",
-            JobContext.Value.Username, account.Username, count, days, gigabytes);
+        Log.Information("[user: {0}] Plan renewal finished: ({1}, connections:{2}, days:{3}, gigabytes:{4}, bandwidth:{5})",
+            JobContext.Value.Username, account.Username, renew.SimultaneousUser, renew.TimeLimitInDays,
+            renew.GetTrafficLimitInGig(), renew.RateLimitInMeg);
 
         return ApiResult<RenewalResult>.Success(new RenewalResult
         {
             CurrentPrice = balance,
         });
+    }
+
+    /// <summary>
+    /// Sessions are closed only when a limited plan shrinks: an unlimited new
+    /// plan (null) never closes them, and an unlimited previous one had no
+    /// count to shrink from.
+    /// </summary>
+    private static bool ShrankConnections(byte? before, byte? after)
+    {
+        return before.HasValue && after.HasValue && after.Value < before.Value;
     }
 
     private async Task SaveAccountSuccessHistory(VpnAccountEntity account, string description, string value)
@@ -810,7 +781,7 @@ class PlanApplication(
     private async Task EnsureAboveThreshold(PanelUserEntity payer)
     {
         var balance = await WalletRepo.Value.GetBalance(payer.Id);
-        var floor = await GroupThreshold.PurchaseFloor(payer.GroupId);
+        var floor = await GroupThreshold.PurchaseFloor(payer.Id);
 
         if (balance < floor)
         {
@@ -840,18 +811,19 @@ class PlanApplication(
 
     /// <summary>
     /// Resolves the VPN username for a new account (D3): validates the
-    /// user-supplied value or falls back to the system suggestion. The
+    /// user-supplied value or falls back to the system suggestion. The rule
+    /// follows the <paramref name="owner"/> the account is created for. The
     /// uniqueness re-check happens at insert time through the unique index —
     /// a concurrent claim surfaces as a friendly 409.
     /// </summary>
-    private async Task<string> ResolveNewUsername(PanelUserEntity payer, string? username)
+    private async Task<string> ResolveNewUsername(PanelUserEntity owner, string? username)
     {
         if (string.IsNullOrWhiteSpace(username))
         {
-            return await VpnAccountRepo.Value.SuggestUsername(payer.Username);
+            return await VpnAccountRepo.Value.SuggestUsername(owner.Username);
         }
 
-        AccountBusiness.ValidateVpnUsername(payer.Username, username);
+        AccountBusiness.ValidateVpnUsername(owner.Username, username);
 
         if (await VpnAccountRepo.Value.GetAccount(username) != null)
         {
@@ -908,46 +880,6 @@ class PlanApplication(
         };
 
         return renewal.GetPlanTitle();
-    }
-
-    private static string BuildAction(string target_name, byte count, short days, int gigabytes, int? realm_id,
-        bool is_new_account = false)
-    {
-        var parts = new List<string>();
-
-        if (is_new_account)
-        {
-            parts.Add(NewAccountActionPrefix.TrimEnd('|'));
-        }
-
-        parts.Add($"{target_name}t");
-        parts.Add($"{count}u");
-        parts.Add($"{days}d");
-        parts.Add($"{gigabytes}g");
-
-        if (realm_id.HasValue)
-        {
-            parts.Add($"{realm_id.Value}r");
-        }
-
-        return string.Join("|", parts);
-    }
-
-    /// <summary>
-    /// New-account action with the on-behalf owner token: the VPN username
-    /// alone cannot identify the owner across prefix overlaps (user "al" vs
-    /// "ali" both matching "ali1…", Docs/22 D3).
-    /// </summary>
-    private static string BuildNewAccountAction(string vpn_username, byte count, short days, int gigabytes,
-        int realm_id, string owner_username)
-    {
-        return NewAccountActionPrefix.TrimEnd('|') + "|" +
-               $"{vpn_username}t|" +
-               $"{owner_username}o|" +
-               $"{count}u|" +
-               $"{days}d|" +
-               $"{gigabytes}g|" +
-               $"{realm_id}r";
     }
 
     private static DateTime LaterOf(DateTime now, DateTime? current_expiry)

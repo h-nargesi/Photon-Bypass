@@ -8,19 +8,72 @@ namespace PhotonBypass.Test.Facts.BasicFunctions.Infrastructure;
 
 public class PriceCalculatorTest : UnitLevelServiceInitializer
 {
+    /// <summary>Plan ids of this class never collide: a plan keeps its first script for the life of the host (IDEAS 1).</summary>
+    private const int WebsitePlan = 1;
+
+    private const int BrokenPlan = 9;
+
     [Fact]
-    public async Task CalculatePackage_CompilesTheWebsiteScriptOnce()
+    public async Task CalculatePackage_KeepsTheFirstScriptOfAPlan()
     {
         using var scope = App.Services.CreateScope();
         var calculator = scope.ServiceProvider.GetRequiredService<IPriceCalculator>();
 
-        var first = await calculator.CalculatePackage(1, WebsitePlanCalculator.Source, Input(2, 50L * 1073741824));
-        var second = await calculator.CalculatePackage(1, "this is not valid c#", Input(2, 50L * 1073741824));
+        var first = await calculator.CalculatePackage(WebsitePlan, WebsitePlanCalculator.Source, Input(2, 50L * 1073741824));
+        // a later, different script for the same plan is ignored until the process restarts
+        var second = await calculator.CalculatePackage(WebsitePlan, "this is not valid c#", Input(2, 50L * 1073741824));
 
         Assert.Equal(180, first.Price);
         Assert.Equal((short)100, first.Days);
         Assert.Equal(1, first.PlanId);
         Assert.Equal(first.Price, second.Price);
+    }
+
+    [Fact]
+    public async Task CalculatePackage_ConcurrentFirstUse_CompilesOnce()
+    {
+        using var scope = App.Services.CreateScope();
+        var calculator = scope.ServiceProvider.GetRequiredService<IPriceCalculator>();
+        // every instance of the script reports its own number as the price
+        var counting = """
+            using System.Threading;
+            using PhotonBypass.Domain.Plan;
+
+            public class Calculator : IPlanCalculator
+            {
+                private static int instances;
+
+                public Calculator()
+                {
+                    Interlocked.Increment(ref instances);
+                }
+
+                public PlanQuote Compute(PlanCalcInput input)
+                {
+                    return new PlanQuote { Price = instances, Days = 30, Connections = null, TrafficBytes = null, Bandwidth = null };
+                }
+            }
+            """;
+
+        var quotes = await Task.WhenAll(Enumerable.Range(0, 20)
+            .Select(_ => Task.Run(() => calculator.CalculatePackage(50, counting, Input(1, 25L * 1073741824)))));
+
+        Assert.All(quotes, quote => Assert.Equal(1, quote.Price));
+    }
+
+    [Fact]
+    public async Task CalculatePackage_BrokenScript_FailsTheSameWayEveryTime()
+    {
+        using var scope = App.Services.CreateScope();
+        var calculator = scope.ServiceProvider.GetRequiredService<IPriceCalculator>();
+
+        var first = await Assert.ThrowsAsync<UserException>(() =>
+            calculator.CalculatePackage(BrokenPlan, "this is not valid c#", Input(1, 25L * 1073741824)));
+        var second = await Assert.ThrowsAsync<UserException>(() =>
+            calculator.CalculatePackage(BrokenPlan, "public class Other { }", Input(1, 25L * 1073741824)));
+
+        // compiled once, failure cached: the second call neither compiles nor loads another script
+        Assert.Same(first, second);
     }
 
     public static TheoryData<int?, int?, int, short, byte, long?> WebsiteFormulaPoints => new()
@@ -30,7 +83,8 @@ public class PriceCalculatorTest : UnitLevelServiceInitializer
         { 6, 50, 220, 75, 6, 50L * 1073741824 },
         { 1, 24, 70, 60, 1, 24L * 1073741824 },
         { 1, 25, 120, 90, 1, 25L * 1073741824 },
-        { 1, null, 70, 60, 1, 0 },
+        // an open traffic axis stays open: null in, null out — never a zero-byte quota
+        { 1, null, 70, 60, 1, null },
         { null, 50, 170, 120, 1, 50L * 1073741824 },
     };
 
@@ -42,9 +96,9 @@ public class PriceCalculatorTest : UnitLevelServiceInitializer
         using var scope = App.Services.CreateScope();
         var calculator = scope.ServiceProvider.GetRequiredService<IPriceCalculator>();
         var traffic_bytes = gigabytes is int gigs ? gigs * 1073741824L : (long?)null;
-        var input = new PlanCalcInput { PlanId = 1, Users = users, TrafficBytes = traffic_bytes };
+        var input = new PlanCalcInput { PlanId = WebsitePlan, Users = users, TrafficBytes = traffic_bytes };
 
-        var quote = await calculator.CalculatePackage(1, WebsitePlanCalculator.Source, input);
+        var quote = await calculator.CalculatePackage(WebsitePlan, WebsitePlanCalculator.Source, input);
 
         Assert.Equal(price, quote.Price);
         Assert.Equal(days, quote.Days);
@@ -57,12 +111,12 @@ public class PriceCalculatorTest : UnitLevelServiceInitializer
     {
         using var scope = App.Services.CreateScope();
         var calculator = scope.ServiceProvider.GetRequiredService<IPriceCalculator>();
-        var input = new PlanCalcInput { PlanId = 1, Users = 300, TrafficBytes = 25L * 1073741824 };
+        var input = new PlanCalcInput { PlanId = WebsitePlan, Users = 300, TrafficBytes = 25L * 1073741824 };
 
         // 300 connections cannot be narrowed to the byte axis: the script's
         // checked((byte)users) throws instead of truncating and the host does not wrap it
         await Assert.ThrowsAsync<OverflowException>(() =>
-            calculator.CalculatePackage(1, WebsitePlanCalculator.Source, input));
+            calculator.CalculatePackage(WebsitePlan, WebsitePlanCalculator.Source, input));
     }
 
     [Fact]
@@ -72,7 +126,7 @@ public class PriceCalculatorTest : UnitLevelServiceInitializer
         var calculator = scope.ServiceProvider.GetRequiredService<IPriceCalculator>();
 
         var error = await Assert.ThrowsAsync<UserException>(() =>
-            calculator.CalculatePackage(9, "this is not valid c#", Input(1, 25L * 1073741824)));
+            calculator.CalculatePackage(BrokenPlan, "this is not valid c#", Input(1, 25L * 1073741824)));
 
         Assert.Equal("کد محاسبه‌گر پلن کامپایل نشد!", error.UserMessage);
     }
@@ -89,7 +143,7 @@ public class PriceCalculatorTest : UnitLevelServiceInitializer
             """;
 
         var error = await Assert.ThrowsAsync<UserException>(() =>
-            calculator.CalculatePackage(9, broken, Input(1, 25L * 1073741824)));
+            calculator.CalculatePackage(BrokenPlan, broken, Input(1, 25L * 1073741824)));
 
         Assert.Equal("کد محاسبه‌گر پلن باید IPlanCalculator را پیاده کند!", error.UserMessage);
     }
@@ -102,7 +156,7 @@ public class PriceCalculatorTest : UnitLevelServiceInitializer
         const string broken = "public class Other { }";
 
         var error = await Assert.ThrowsAsync<UserException>(() =>
-            calculator.CalculatePackage(9, broken, Input(1, 25L * 1073741824)));
+            calculator.CalculatePackage(BrokenPlan, broken, Input(1, 25L * 1073741824)));
 
         Assert.Equal("کد محاسبه‌گر پلن کلاس Calculator ندارد!", error.UserMessage);
     }
@@ -122,7 +176,7 @@ public class PriceCalculatorTest : UnitLevelServiceInitializer
             """;
 
         var error = await Assert.ThrowsAsync<UserException>(() =>
-            calculator.CalculatePackage(9, returns_null, Input(1, 25L * 1073741824)));
+            calculator.CalculatePackage(BrokenPlan, returns_null, Input(1, 25L * 1073741824)));
 
         Assert.Equal("خروجی محاسبه‌گر پلن نامعتبر است!", error.UserMessage);
     }
@@ -145,7 +199,7 @@ public class PriceCalculatorTest : UnitLevelServiceInitializer
             """;
 
         var error = await Assert.ThrowsAsync<UserException>(() =>
-            calculator.CalculatePackage(9, broken, Input(1, 25L * 1073741824)));
+            calculator.CalculatePackage(BrokenPlan, broken, Input(1, 25L * 1073741824)));
 
         Assert.Equal("کد محاسبه‌گر پلن کامپایل نشد!", error.UserMessage);
         Assert.Contains("CS9035", error.Message);
@@ -156,22 +210,52 @@ public class PriceCalculatorTest : UnitLevelServiceInitializer
     {
         using var scope = App.Services.CreateScope();
         var calculator = scope.ServiceProvider.GetRequiredService<IPriceCalculator>();
-        var negative = """
-            using PhotonBypass.Domain.Plan;
-
-            public class Calculator : IPlanCalculator
-            {
-                public PlanQuote Compute(PlanCalcInput input)
-                {
-                    return new PlanQuote { Price = -1, Connections = null, Days = null, TrafficBytes = null, Bandwidth = null };
-                }
-            }
-            """;
+        var negative = Script("Price = -1, Days = null, Connections = null, TrafficBytes = null, Bandwidth = null");
 
         var error = await Assert.ThrowsAsync<UserException>(() =>
-            calculator.CalculatePackage(9, negative, Input(1, 25L * 1073741824)));
+            calculator.CalculatePackage(BrokenPlan, negative, Input(1, 25L * 1073741824)));
 
         Assert.Equal("قیمت محاسبه‌گر نمی‌تواند منفی باشد!", error.UserMessage);
+    }
+
+    public static TheoryData<string> OutputsOutsideTheContract => new()
+    {
+        // a set axis is a real limit: 0 would be an account that expires at
+        // once, a zero-byte quota, or "unlimited" in disguise (limitIp 0)
+        "Price = 1, Days = 0, Connections = null, TrafficBytes = null, Bandwidth = null",
+        "Price = 1, Days = -5, Connections = null, TrafficBytes = null, Bandwidth = null",
+        "Price = 1, Days = null, Connections = 0, TrafficBytes = null, Bandwidth = null",
+        "Price = 1, Days = null, Connections = null, TrafficBytes = 0, Bandwidth = null",
+        // Renewal.RateLimitInMeg is TINYINT
+        "Price = 1, Days = null, Connections = null, TrafficBytes = null, Bandwidth = 256",
+    };
+
+    [Theory]
+    [MemberData(nameof(OutputsOutsideTheContract))]
+    public async Task CalculatePackage_OutputOutsideTheContractIsAnError(string output)
+    {
+        using var scope = App.Services.CreateScope();
+        var calculator = scope.ServiceProvider.GetRequiredService<IPriceCalculator>();
+
+        var error = await Assert.ThrowsAsync<UserException>(() =>
+            calculator.CalculatePackage(BrokenPlan, Script(output), Input(1, 25L * 1073741824)));
+
+        Assert.Equal("خروجی محاسبه‌گر پلن نامعتبر است!", error.UserMessage);
+    }
+
+    [Fact]
+    public async Task CalculatePackage_LimitsAtTheColumnBounds_AreAccepted()
+    {
+        using var scope = App.Services.CreateScope();
+        var calculator = scope.ServiceProvider.GetRequiredService<IPriceCalculator>();
+
+        var quote = await calculator.CalculatePackage(WebsitePlan,
+            Script("Price = 1, Days = 1, Connections = 1, TrafficBytes = 1, Bandwidth = 255"), Input(1, 25L * 1073741824));
+
+        Assert.Equal((short)1, quote.Days);
+        Assert.Equal((byte?)1, quote.Connections);
+        Assert.Equal(1, quote.TrafficBytes);
+        Assert.Equal(255, quote.Bandwidth);
     }
 
     [Fact]
@@ -192,6 +276,19 @@ public class PriceCalculatorTest : UnitLevelServiceInitializer
         Assert.Equal(Normalize(WebsitePlanCalculator.Source), Normalize(seed));
     }
 
+    /// <summary>A minimal calculator returning the given quote initializer.</summary>
+    private static string Script(string output) => $$"""
+        using PhotonBypass.Domain.Plan;
+
+        public class Calculator : IPlanCalculator
+        {
+            public PlanQuote Compute(PlanCalcInput input)
+            {
+                return new PlanQuote { {{output}} };
+            }
+        }
+        """;
+
     private static string Normalize(string code)
     {
         return string.Join('\n', code.Split('\n').Select(line => line.Trim()).Where(line => line.Length > 0));
@@ -199,7 +296,7 @@ public class PriceCalculatorTest : UnitLevelServiceInitializer
 
     private static PlanCalcInput Input(int users, long traffic) => new()
     {
-        PlanId = 1,
+        PlanId = WebsitePlan,
         GroupCode = "website",
         Users = users,
         TrafficBytes = traffic,

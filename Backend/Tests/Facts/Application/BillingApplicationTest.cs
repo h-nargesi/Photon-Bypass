@@ -517,8 +517,12 @@ public class BillingApplicationTest : UnitLevelServiceInitializer
 
         job_context.InjectJobContext(99, "User99", "User99");
 
-        // Issue with an estimate lower than the real price (180): receipt credit (100) stays
-        // below the money-need → renewal throws → credit must be kept as Verifying.
+        // the settlement charges the invoice's own total (Docs/29), so the
+        // failure has to come from the renewal itself: a suspended account
+        // refuses to renew → the receipt credit must stay Verifying
+        scope.ServiceProvider.GetRequiredService<VpnAccountRepositoryMoq>()
+            .Data.Single(account => account.Username == "User99").Status = VpnAccountStatus.Suspended;
+
         var code = (await billing_app.IssuePlanInvoice(100, "User99t|2u|120d|50g", "پلن تست")).Data!.Value;
 
         await Assert.ThrowsAsync<UserException>(() =>
@@ -565,6 +569,10 @@ public class BillingApplicationTest : UnitLevelServiceInitializer
         var billing_app = scope.ServiceProvider.GetRequiredService<IBillingApplication>();
 
         job_context.InjectJobContext(99, "User99", "User99");
+
+        // the renewal fails on a suspended account (see the CreditKept test)
+        scope.ServiceProvider.GetRequiredService<VpnAccountRepositoryMoq>()
+            .Data.Single(account => account.Username == "User99").Status = VpnAccountStatus.Suspended;
 
         var code = (await billing_app.IssuePlanInvoice(100, "User99t|2u|120d|50g", "پلن تست")).Data!.Value;
 

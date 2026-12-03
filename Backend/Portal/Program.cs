@@ -10,6 +10,11 @@ var app = WebApplication.CreateBuilder(args)
     .AddPortalServices()
     .Build();
 
+foreach (var warning in RequiredSettingsGuard.RetiredKeyWarnings(app.Configuration))
+{
+    app.Logger.LogWarning(warning);
+}
+
 // Behind the Plesk reverse proxy every request arrives from the proxy IP:
 // without the forwarded headers the rate limiter partitions all users into a
 // single bucket (self-DoS). The default known-proxies (loopback) matches the

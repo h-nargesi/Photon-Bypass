@@ -1,3 +1,4 @@
+using FluentAssertions;
 using PhotonBypass.Application.Billing;
 using PhotonBypass.Domain;
 using PhotonBypass.Domain.Account;
@@ -98,7 +99,7 @@ public class BillingP2Test : OutSourceLevelServiceInitializer
     }
 
     [Fact]
-    public async Task GetUserIdsBelowThreshold()
+    public async Task GetUserGroupSweep()
     {
         using var scope = App.Services.CreateScope();
         await scope.Register<LocalDatabaseInitializer>(TestPackage, this);
@@ -119,17 +120,62 @@ public class BillingP2Test : OutSourceLevelServiceInitializer
             await users.Save(user);
         }
 
-        var below_zero = await wallet_repo.GetUserIdsBelowGroupThreshold();
+        // threshold 0: only the users of a ruled group are listed, flagged by their balance
+        var sweep_zero = await wallet_repo.GetUserGroupSweep();
 
-        Assert.Contains(account_ids["Beta"], below_zero);
-        Assert.DoesNotContain(account_ids["Alpha"], below_zero);
+        Assert.Equal([account_ids["Alpha"], account_ids["Beta"]], sweep_zero.Select(row => row.UserId).Order().ToList());
+        Assert.Contains(sweep_zero, row => row.UserId == account_ids["Beta"] && row.Below);
+        Assert.Contains(sweep_zero, row => row.UserId == account_ids["Alpha"] && !row.Below);
 
         website.Threshold = -1000;
         await groups.Save(website);
 
-        var below_deep = await wallet_repo.GetUserIdsBelowGroupThreshold();
+        // threshold −1000: nobody is below, everybody stays ruled
+        var sweep_deep = await wallet_repo.GetUserGroupSweep();
 
-        Assert.Empty(below_deep);
+        Assert.DoesNotContain(sweep_deep, row => row.Below);
+        Assert.Equal(2, sweep_deep.Count);
+    }
+
+    [Fact]
+    public async Task Invoice_QuoteSnapshot_RoundTrips()
+    {
+        using var scope = App.Services.CreateScope();
+        await scope.Register<LocalDatabaseInitializer>(TestPackage, this);
+
+        var invoice_repo = scope.ServiceProvider.GetRequiredService<IInvoiceRepository>();
+        var user = (await scope.ServiceProvider.GetRequiredService<IPanelUserRepository>().GetUser("Alpha"))!;
+        var code = await invoice_repo.GenerateNewInvoiceCode();
+
+        // Docs/29: the quote is written once at issue time; NULL axes are
+        // unlimited and must come back as NULL, never as 0
+        Assert.Equal(1, await invoice_repo.Insert(new InvoiceEntity
+        {
+            Code = code,
+            UserId = user.Id,
+            Kind = InvoiceKind.Plan,
+            Title = "50 گیگی و 100 روزه و اتصال نامحدود",
+            TotalPrice = 230,
+            Payable = 230,
+            Action = "Alphat",
+            Status = BalanceStatus.Pending,
+            PlanId = 1,
+            QuoteUsers = null,
+            QuoteDays = 100,
+            QuoteTraffic = 50L * 1024 * 1024 * 1024,
+            QuoteBandwidth = 40,
+            ActorId = 99,
+        }));
+
+        var stored = (await invoice_repo.GetByCode(code))!;
+
+        stored.Action.Should().Be("Alphat");
+        stored.PlanId.Should().Be(1);
+        stored.QuoteUsers.Should().BeNull();
+        stored.QuoteDays.Should().Be((short?)100);
+        stored.QuoteTraffic.Should().Be(50L * 1024 * 1024 * 1024);
+        stored.QuoteBandwidth.Should().Be(40);
+        stored.ActorId.Should().Be(99);
     }
 
     [Fact]

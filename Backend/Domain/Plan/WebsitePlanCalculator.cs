@@ -3,7 +3,8 @@ namespace PhotonBypass.Domain.Plan;
 /// <summary>
 /// The website group's calculator. Days follow the old traffic formula.
 /// Price is the catalog formula that used to live on the default price row.
-/// Mirrored verbatim in <c>Database/LocalDatabase/PricingPlan.sql</c>.
+/// A traffic axis the plan leaves open comes back null (unlimited), never a
+/// zero-byte quota. Mirrored verbatim in <c>Database/LocalDatabase/PricingPlan.sql</c>.
 /// </summary>
 public static class WebsitePlanCalculator
 {
@@ -14,9 +15,9 @@ public static class WebsitePlanCalculator
         {
             public PlanQuote Compute(PlanCalcInput input)
             {
-                var traffic = input.TrafficBytes ?? 0;
+                var traffic = input.TrafficBytes;
                 var users = input.Users ?? 1;
-                var packages = traffic / 1073741824 / 25;
+                var packages = traffic / 1073741824 / 25 ?? 0;
 
                 return new PlanQuote
                 {

@@ -11,6 +11,8 @@ SELECT Id
 	, RealmId
     , Created
     -- Plan Info (Latest State)
+    -- RenewalId: NULL = the account has no renewal (Docs/29 — NULL plan values mean unlimited).
+    , RenewalId
     , SimultaneousUser
     , TrafficLimit
     , TimeLimitInDays

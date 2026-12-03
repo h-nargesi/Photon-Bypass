@@ -302,6 +302,27 @@ public class AccountRepositoryTest : OutSourceLevelServiceInitializer
             DataOut = 2,
         });
 
+        // a second account of the active subordinate on an unlimited-connections
+        // plan (Docs/29): NULL is a limit value here, not "no renewal"
+        var unlimited_account = new VpnAccountEntity
+        {
+            UserId = sub_active.Id,
+            RealmId = seeded.Realm.Id,
+            Username = sub_active.Username + "2",
+            VpnPassword = "vpn",
+        };
+        await vpn_repo.Save(unlimited_account);
+
+        await renewal_repo.Save(new RenewalEntity
+        {
+            VpnAccountId = unlimited_account.Id,
+            SimultaneousUser = null,
+            TrafficLimit = null,
+            TimeLimitInDays = 30,
+            ExpirationDate = DateTime.Now.AddDays(30),
+            WalletDebit = seeded.Debit.Id,
+        });
+
         // manager scope: both subordinates, the inactive one included
         var (rows, total) = await user_repo.SearchUsers(manager.Id, null, 1, 20);
 
@@ -322,18 +343,26 @@ public class AccountRepositoryTest : OutSourceLevelServiceInitializer
         // the plan summary nests under each VPN account (Docs/22 §3.6)
         var overview = await vpn_repo.GetAccountsOverview(["SchSubOne", "SchSubTwo"]);
 
-        var planned = Assert.Single(overview, row => row.Owner == "SchSubOne");
+        var planned = Assert.Single(overview, row => row.AccountId == planned_account.Id);
         Assert.Equal((byte)3, planned.SimultaneousUser);
         Assert.Equal(20, planned.TrafficLeft); // 25G limit - 5G used
         Assert.NotNull(planned.ExpirationDate);
 
-        // IDEAS 5: the card prints the plan from these fields — HasPlan is
-        // derived from SimultaneousUser being NOT NULL on Renewal
+        // IDEAS 5: the card prints the plan from these fields — HasPlan follows
+        // PlanState.RenewalId, the only signal a nullable limit cannot fake
         Assert.True(planned.HasPlan);
         Assert.Equal(25, planned.TrafficLimit);
         Assert.Equal((short?)120, planned.TimeLimitInDays);
         Assert.Equal(5, planned.TrafficUsed);
         Assert.Null(planned.RateLimitInMeg);
+
+        // unlimited connections is still a plan
+        var unlimited = Assert.Single(overview, row => row.AccountId == unlimited_account.Id);
+        Assert.True(unlimited.HasPlan);
+        Assert.Null(unlimited.SimultaneousUser);
+        Assert.Null(unlimited.TrafficLimit);
+        Assert.Null(unlimited.TrafficUsed);
+        Assert.Equal((short?)30, unlimited.TimeLimitInDays);
 
         var unplanned = Assert.Single(overview, row => row.Owner == "SchSubTwo");
         Assert.Null(unplanned.SimultaneousUser);

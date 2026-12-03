@@ -43,8 +43,7 @@ class DebtCascadeService(
     IVpnAccountRepository vpn_account_repo,
     Lazy<IAccountRadiusSyncService> account_radius_srv,
     Lazy<IHistoryRepository> history_repo,
-    IGroupThreshold group_threshold,
-    Lazy<IPanelUserRepository> panel_user_repo) : IDebtCascadeService
+    IGroupThreshold group_threshold) : IDebtCascadeService
 {
     private const string BlockedHistoryTitle = "مسدود";
 
@@ -63,8 +62,6 @@ class DebtCascadeService(
     private Lazy<IHistoryRepository> HistoryRepo { get; } = history_repo;
 
     private IGroupThreshold GroupThreshold { get; } = group_threshold;
-
-    private Lazy<IPanelUserRepository> PanelUserRepo { get; } = panel_user_repo;
 
     public async Task<DebtCascadeResult> BlockForDebt(int user_id)
     {
@@ -191,11 +188,14 @@ class DebtCascadeService(
         }
     }
 
-    /// <summary>A = max(0, T − strict balance) of the payer (Docs/15 note 2).</summary>
+    /// <summary>
+    /// A = max(0, T − strict balance) of the payer (Docs/15 note 2). T is the
+    /// floor of the payer's own group whatever their panel status: reading it
+    /// through the active-user lookup made a deactivated debtor over-rejected.
+    /// </summary>
     private async Task<int> Shortfall(int user_id)
     {
-        var user = await PanelUserRepo.Value.GetActiveUser(user_id);
-        var floor = await GroupThreshold.PurchaseFloor(user?.GroupId);
+        var floor = await GroupThreshold.PurchaseFloor(user_id);
 
         return Math.Max(0, floor - await WalletRepo.GetBalance(user_id, include_verifying: false));
     }

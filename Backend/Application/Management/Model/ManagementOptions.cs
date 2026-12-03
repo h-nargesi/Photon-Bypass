@@ -10,12 +10,6 @@ public class ManagementOptions
 
     public List<PaymentCard>? PaymentCards { get; set; }
 
-    /// <summary>
-    /// Ignored since Docs/28. The floor lives on <c>UserGroup.Threshold</c>.
-    /// The key stays so an old configuration file still loads.
-    /// </summary>
-    public int? WalletDeactivationThreshold { get; set; }
-
     public int ReceiptMaxBytes { get; set; } = 2_097_152;
 
     [Range(1, 10000)]

@@ -78,6 +78,11 @@ public class PlanController(
         return SafeApiResult(result);
     }
 
+    /// <summary>
+    /// Quotes a purchase (Docs/29). The plan decides which axes the client
+    /// must send; a missing or out-of-range one is refused by the application
+    /// with a user-facing message, so nothing is pre-checked here.
+    /// </summary>
     [HttpPost("estimate")]
     public async Task<ApiResult> Estimate([FromBody] RenewalRequest request)
     {
@@ -88,22 +93,13 @@ public class PlanController(
 
         await LoadJobContextAsync(request.AccountId);
 
-        if (!request.Days.HasValue && !request.Gigabytes.HasValue)
-        {
-            return BadRequestApiResult(message: "مشخصات پلن مشخص نشده است!");
-        }
-
-        if (!request.SimultaneousUserCount.HasValue)
-        {
-            return BadRequestApiResult(message: "تعداد کاربران مشخص نشده است!");
-        }
-
-        var result = await application.Estimate(request.AccountId!.Value,
-            request.SimultaneousUserCount.Value, request.Days ?? 0, request.Gigabytes ?? 0);
+        var result = await application.Estimate(request.AccountId.Value,
+            request.SimultaneousUserCount, request.Days, request.Gigabytes, request.Bandwidth, request.PlanId);
 
         return SafeApiResult(result);
     }
 
+    /// <summary>Renewal of an existing VPN account (Docs/22 D5); the axes follow the plan as in <see cref="Estimate"/>.</summary>
     [HttpPost("renewal")]
     public async Task<ApiResult> Renewal([FromBody] RenewalRequest request)
     {
@@ -114,18 +110,8 @@ public class PlanController(
 
         await LoadJobContextAsync(request.AccountId);
 
-        if (!request.Days.HasValue && !request.Gigabytes.HasValue)
-        {
-            return BadRequestApiResult(message: "مشخصات پلن مشخص نشده است!");
-        }
-
-        if (!request.SimultaneousUserCount.HasValue)
-        {
-            return BadRequestApiResult(message: "تعداد کاربران مشخص نشده است!");
-        }
-
-        var result = await application.Renewal(request.AccountId!.Value,
-            request.SimultaneousUserCount.Value, request.Days ?? 0, request.Gigabytes ?? 0, request.RealmId);
+        var result = await application.Renewal(request.AccountId.Value,
+            request.SimultaneousUserCount, request.Days, request.Gigabytes, request.RealmId, request.Bandwidth, request.PlanId);
 
         return SafeApiResult(result);
     }
@@ -144,18 +130,8 @@ public class PlanController(
             return BadRequestApiResult(message: "انتخاب سرور الزامی است!");
         }
 
-        if (!request.Days.HasValue && !request.Gigabytes.HasValue)
-        {
-            return BadRequestApiResult(message: "مشخصات پلن مشخص نشده است!");
-        }
-
-        if (!request.SimultaneousUserCount.HasValue)
-        {
-            return BadRequestApiResult(message: "تعداد کاربران مشخص نشده است!");
-        }
-
         var result = await application.NewAccount(request.Username, request.RealmId.Value,
-            request.SimultaneousUserCount.Value, request.Days ?? 0, request.Gigabytes ?? 0, request.Target);
+            request.SimultaneousUserCount, request.Days, request.Gigabytes, request.Target, request.Bandwidth, request.PlanId);
 
         return SafeApiResult(result);
     }
