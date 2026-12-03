@@ -63,9 +63,10 @@
 | GET | `/api/plan/suggest-username` | — | `PlanController.SuggestUsername` | Y | پیشنهاد سیستم برای یوزرنیم VPN بعدی (D3). |
 | GET | `/api/plan/plan-state` | `?accountId` | `PlanController.GetPlanState` | Y | وضعیت پلن اکانت (از `TotalPlanState`). |
 | GET | `/api/plan/plan-info` | `?accountId` | `PlanController.GetPlanInfo` | Y | اطلاعات پلن جاری + `RequiresRealmChoice` (D6). |
-| POST | `/api/plan/estimate` | body `RenewalRequest` (`AccountId`) | `PlanController.Estimate` | Y | برآورد قیمت تمدید. |
-| POST | `/api/plan/renewal` | body `RenewalRequest` (`AccountId`, `RealmId?`) | `PlanController.Renewal` | Y | صدور فاکتور تمدید؛ `RealmId` برای اکانت stale الزامی (D6) و با تسویه مهاجرت realm اجرا می‌شود. |
-| POST | `/api/plan/new-account` | body `NewAccountRequest` (`Username?`, `RealmId`, پلن) | `PlanController.NewAccount` | Y | خرید اول (D9): فاکتور با اکشن `n|...`؛ تسویه، اکانت VPN + اولین Renewal را اتمیک می‌سازد. |
+| POST | `/api/plan/estimate` | body `RenewalRequest` (`AccountId`) | `PlanController.Estimate` | Y | برآورد قیمت تمدید. فقط محورهایی که پلن محدود کرده‌اند لازم‌اند (Docs/29) — کنترلر چیزی pre-check نمی‌کند؛ مقدار جاافتاده/خارج از محدوده از application با پیام کاربر پس زده می‌شود. `PlanId?` (null = گروه باید یک پلن فعال داشته باشد). |
+| POST | `/api/plan/renewal` | body `RenewalRequest` (`AccountId`, `RealmId?`) | `PlanController.Renewal` | Y | صدور فاکتور تمدید؛ `RealmId` برای اکانت stale الزامی (D6) و با تسویه مهاجرت realm اجرا می‌شود. فاکتور و بدهی روی کیف پرداخت‌کننده صادر می‌شود: کاربر هدف برای ادمین (هدف باید `AllowSelfService` داشته باشد)، عامل برای بقیه. پاسخ `RenewalResult { currentPrice, invoiceCode?, payer? }` — `payer` یوزرنیم صاحب کیف؛ فرانت صفحهٔ پرداخت را در نمای او باز می‌کند. |
+| POST | `/api/plan/new-account` | body `NewAccountRequest` (`Username?`, `RealmId`, پلن) | `PlanController.NewAccount` | Y | خرید اول (D9): فاکتور با اکشن route-only `n|{vpn}t|{owner}o|{realm}r`؛ تسویه، اکانت VPN + اولین Renewal را اتمیک با نقل‌قول فاکتور می‌سازد. پاسخ مثل `renewal`. |
+| GET | `/api/plan/renewals` | `?username?&sort?` | `PlanController.Renewals` | Y + policy **Admin** | گزارش تمدیدها (Docs/30 بخش ۴): حداکثر ۲۰۰ ردیف newest-first؛ `sort` ∈ `created` (پیش‌فرض، و برای کلید ناشناخته) / `connections` / `days` / `traffic` / `bandwidth` / `price`؛ `NULL` (نامحدود) در مرتب‌سازی بزرگ‌ترین مقدار. ردیف: `id/username/connections/days/trafficBytes` (بایت) `/bandwidth/price?` (debit؛ null = بدون debit) `/created/createdTitle`. wildcardهای LIKE در `username` escape می‌شوند. |
 | POST | `/api/billing/pay` | body `PayRequest {Value, Target?}` | `BillingController.Pay` | Y | صدور فاکتور TopUp (کد فاکتور برمی‌گرداند؛ bounds ۱..۱۰۰٬۰۰۰). |
 | GET | `/api/billing/get-invoice` | `?code` (int) `&target?` | `BillingController.GetInvoice` | Y | مدل کامل فاکتور: `code, kind, status, totalPrice, walletDeduction, payable, walletBalance, allowWallet, hasReceipt, items[], cardInfo[]`. |
 | POST | `/api/billing/register-receipt` | multipart: `code, target?, file XOR text` | `BillingController.RegisterReceipt` | Y | ثبت رسید (تصویر یا متن) → `Verifying`؛ برای فاکتور Plan، اجرای Renewal. اولین endpoint مولتی‌پارت (سقف درخواست ۳MB؛ فرمت‌های jpg/jpeg/png/webp). |
@@ -82,6 +83,10 @@
 | POST | `/api/user/set-role` | body `{Target, Role}` | `UserController.SetRole` | Y + policy **Admin** | فقط User↔Manager؛ خود/ادمین ممنوع (D9)؛ تنزل مدیرِ دارای زیر دست فعال → 400. |
 | POST | `/api/user/set-owner` | body `{Target, Owner?}` | `UserController.SetOwner` | Y + policy **Admin** | attach (به مدیر فعال، بدون چرخه) / detach (`Owner=null`) + بی‌اعتبارسازی کش دسترسی مالک‌ها. |
 | POST | `/api/user/set-self-service` | body `{Target, Allow}` | `UserController.SetSelfService` | Y + policy **Manager** | فلگ مستقل/وابسته (ادمین: هرکس؛ مدیر: فقط زیر دست خودش). |
+| POST | `/api/user/set-group` | body `SetGroupRequest {Target, GroupId}` | `UserController.SetGroup` | Y + policy **Admin** | گروه قیمت کاربر (Docs/28): ادمین هدف را غیر ادمین می‌کند؛ `GroupId` باید گروه موجود باشد؛ History روی هدف نوشته می‌شود. |
+| GET | `/api/user-group/list` | — | `UserGroupController.GetList` | Y + policy **Admin** | کاتالوگ گروه‌های کاربری: `id/code/title/threshold/isSystem/created/createdTitle`. |
+| POST | `/api/user-group/save` | body `SaveUserGroupModel {Id?, Code?, Title?, Threshold?}` | `UserGroupController.Save` | Y + policy **Admin** | ساخت (کد `^[a-z][a-z0-9-]{0,31}$` یکتا، عنوان ≤۵۰) یا ویرایش عنوان/آستانه (کد تغییر نمی‌کند). `Threshold` null یا ≤ ۰. |
+| POST | `/api/user-group/delete` | body `DeleteUserGroupRequest {Id}` | `UserGroupController.Delete` | Y + policy **Admin** | گروه `website` و گروهِ دارای عضو حذف نمی‌شوند. |
 | POST | `/api/user/set-status` | body `{Target, Status}` (`PanelUserStatus`: 0/2) | `UserController.SetStatus` | Y + policy **Manager** | وضعیت سطح کاربر (Docs/22 D12؛ ادمین: هرکس بجز خودش — D9): 2=بلاک لاگین. آبشار فقط روی اکانت‌های `Active` (→ `Deactivated`) و برگشت فقط `Deactivated → Active` — Suspended/Blocked دست‌نخورده (Docs/15 فاز بررسی) و اکانت با خریدِ ردشده در فعال‌سازی رد می‌شود؛ sync فوری best-effort فقط روی اکانت‌های تغییرکرده؛ تغییرات درگیر `Deactivated` کش target-area را بی‌اعتبار می‌کند. |
 | POST | `/api/user/set-account-status` | body `{AccountId, Status}` (`VpnAccountStatus`: 0/1/2) | `UserController.SetAccountStatus` | Y + policy **Manager** | وضعیت سطح اکانت VPN (Docs/22 D12): تعلیق/فعال‌سازی per-account، مستقل از وضعیت پنل کاربر. `Status = 3 (Blocked)` همیشه رد می‌شود و `Active` روی اکانت با خریدِ ردشده (بدهی) رد می‌شود — `Blocked` فقط از طریق تسویه بدهی عوض می‌شود (Docs/15 D4). |
 | GET | `/api/server/list` | — | `ServerController.GetList` | Y + policy **Admin** | لیست سرورها (Docs/20 فاز ۵/D8): فقط فیلدهای اسکالر + `hasConfig` + `transport` (نام transport کانفیگ ذخیره‌شده، `Direct` وقتی کانفیگ نیست — D8) + نام realm — کانفیگ ذخیره‌شده هرگز در پاسخ نیست. `capacityBytes` روی wire به بایت است (Docs/24 D2). |
@@ -99,7 +104,7 @@
 
 ## Request DTOs
 
-همه‌ی DTOهای binding درخواست در `Backend/Portal/Requests/` (namespace `PhotonBypass.Portal.Requests`؛ ۲۰ فایل، یک کلاس در هر فایل، suffix `*Request`). قاعده: DTOای که اکشن کنترلر آن را bind می‌کند و به primitive باز می‌کند — و هرگز به‌صورت object به Application پاس نمی‌شود — اینجا می‌نشیند و هرگز داخل فایل کنترلر تعریف نمی‌شود؛ payloadای که application به‌صورت object می‌گیرد در `Application/<Area>/Model/*Model.cs` می‌ماند.
+همه‌ی DTOهای binding درخواست در `Backend/Portal/Requests/` (namespace `PhotonBypass.Portal.Requests`؛ ۲۱ فایل، یک کلاس در هر فایل، suffix `*Request`). قاعده: DTOای که اکشن کنترلر آن را bind می‌کند و به primitive باز می‌کند — و هرگز به‌صورت object به Application پاس نمی‌شود — اینجا می‌نشیند و هرگز داخل فایل کنترلر تعریف نمی‌شود؛ payloadای که application به‌صورت object می‌گیرد در `Application/<Area>/Model/*Model.cs` می‌ماند.
 
 | DTO | Used by | Fields |
 |---|---|---|
@@ -109,12 +114,13 @@
 | `ChangeOvpnRequest` | `/vpn/change-ovpn` | `AccountId`, `Target?`, `Token` (پسورد اکانت), `Password?` (x-ui آن را نادیده می‌گیرد) |
 | `CloseConnectionRequest` | `/connection/close-con` | `AccountId`, `Target?`, `Server`, `SessionId` |
 | `HistoryRequest` | `/account/history` (query) | `From`, `To` |
-| `RenewalRequest` | `/plan/estimate`, `/plan/renewal` | `AccountId`, `Target?`, `SimultaneousUserCount`, `Days?`, `Gigabytes?`, `RealmId?` |
-| `NewAccountRequest` | `/plan/new-account` | `Username?`, `Target?`, `RealmId`, `SimultaneousUserCount`, `Days?`, `Gigabytes?` |
+| `RenewalRequest` | `/plan/estimate`, `/plan/renewal` | `AccountId`, `Target?`, `SimultaneousUserCount?`, `Days?`, `Gigabytes?`, `Bandwidth?` (Mbps), `PlanId?`, `RealmId?` — فقط محورهای محدودشدهٔ پلن لازم‌اند (Docs/29) |
+| `NewAccountRequest` | `/plan/new-account` | `Username?`, `Target?`, `RealmId`, `SimultaneousUserCount?`, `Days?`, `Gigabytes?`, `Bandwidth?`, `PlanId?` |
 | `SetPasswordRequest` | `/user/set-password` | `Target`, `Password` |
 | `SetRoleRequest` | `/user/set-role` | `Target`, `Role` |
 | `SetOwnerRequest` | `/user/set-owner` | `Target`, `Owner` |
 | `SetGroupRequest` | `/user/set-group` | `Target`, `GroupId` |
+| `DeleteUserGroupRequest` | `/user-group/delete` | `Id` |
 | `SetSelfServiceRequest` | `/user/set-self-service` | `Target`, `Allow` |
 | `SetStatusRequest` | `/user/set-status` | `Target`, `Status` |
 | `SetAccountStatusRequest` | `/user/set-account-status` | `AccountId`, `Status` |

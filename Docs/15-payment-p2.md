@@ -154,7 +154,7 @@ Canceled  → تسویه از کیف پول (پول بیرونی وارد نشد
 3. **`Action` به `Invoice.Action nvarchar(400)` منتقل شد**؛ نوشتن `Wallet.Action` (ستون `VARCHAR(16)`) متوقف شد (رفع باگ truncation نام‌های بلند).
 4. **شاخه مرده M9** (`RenewalRepository.GetNotPaid`) و منطق consolidation قدیمی `GenerateInvoice` حذف شدند. `GetByWalletCredit` به‌عنوان idempotency check در مسیر رسید حفظ شد.
 5. **بدون migration/backfill** — سیستم اجرایی نیست؛ اسکریپت `Invoice.sql` عضو مجموعه‌ی fresh-install است و تست‌ها آن را خودکار اجرا می‌کنند.
-6. **آستانه کیف پول**: `WalletDeactivationThreshold: int?` — `null` = خاموش (پیش‌فرض)؛ اگر تنظیم شود باید **≤ 0** باشد (validation در startup، fail-fast). غیرفعال‌سازی/فعال‌سازی مجدد فقط کانفیگ‌ها در همه سرورهای Radius (`DeactivateUsers`/`ActivateUsers` جدید)؛ `Account.IsActive` دست نمی‌خورد. state قبلی قاعده از History خوانده می‌شود (`Title = «آستانه کیف پول»`، آخرین رخداد per-account). فراخوانی: انتهای `JobInterval.Execute` + بعد از هر settlement موفق (await، بدون fire-and-forget).
+6. **آستانه کیف پول**: آستانهٔ گروه صاحب کیف — `UserGroup.Threshold: int?` (از Docs/28 D4؛ کلید قدیمی `ManagementOptions.WalletDeactivationThreshold` حذف شد) — `null` = خاموش؛ اگر تنظیم شود باید **≤ 0** باشد (`CK_UserGroup_Threshold`). غیرفعال‌سازی/فعال‌سازی مجدد فقط کانفیگ‌ها در همه سرورهای Radius (`DeactivateUsers`/`ActivateUsers` جدید)؛ `Account.IsActive` دست نمی‌خورد. state قبلی قاعده از History خوانده می‌شود (`Title = «آستانه کیف پول»`، آخرین رخداد per-account). فراخوانی: انتهای `JobInterval.Execute` (یک اسکن: `IWalletRepository.GetUserGroupSweep`) + بعد از هر settlement موفق (await، بدون fire-and-forget؛ `Evaluate` فقط برای کاربر پنلِ فعال — Docs/28 D4).
    - **ارزیابی رویدادیِ per-payer (۱۴۰۵/۰۹/۱۱ — R1–R3 + O1)**: دو ورودی: `CheckAndApply()` (تور ساعتی، معنای قبل حفظ می‌شود: فقط گذارها — کاربری که آخرین ردیف «آستانه کیف پول»اش از قبل `deactivated` است دوباره فرمان نمی‌گیرد؛ یک خواندن batch از `GetVisibleByUsers(to_deactivate ∪ to_activate)`) و `Evaluate(user_id)` جدید (بعد از هر رخداد مالی همان کاربر: **همیشه اعمال می‌کند**، بدون skip؛ History فقط وقتی گذارِ ثبت‌شده عوض شود). `Evaluate` از `GetBalance(user_id)` و `IHistoryRepository.GetLastByTitle(user_id, title)` جدید (seek روی `IX_History_Title_Target`، نه group-by کل جدول) می‌خواند و فقط اکانت‌های `Active` را لمس می‌کند.
    - **۵ نقطه‌ی فراخوانی، همه داخل `IAccountSettlementGate.RunExclusively(payer)` و بعد از عملیات وابسته (R2)**: `ReceiptReviewApplication.ApproveCore`/`RejectCore` → `Evaluate(invoice.UserId)`؛ `BillingApplication.SettleWalletCore` → `Evaluate(invoice.UserId)`؛ `BillingApplication.RegisterReceipt` برای **هر دو** `Kind` (TopUp و Plan) قفل را می‌گیرد و `Evaluate` در `finally` بعد از `RunRenewalAfterReceipt` اجرا می‌شود (شکست فعال‌سازی پلن هم ارزیابی را می‌گیرد؛ `UserException` همچنان منتشر می‌شود)؛ `WalletApplication.Adjust` — `ApplyAfterCommit` (null-guarded) و `Evaluate(target.Id)` داخل `RunExclusively` بعد از `SaveAdjustment` (ردیف History مالی مثل قبل بعد از gate).
    - **فرمان Radius best-effort (R3)**: `RadiusBestEffort` تا `MaxAttempts = 3` با فاصله‌ی `RetryDelay = 2s` (فقط روی exception؛ adapterها idempotent‌اند و retry به همه‌ی سرورها دوباره می‌فرستد) → بعد از شکست نهایی `Log.Error("[wallet-threshold] Radius sync failed after {Attempts} attempts; the hourly run retries: …")` و **History نوشته نمی‌شود** تا تور ساعتی (که به نبودِ ردیف state کلید می‌زند) دوباره بفرستد. هرگز به‌صورت خطای رد/تراکنش به ادمین/کاربر برنمی‌گردد. ثابت‌ها hard-coded هستند؛ تأخیر از `TimeProvider` ثبت‌شده در DI می‌آید (بدون کلید کانفیگ).
@@ -178,7 +178,7 @@ Canceled  → تسویه از کیف پول (پول بیرونی وارد نشد
 - DB: `Database/LocalDatabase/Invoice.sql`؛ تست: `Backend/Tests/Data/Sql/BillingP2/add-data.sql`
 - Domain: `BalanceStatus` (+Verifying)، `InvoiceKind`، `InvoiceEntity`، `IInvoiceRepository`، `IWalletRepository`، `IAccountRadiusSyncService.ActivateUsers`
 - Infra: `InvoiceRepository`، `WalletThresholdService` (Application/Management)، `AccountRadiusSyncUserManagerService.ActivateUser`
-- App: `BillingApplication` (بازنویسی کامل)، `PlanApplication` (بازآرایی)، `ManagementOptions` (+PaymentCards/WalletDeactivationThreshold/ReceiptMaxBytes)
+- App: `BillingApplication` (بازنویسی کامل)، `PlanApplication` (بازآرایی)، `ManagementOptions` (+PaymentCards/ReceiptMaxBytes؛ `WalletDeactivationThreshold` بعداً در Docs/28 حذف شد)
 - Portal: `BillingController` (`pay`، `get-invoice`، `register-receipt` مولتی‌پارت، `settle-wallet`)
 - Frontend: `app-api-url.ts`، `payment.component.*`، `payment-service.ts`، `payment-modal.*`، `renewal.component.*`، `user-plan-info.ts`، `texts/payment.json`
 
@@ -222,7 +222,7 @@ or (Status = Verifying and @include_verifying = 1
 | D8 | صف رسید | فقط فاکتورهای `ReceiptAt IS NOT NULL`، قدیمی‌اول، صفحه‌بندی سمت سرور (20)، تصویر در ردیف نمی‌آید (`HasImage`). `PlanNotDelivered` = رسید پلن بدون renewal پرداخت‌شده توسط آن. |
 | D9 | اطلاع‌رسانی | رد: social-first با fallback ایمیل (Docs/21 D5)، best-effort. تایید: هیچ پیامی (D13). |
 | D10 | تایید | فقط `Verifying → Completed` روی فاکتور و ردیف اعتبار؛ renewal دوباره اجرا نمی‌شود (اگر خرید با شکست مواجه شده بود، راه بازیابی فاکتور جدید است). |
-| D11 | بن خرید | تا وقتی موجودی شمرده‌شده < آستانه (`WalletDeactivationThreshold ?? 0`): بدون `Renewal` و بدون `NewAccount`؛ شارژ آزاد؛ `Estimate` دروازه ندارد. **تایید شد (۱۴۰۵/۰۹/۱۰):** منع برای همه‌ی کاربران زیر آستانه است، نه فقط کاربران دارای خرید ردشده. |
+| D11 | بن خرید | تا وقتی موجودی شمرده‌شده < آستانهٔ گروه صاحب کیف (`UserGroup.Threshold ?? 0` — از Docs/28؛ قبلاً `WalletDeactivationThreshold ?? 0`): بدون `Renewal` و بدون `NewAccount`؛ شارژ آزاد؛ `Estimate` دروازه ندارد. **تایید شد (۱۴۰۵/۰۹/۱۰):** منع برای همه‌ی کاربران زیر آستانه است، نه فقط کاربران دارای خرید ردشده. |
 | D12 | ثبت | History پرداخت‌کننده («رسید تایید شد.» / «رسید رد شد.» با `Price`، «N خرید به علت بدهی باطل شد.») + یک ردیف به‌ازای هر اکانت مسدود/بازشده (Target = صاحب اکانت، `VpnAccountId`). |
 | D13 | کانال تایید | تایید فقط ردیف History است — بدون ایمیل و بدون پیام social. |
 
@@ -259,7 +259,7 @@ or (Status = Verifying and @include_verifying = 1
 ### موارد مرزی
 
 - کاربر با موجودی منفی **بدون** خرید ردشده، با D11 دیگر نمی‌تواند مستقیم تمدید/خرید کند (قبلاً netting منفی مجاز بود) — اول شارژ می‌کند.
-- `WalletDeactivationThreshold` منفی: آستانه همان مقدار است؛ `null` = کف صفر. اگر مجموع خریدهای `Completed` کسری را نپوشاند، بقیه‌ی کسری به قاعده‌ی آستانه واگذار می‌شود.
+- آستانهٔ منفی (`UserGroup.Threshold < 0`؛ از Docs/28): آستانه همان مقدار است؛ `null` = کف صفر. اگر مجموع خریدهای `Completed` کسری را نپوشاند، بقیه‌ی کسری به قاعده‌ی آستانه واگذار می‌شود. کسری برای هر وضعیت پنلی از همان گروه خوانده می‌شود (`IGroupThreshold.PurchaseFloor(user_id)`).
 - اکانتی که در حین غیرفعال‌بودن پنل، خریدش باطل شده (`Deactivated`، نه `Blocked`) با تسویه بدهی `Active` نمی‌شود (آبشار فقط `Blocked` را باز می‌کند)؛ بعد از تسویه، فعال‌سازی پنل یا `set-account-status = Active` آن را باز می‌کند.
 - `/users`: toggle برای `Blocked` غیرفعال؛ تغییر وضعیت به `Blocked` از سمت سرور هم رد می‌شود.
 

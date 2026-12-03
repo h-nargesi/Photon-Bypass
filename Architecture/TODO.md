@@ -49,7 +49,7 @@
 
 # ثبتنامه، تمدید و پرداخت
 ---------------------------
-[ ] غیرفعال کردن انتخاب زمان در ورودی بغیر از کاربران مجاز
+[x] غیرفعال کردن انتخاب زمان در ورودی بغیر از کاربران مجاز — انجام شد با Docs/29: پلن تعیین می‌کند کدام محور را مشتری انتخاب می‌کند (`PlanPurchase.EnsureAxis`)؛ `RenewalValidation` و `AllowMonthly` حذف شدند
 [ ] فعال کردن ثبت نام
 [x] امکان پرداخت (کارت‌به‌کارت با رسید — فاز P2 انجام شد؛ `BillingApplication` بازنویسی + جدول `Invoice` + وضعیت Verifying + آستانه کیف پول: Docs/15)
 [ ] حذف تارگت در ورودی متدهای اپلیکیشن
@@ -73,3 +73,15 @@
 [x] راه‌اندازی بات تلگرام (Docs/21 — آداپتور تلگرام + poller + فلوی اتصال کد یک‌بارمصرف)
 [x] انتخاب نوع اطلاع رسانی (ایمیل/تلگرام) — dispatch runtime: `SocialMediaOptions:Channel` + اولویت social-first با fallback ایمیل (Docs/21 D4–D6)
 [x] اجباری بودن ایمیل یا مویایل (P5 — قاعده «ایمیل یا موبایل» در `AccountBusiness.SetFromModel` فعال شد)
+
+# ایده ۱ — بازمانده‌های بازبینی شاخه `pricing-policy` (۲۰۲۶-۱۲-۰۲)
+---------
+[ ] **انتخاب پلن در فرم خرید (بخش ۲)** — endpoint فهرست پلن‌ها (`IPricingPlanRepository.GetForPurchase` آماده است)، picker پلن در `renewal.component`، CRUD پلن برای ادمین با اعتبارسنجی اسکریپت (`IPriceCalculator.GetCalculator`). تا آن زمان هر گروه فقط یک پلن فعال داشته باشد (Docs/12).
+[ ] **بخش ۳** — رسید خودتأیید برای فاکتور تمدید ادمین و هدیهٔ خالص‌صفر (Docs/30).
+[ ] محور پهنای باند روی x-ui اعمال نمی‌شود (`XuiEncoding` rate limit ندارد) — فقط User Manager؛ تا پیاده‌شدن، پلنِ دارای پهنای باند را به realmهای x-ui نبستن بهتر است.
+[ ] `/users`: `openGroup` مقدار پیش‌فرض را قبل از `loadGroups()` حساب می‌کند (اولین بار select خالی)؛ label هاردکد `"website"` به‌جای عنوان گروه.
+[ ] `POST /api/user-group/delete`: `Id ?? 0` ⇒ «پیدا نشد» به‌جای ۴۰۰؛ حذف گروهی که `PricingPlan` دارد ⇒ FK violation (۵۰۰) به‌جای پیام دوستانه.
+[ ] `EstimateResult` محور `Bandwidth` را به مشتری نمی‌دهد.
+[ ] گزارش `/renewals`: مرتب‌سازی صعودی و صفحه‌بندی ندارد (سقف ۲۰۰).
+[ ] **release بعد**: `RequiredSettingsGuard.RetiredKeyWarnings` (هشدار کلید `ManagementOptions:WalletDeactivationThreshold`) حذف شود.
+[ ] تست‌های ازپیش‌خراب روی شاخه (مربوط به این بازبینی نیستند): `VpnApplicationTest` ×۴ (`SetOVpnCertificate` → NotImplemented)، `AccountAppTest.EditUser_ByAnotherUser_WritesManagementHistory` (اعتبارسنجی موبایل)، `SessionRadiusTest.CloseConnectionByUsername_SendsTheCommandUnderItsMenuPath` (وضعیت static مشترک بین کلاس‌ها).

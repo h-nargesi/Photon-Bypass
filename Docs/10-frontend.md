@@ -43,6 +43,8 @@ Proxy در `Frontend/proxy.conf.json`: مسیر `/api` → `http://localhost:522
   - `**` → redirect به `''`
 - زیر `DefaultLayoutComponent` (children):
   - `dashboard`, `history`, `edit-user-info` (→ RegisterComponent), `edit-account-info` (→ RegisterComponent), `change-password` (→ ChangePasswordComponent), `change-ovpn-password` (→ ChangePasswordComponent), `renewal`, `payment`.
+- پنل مدیریت (همان layout، با guard نقش — Docs/20): `users`, `servers`, `wallet`, `receipts`, و از ایده ۱ `groups` (گروه‌های قیمت؛ حذف با confirm) و `renewals` (گزارش تمدیدها: ترافیک با `printTraffic`، تاریخ شمسی، مرتب‌سازی) — دومی فقط برای ادمین (`adminGuard`).
+- `renewal` بعد از صدور فاکتور به `payment?invoice=…` می‌رود؛ وقتی پرداخت‌کننده کاربر دیگری است (`RenewalResult.Payer` — تمدید ادمین از طرف کاربر) پارامتر `target` هم همراه می‌شود (Docs/29).
 
 ## Structure (ساختار)
 

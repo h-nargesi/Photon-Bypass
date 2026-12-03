@@ -13,19 +13,19 @@
 | File | Table | Key / Unique | Notes |
 |---|---|---|---|
 | `Database.sql` | (db creation) | — | ساخت دیتابیس `FastBypass`. |
-| `PanelUser.sql` | `PanelUser` | `PK Id`, `UK_PanelUser_Username`, `UK_PanelUser_Email` (filtered), `UK_PanelUser_Mobile` (filtered), `UK_PanelUser_TelegramChatId` (filtered), `FK_Owner→PanelUser`, `FK_CalculationMethod→Price` | نیمه‌ی پنل از تفکیک `Account` (Docs/22 D1): لاگین/تماس/نقش‌ها (`Role`، `UserType`) و `Status TINYINT DEFAULT 0` (فقط 0/2 — Docs/22 D12). **بدون seed ادمین** — ادمین در زمان دیپلوی ساخته می‌شود (بخش Security note زیر). |
+| `PanelUser.sql` | `PanelUser` | `PK Id`, `UK_PanelUser_Username`, `UK_PanelUser_Email` (filtered), `UK_PanelUser_Mobile` (filtered), `UK_PanelUser_TelegramChatId` (filtered), `FK_Owner→PanelUser`, `FK GroupId→UserGroup` | نیمه‌ی پنل از تفکیک `Account` (Docs/22 D1): لاگین/تماس/نقش‌ها (`Role`، `UserType`) و `Status TINYINT DEFAULT 0` (فقط 0/2 — Docs/22 D12). `GroupId` گروه قیمت است (Docs/28؛ فقط ادمین NULL). ستون legacy `CalculationMethod` (FK به `Price`) با guard drop می‌شود — دیگر خواننده‌ای ندارد. **بدون seed ادمین** — ادمین در زمان دیپلوی ساخته می‌شود (بخش Security note زیر). |
 | `VpnAccount.sql` | `VpnAccount` | `PK Id`, `FK UserId→PanelUser` (CASCADE), `FK RealmId→Realm` NOT NULL, `UK_VpnAccount_Username` (≤32) | نیمه‌ی VPN: هویت per-account، realm پین‌شده (Docs/22 D5)، قاعده‌ی یوزرنیم D3، `VpnPassword`، `Status` (0/1/2)، مهرهای هشدار/چرخش UUID. |
 | `Wallet.sql` | `Wallet` | `PK Id`, `FK UserId→PanelUser`, `FK ActorId→PanelUser` | کیف پول + `InvoiceCode`. موجودی = `sum(Amount*Direction)` روی ردیف‌های شمرده‌شده: `Completed` و `Rejected` همیشه، `Verifying` فقط تا وقتی کاربر خریدِ `Rejected` ندارد (Docs/15 فاز بررسی، note 4). `Rejected=5` فقط روی دبیتِ خرید. `ActorId` (Docs/20 D5/فاز ۳) ادمینِ issuer تراکنش دستی است؛ روی ردیف‌های سیستمی NULL. |
 | `History.sql` | `History` | `PK Id` | لاگ رویداد روی `Target`. |
 | `ResetPassword.sql` | `ResetPassword` | — | توکن بازنشانی. |
 | `Renewal.sql` | `Renewal` | `PK Id`, `FK VpnAccountId→VpnAccount` (CASCADE), `WalletDebit/WalletCredit` | یک تمدید + ستون‌های وضعیت ترافیک x-ui (Docs/17 D6/D14): `LastSeenCounter`, `LastPollTime`, `TrafficUsed`, `LastActiveTime`. |
-| `Invoice.sql` | `Invoice` | `PK Code` (از `InvoiceSequence`، بدون identity), `FK UserId→PanelUser`, `FK VpnAccountId→VpnAccount` (nullable، Docs/22 D8), `IX (UserId, Status)`, `CK` XOR رسید | والد فاکتور: `Kind (1=TopUp,2=Plan)`, `Title`, `TotalPrice`, `WalletDeduction`, `Payable`, `Action nvarchar(400)`, `Status` (هم‌ارزش `BalanceStatus`), `ReceiptImage/ReceiptText/ReceiptAt`. |
-| `PlanState.sql` | `PlanState` | — | **view** mapping (نه جدول پر-شده؛ فیلتر `TotalPlanState` روی آخرین تمدید — `ISNULL(RowNumber, 1) = 1` → یک ردیف به‌ازای هر `VpnAccount`)؛ منبع مستقیم `PlanStateEntity`. |
+| `Invoice.sql` | `Invoice` | `PK Code` (از `InvoiceSequence`، بدون identity), `FK UserId→PanelUser`, `FK VpnAccountId→VpnAccount` (nullable، Docs/22 D8), `IX (UserId, Status)`, `CK` XOR رسید | والد فاکتور: `Kind (1=TopUp,2=Plan)`, `Title`, `TotalPrice`, `WalletDeduction`, `Payable`, `Action nvarchar(400)`, `Status` (هم‌ارزش `BalanceStatus`), `ReceiptImage/ReceiptText/ReceiptAt`. **نقل‌قول خرید** (Docs/29، بدون FK تا حذف پلن فاکتور را قفل نکند): `PlanId`, `QuoteUsers`, `QuoteDays`, `QuoteTraffic`, `QuoteBandwidth` (NULL = نامحدود), `ActorId`. |
+| `PlanState.sql` | `PlanState` | — | **view** mapping (نه جدول پر-شده؛ فیلتر `TotalPlanState` روی آخرین تمدید — `ISNULL(RowNumber, 1) = 1` → یک ردیف به‌ازای هر `VpnAccount`)؛ منبع مستقیم `PlanStateEntity`. `RenewalId` (NULL = بدون تمدید) تنها نشانگر «پلن دارد» است: هر ستون پلن از Docs/29 nullable است و NULL یعنی نامحدود. |
 | `TrafficData.sql` | `TrafficData` | `PK Id`, `UK (NasId, SessionId)` inline | رکورد ترافیک دوره‌ای؛ `SessionId VARCHAR(64)` برای کلیدهای مصنوعی روزانه‌ی x-ui (Docs/17 D7). |
 | `Server.sql` | `Server` | `PK Id`, `FK RealmId→Realm` | سرور با `Features` (Flags) و `OsType`؛ `CapacityBytes BIGINT` = ترافیک ۳۰روزه‌ی قابل‌فروش **به بایت** (Docs/24 D1؛ ظرفیت realm = جمع آن روی NASهای فعال)؛ `Config VARCHAR(4000)` — **legacy carrier** (Docs/20 §۸ D7/D10/D11): کانفیگ سرورها فایل‌های `<vhost>/config/<id>.config` + `<id>.key` هستند (بیرون از DB، ACL اپراتور)؛ sweep یک‌باره‌ی startup این ستون را migrate و NULL می‌کند؛ فقط تا release بعد می‌ماند. |
 | `Realm.sql` | `Realm` | `PK Id` | گروه سرور: `Name NVARCHAR(15)` (شناسه‌ی سیستمی) + `Title NVARCHAR(50) NULL` (متن نمایشی به مشتری، خالی = fallback به `Name` — Docs/24 D5) + `CapacityOverrideBytes` (بازنویسی ظرفیت دستی، T3). |
-| `Price.sql` | `Price` | `PK Id` | کاتالوگ عمومی صفحه‌ی اول؛ ستون‌های legacy (`IsDefault`، `CalculatorCode`) در صورت وجود drop می‌شوند. |
-| `PricingPlan.sql` | `PricingPlan`, `PricingPlanRealm` | `PK Id`, `FK GroupId→UserGroup`, `UQ (GroupId, Name)`, `CK` محورها (Base ≤ Ceiling، مضرب Base) | پلن خرید (Docs/29): جفت‌های Base/Ceiling روز/ترافیک/اتصال/پهنای‌باند و `CalculatorCode VARCHAR(MAX)` — اسکریپت C# قرارداد `IPlanCalculator`؛ seed پلن `website` (mirrorِ `WebsitePlanCalculator.Source`؛ متن داخل literal نباید `'` داشته باشد). |
+| `Price.sql` | `Price` | `PK Id` | کاتالوگ عمومی صفحه‌ی اول: `State` 0 = Inactive، 1 = Active (فقط Active نمایش داده می‌شود). **مهاجرت داده‌ی یک‌باره** (بخش «مهاجرت داده» زیر): مدل قدیم 0/1/2 بود و فقط 2 نمایش داده می‌شد → `2→1`، `1→0`، و default constraint به ۱. ستون‌های legacy (`IsDefault`، `CalculatorCode`) در صورت وجود drop می‌شوند. |
+| `PricingPlan.sql` | `PricingPlan`, `PricingPlanRealm` | `PK Id`, `FK GroupId→UserGroup`, `UQ (GroupId, Name)`, `CK` محورها (Base ≤ Ceiling، مضرب Base، جفت کامل، حداقل یک محور), `CK_PricingPlan_AxisRanges` | پلن خرید (Docs/29): جفت‌های Base/Ceiling روز/ترافیک/اتصال/پهنای‌باند و `CalculatorCode NVARCHAR(MAX)` — متن یونیکدِ اسکریپت C# قرارداد `IPlanCalculator`؛ `AxisRanges` سقف روز ≤ ۳۲۷۶۷ و پهنای باند ≤ ۲۵۵ (نوع ستون‌های `Renewal`)؛ seed پلن `website` (mirrorِ `WebsitePlanCalculator.Source`؛ متن داخل literal نباید `'` داشته باشد؛ سقف اتصال ۸). |
 | `InvoiceSequence.sql` | (sequence) | — | کد فاکتور اتمیک؛ شروع ثابت 10001 روی نصب تازه (Docs/14 C4). |
 | `TotalPlanState.sql` | `TotalPlanState` (VIEW) | — | محاسباتی per-renewal (یک ردیف به‌ازای هر تمدید) — پایه‌ی ویوی `PlanState`. |
 | `Indexes.sql` | (indexes) | — | ایندکس‌های مسیر داغ (Docs/14 H20) روی TrafficData/Renewal/History/Wallet/PanelUser/VpnAccount؛ `IX_TrafficData_VpnAccountId_Id` برای پنجره‌ی تجمعی ویوی `TotalPlanState` (Docs/14 M51)؛ `IX_Wallet_UserId_Status INCLUDE (Amount, Direction)` برای aggregate موجودیِ قاعده‌ی ردیف‌های شمرده‌شده (Docs/15 note 4 — idempotent، روی دیتابیس منتشرشده هم قابل اجرا). |
@@ -64,7 +64,7 @@ flowchart TB
 توضیح مفهومی:
 
 1. **شماره‌گذاری تمدیدها**: برای هر اکانت، تمدیدها به ترتیب `Id` **نزولی** شماره‌گذاری می‌شوند؛ `RowNumber = 1` = آخرین تمدید (هم‌قرارداد با `RenewalRepository.GetLatestByAccountIds` و `TrafficDataRepository.GetLastNasId`).
-2. **`PlanState`**: `TotalPlanState WHERE ISNULL(RowNumber, 1) = 1` → دقیقاً یک ردیف به‌ازای هر `VpnAccount` (آخرین تمدید؛ اکانت بدون تمدید با ستون‌های پلن NULL). ستون `RowNumber` دیگر در خروجی `PlanState` نیست (۱۴۰۵/۰۹/۰۶).
+2. **`PlanState`**: `TotalPlanState WHERE ISNULL(RowNumber, 1) = 1` → دقیقاً یک ردیف به‌ازای هر `VpnAccount` (آخرین تمدید؛ اکانت بدون تمدید با ستون‌های پلن NULL). ستون `RowNumber` دیگر در خروجی `PlanState` نیست (۱۴۰۵/۰۹/۰۶). `RenewalId` = `Renewal.Id` همان آخرین تمدید و NULL برای اکانت بدون تمدید — `VpnAccountRepository.GetAccountsOverview` از آن `HasPlan` می‌سازد؛ قبل از Docs/29 `SimultaneousUser IS NULL` این نقش را داشت و با nullable شدنش، پلن «اتصال نامحدود» را «بدون پلن» نشان می‌داد.
 3. **دامنه‌ی ترافیک هر تمدید**: مجموع ترافیک تمدیدهای قبلی (`TrafficLimitRangeStart` از `SUM() OVER(... ROWS BETWEEN UNBOUNDED PRECEDING AND 1 PRECEDING)`) تا `RangeStart + TrafficLimit` (`RangeEnd`). یعنی هر تمدید یک «بان» از ترافیک تجمعی به خود اختصاص می‌دهد.
 4. **ترافیک تجمعی**: روی `TrafficData`، `DataIn + DataOut` به‌صورت تجمعی محاسبه می‌شود (`CumulativeTrafficUsed`) و `LastConnectTime` با `MAX(StartSession)`.
 5. **تطبیق**: هر ردیف ترافیک به تمدیدی وصل می‌شود که `CumulativeTrafficUsed` (مجموعِ ردیف‌های **قبلی** — هر session به بانی که در آن شروع شده ثبت می‌شود) در بازه‌ی `[RangeStart, RangeEnd)` آن قرار باشد.
@@ -73,6 +73,23 @@ flowchart TB
 8. **باقیمانده‌ها**: `ExpirationDate` = ستون `Renewal.ExpirationDate` (ذخیره‌شده هنگام خرید توسط `PlanApplication` — D16) و `TrafficLeft = RangeEnd - TotalTrafficUsed`.
 
 > **بانِ ترافیک در اکانت چندتمدیدی**: `TrafficLeft/TrafficUsed/LastConnectTime` فقط وقتی non-NULL هستند که مصرف تجمعی در بانِ همان تمدید باشد؛ در اکانت چندتمدیدی NULL به معنی «نامحدود» نیست (Docs/14 M53).
+
+### مهاجرت داده (از release ایده ۱)
+
+هر release کل پوشه را دوباره اجرا می‌کند (`Scripts/deploy.sh db`)، پس هر تغییر روی دیتابیس موجود باید در خود اسکریپت و با guard یک‌باره باشد؛ بلوک `CREATE IF NULL` به‌تنهایی کافی نیست:
+
+| تغییر | کجا | guard |
+|---|---|---|
+| `PanelUser.GroupId` | `PanelUser.sql` | `COL_LENGTH IS NULL` + ایندکس فیلترشده؛ backfill در `UserGroupBackfill` (startup) |
+| `Invoice.PlanId/Quote*/ActorId` | `Invoice.sql` | `COL_LENGTH IS NULL` |
+| `Renewal.SimultaneousUser NULL` | `Renewal.sql` | `is_nullable = 0` |
+| `Price.State` ۲→۱ و ۱→۰ + default ۱ | `Price.sql` | ستون legacy `IsDefault` هنوز هست **و** ردیف با `State = 2` هست — شرط دوم به‌تنهایی خطرناک بود (درج دستی ۲ در مدل جدید کل کاتالوژ را غیرفعال می‌کرد) |
+| drop `Price.IsDefault/CalculatorCode` | `Price.sql` | `COL_LENGTH` + نام constraint |
+| drop `PanelUser.CalculationMethod` | `PanelUser.sql` | `COL_LENGTH`؛ FK با lookup روی جدول هدف (نه نام) |
+| `PricingPlan.CalculatorCode NVARCHAR`، `CK_PricingPlan_AxisRanges`، سقف اتصال seed | `PricingPlan.sql` | `sys.columns.system_type_id`، `sys.check_constraints`، `UPDATE … WHERE ConnectionsCeiling = 255` |
+| `UserGroup`، `PricingPlan`، seedها | همان فایل‌ها | `OBJECT_ID IS NULL` / `IF NOT EXISTS` |
+
+چک‌های پیش از deploy و موارد عملیاتی (مقدار قدیمی `WalletDeactivationThreshold`، توزیع `CalculationMethod`) در [Docs/19](19-deploy-runbook.md). فاکتورهای `Pending` پیش از این release نقل‌قول ندارند و از توکن‌های `u/d/g` در `Action` تسویه می‌شوند (Docs/29).
 
 ## Radius DB (دیتابیس ردیوس MySQL)
 
@@ -92,7 +109,10 @@ erDiagram
     Invoice ||--o{ Wallet : "credit/debit rows by InvoiceCode"
     Realm ||--o{ Server : contains
     Server }o--|| Process : runs
-    Price ||--o{ Account : "CalculationMethod"
+    Price
+    UserGroup ||--o{ PanelUser : GroupId
+    UserGroup ||--o{ PricingPlan : contains
+    PricingPlan ||--o{ PricingPlanRealm : offered_on
     Renewal }o..|| TotalPlanState : "computed ranges"
     TrafficData }o..|| TotalPlanState : "cumulative match"
 ```

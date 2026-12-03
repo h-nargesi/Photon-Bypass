@@ -25,7 +25,7 @@
 
 - `IEntityEventService` (Singleton) رجیستر/حذف/فراخوانی handlerها را مدیریت می‌کند.
 - `IEntityEvent<T>` با دو رویداد `OnSave` و `OnDelete` از طریق `EditableRepository.Events` در دسترس است.
-- consumer فعلی: هیچ repository عملیاتی handler ثبت نمی‌کند (فقط `PriceRepositoryMoq` در تست‌ها mock می‌کند)؛ `PriceCalculator` به آن وابسته نیست و کش per `plan_id` را تا restart نگه می‌دارد.
+- consumer فعلی: هیچ repository عملیاتی handler ثبت نمی‌کند (فقط `PriceRepositoryMoq` در تست‌ها mock می‌کند)؛ `PriceCalculator` به آن وابسته نیست و اسکریپت هر پلن را تا restart نگه می‌دارد.
 
 ## Transactions (تراکنش‌ها)
 
@@ -40,20 +40,22 @@
 
 `PriceCalculator` (`Backend/Infrastructure/Services/PriceCalculator.cs`، Singleton، پیاده‌ساز `IPriceCalculator`) — **کامپایل runtime اسکریپت C# که در `PricingPlan.CalculatorCode` ذخیره شده** با `Microsoft.CodeAnalysis.CSharp` (قرارداد: Docs/29 «قرارداد محاسبه‌گر»):
 
-1. `CalculatePackage(plan_id, code, input)` اسکریپت را با `GetOrAdd(plan_id)` **یک‌بار per process** کامپایل می‌کند؛ ویرایش بعدی اسکریپت تا restart اعمال نمی‌شود.
-2. در یک `CSharpCompilation` (reference = همه‌ی assemblyهای بارگذاری‌شده با `Location`) کامپایل، در `MemoryStream` emit، و با `AssemblyLoadContext.Default.LoadFromStream` بارگذاری می‌شود — Default برای اینکه type identity `PhotonBypass.Domain` با میزبان یکی باشد.
+1. `GetCalculator(plan_id, code)` اسکریپت را **یک‌بار per plan per process** زیر یک `Lazy<T>` (`ExecutionAndPublication`) کامپایل می‌کند: زیر همزمانی فقط یک compile، و خطای compile/قرارداد در `Lazy` کش می‌شود (همان exception هر بار). اولین اسکریپت تا restart می‌ماند؛ اسکریپت متفاوتی که بعداً برسد یک‌بار با `Log.Warning` گزارش و نادیده گرفته می‌شود (IDEAS 1).
+2. در یک `CSharpCompilation` (reference = همه‌ی assemblyهای بارگذاری‌شده با `Location`، `OptimizationLevel.Release`) کامپایل، در `MemoryStream` emit، و با `AssemblyLoadContext.Default.LoadFromStream` بارگذاری می‌شود — Default برای اینکه type identity `PhotonBypass.Domain` با میزبان یکی باشد.
 3. **قرارداد کد**: کلاس `Calculator : IPlanCalculator` با constructor عمومی بدون پارامتر و بدون state (یک instance بین همه‌ی requestهای آن پلن مشترک است). کلاس نبودن / interface را پیاده نکردن / کامپایل نشدن → `UserException` با پیام راهنما (diagnostics در detail).
-4. فراخوانی مستقیم `Compute(PlanCalcInput) → PlanQuote` — بدون JSON و بدون reflection؛ `PlanId` توسط میزبان stamp می‌شود؛ `Price < 0` → `UserException`؛ exception خودِ فرمول بدون wrap می‌ماند (500).
+4. فراخوانی مستقیم `Compute(PlanCalcInput) → PlanQuote` — بدون JSON و بدون reflection؛ `PlanId` توسط میزبان stamp می‌شود. **پس‌شرط خروجی** (`EnsureValid`): `Price ≥ 0` و هر محور غیر-null یک محدودیت واقعی (`Days > 0`، `Connections ≥ 1`، `TrafficBytes > 0`، `1 ≤ Bandwidth ≤ 255`)، وگرنه `UserException`؛ exception خودِ فرمول بدون wrap می‌ماند (500).
 5. اسکریپت پلن `website`: `WebsitePlanCalculator.Source` (mirror در `PricingPlan.sql`).
+6. `PlanCalculatorWarmup` (`IHostedService`، رجیستر کنار `UserGroupBackfill`) همهٔ پلن‌ها را در startup کامپایل می‌کند؛ خطای DB یا اسکریپت فقط لاگ می‌شود و host بالا می‌آید.
 
 ```mermaid
 flowchart LR
     APP[IPlanPurchase.Quote] -->|plan_id + CalculatorCode + PlanCalcInput| PC[PriceCalculator singleton]
+    WU[PlanCalculatorWarmup - startup] -->|GetCalculator for every plan| PC
     DB[(PricingPlan.CalculatorCode)] -. read by PlanPurchase .-> APP
-    PC -->|GetOrAdd plan_id: Roslyn CSharpCompilation| ASM[In-memory Assembly - default ALC]
+    PC -->|Lazy per plan_id: Roslyn CSharpCompilation| ASM[In-memory Assembly - default ALC]
     ASM -->|IsAssignableFrom IPlanCalculator| CALC[IPlanCalculator instance - cached per plan]
     CALC -->|Compute input → PlanQuote| PC
-    PC -->|quote with PlanId| APP
+    PC -->|EnsureValid, quote with PlanId| APP
 ```
 
 > امنیت: اسکریپت از دیتابیس می‌آید و در پروسِس برنامه با full trust اجرا می‌شود — فقط ادمین باید بتواند ردیف `PricingPlan` را ویرایش کند.

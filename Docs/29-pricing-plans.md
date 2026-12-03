@@ -1,6 +1,6 @@
 # 29 — پلن خرید و نقل‌قول فاکتور
 
-> **English summary**: Slice 2 and the payer move of slice 3. A `PricingPlan` belongs to one user group, carries the calculator script, and constrains any of days, traffic, connections and bandwidth. Estimate, renewal and a new account share `IPlanPurchase`: the actor's group, except an admin prices and — from this slice — pays from the target user. The target must have `AllowSelfService`. The invoice stores the quote (`PlanId`, price, four limits) and `ActorId`. Settlement charges that price and does not compile the calculator again. The website plan derives days from traffic with the old formula. `Price` is only the public catalog. `SimultaneousUser` is nullable; null becomes `limitIp` 0 on x-ui and shared-users 0 on User Manager. The calculator contract is typed: the script implements `IPlanCalculator.Compute(PlanCalcInput) → PlanQuote` with `required` axes (an explicit `null` is unlimited) and a host-owned `PlanId`.
+> **English summary**: Slice 2 and the payer move of slice 3. A `PricingPlan` belongs to one user group, carries the calculator script, and constrains any of days, traffic, connections and bandwidth. Estimate, renewal and a new account share `IPlanPurchase`: the actor's group, except an admin prices and — from this slice — pays from the target user. The target must have `AllowSelfService`. The invoice stores the quote (`PlanId`, price, four limits) and `ActorId`. Settlement charges that price and does not compile the calculator again. The website plan derives days from traffic with the old formula. `Price` is only the public catalog. `SimultaneousUser` is nullable; null becomes `limitIp` 0 on x-ui and shared-users 0 on User Manager. The calculator contract is typed: the script implements `IPlanCalculator.Compute(PlanCalcInput) → PlanQuote` with `required` axes (an explicit `null` is unlimited) and a host-owned `PlanId`. The invoice action is routing only; the limits come from the invoice quote, and a plan's script is compiled once per process, validated at startup.
 
 ## گروه قیمت
 
@@ -10,20 +10,43 @@
 | مدیر برای زیرمجموعه | گروه مدیر | مدیر |
 | ادمین | گروه کاربر هدف | کاربر هدف |
 
-مقدار روی محوری که پلن تعیین نکرده دور ریخته می‌شود و محاسبه‌گر آن محور را پر می‌کند. `null` در خروجی یعنی نامحدود.
+مقدار روی محوری که پلن تعیین نکرده دور ریخته می‌شود و محاسبه‌گر آن محور را پر می‌کند. `null` در خروجی یعنی نامحدود. یک محور وقتی «تعیین‌شده» است که پایه و سقفش هر دو پر باشند (`CK_PricingPlan_*` جفت را کامل نگه می‌دارد).
+
+**پلن کدام است:** درخواست `PlanId` اختیاری دارد؛ `null` یعنی گروه باید دقیقاً یک پلن فعال داشته باشد، وگرنه «پلن خرید مشخص نشده است!». picker پلن در فرم هنوز نیست (Docs/12، Docs/30).
+
+**مسیر خواندن:** `IPricingPlanRepository.GetForPurchase` فهرست پلن‌های فعال گروه را بدون ستون اسکریپت در یک کوئری می‌آورد (فیلتر realm در SQL؛ پلن بدون realm در همهٔ realmها عرضه می‌شود) و `GetForQuote` اسکریپت و `GroupCode` پلن انتخابی را در یک کوئری دیگر. نقل‌قول = ۲ کوئری.
 
 ## قرارداد محاسبه‌گر
 
-`PricingPlan.CalculatorCode` یک کلاس C# بدون state به نام `Calculator` است که `IPlanCalculator` را پیاده می‌کند (`Domain/Plan/PlanQuote.cs`)؛ `PriceCalculator` (`Infrastructure/Services/PriceCalculator.cs`، Singleton) آن را یک‌بار per plan per process با Roslyn کامپایل می‌کند و مستقیم صدا می‌زند — بدون JSON و بدون reflection:
+`PricingPlan.CalculatorCode` (`NVARCHAR(MAX)` — متن یونیکد) یک کلاس C# بدون state به نام `Calculator` است که `IPlanCalculator` را پیاده می‌کند (`Domain/Plan/PlanQuote.cs`)؛ `PriceCalculator` (`Infrastructure/Services/PriceCalculator.cs`، Singleton) آن را یک‌بار per plan per process با Roslyn کامپایل می‌کند و مستقیم صدا می‌زند — بدون JSON و بدون reflection:
 
 - `PlanQuote Compute(PlanCalcInput input)` — ورودی read-only (داده‌ی تماس یا رمز ندارد)؛ خروجی `PlanQuote`.
 - `Price` و چهار محور `required` هستند: `null` یعنی نامحدود و باید **صریح** نوشته شود؛ محور جاافتاده خطای کامپایل است (CS9035)، نه مقدار پیش‌فرض.
 - `PlanId` را میزبان روی `plan.Id` می‌گذارد؛ اسکریپت آن را نمی‌نویسد.
-- شکست قرارداد `UserException` است: کلاس `Calculator` نیست / `IPlanCalculator` را پیاده نکرده / کامپایل نشد (diagnostics در detail). `Price < 0` هم `UserException`؛ exception خودِ فرمول بدون wrap می‌ماند (500 + Error log).
+- شکست قرارداد `UserException` است: کلاس `Calculator` نیست / `IPlanCalculator` را پیاده نکرده / کامپایل نشد (diagnostics در detail). exception خودِ فرمول بدون wrap می‌ماند (500 + Error log).
+- **پس‌شرط خروجی** (هم `UserException` «خروجی محاسبه‌گر پلن نامعتبر است!»): `Price ≥ 0`؛ هر محور غیر-null یک محدودیت واقعی است — `Days > 0`، `Connections ≥ 1`، `TrafficBytes > 0`، `1 ≤ Bandwidth ≤ 255` (`Renewal.RateLimitInMeg` از نوع TINYINT است). صفر رد می‌شود چون در x-ui/UM یعنی «نامحدود پنهان» یا اکانت منقضی. `CK_PricingPlan_AxisRanges` همان کرانه‌ها را روی سقف پلن می‌گذارد.
 - اسکریپت در `AssemblyLoadContext.Default` لود می‌شود تا type identity با `PhotonBypass.Domain` یکی باشد.
-- ویرایش اسکریپت تا restart اعمال نمی‌شود (کش per `plan_id`)؛ در این فاصله قرارداد شکسته پلن را unsellable می‌کند.
-- اسکریپت پلن `website` دو mirror دارد: `WebsitePlanCalculator.Source` (moq تست) و `PricingPlan.sql` (seed) — با هم تغییر می‌کنند.
+- **یک اسکریپت per plan per process** (IDEAS 1): اولین اسکریپت تا restart می‌ماند. compile زیر `Lazy` فقط یک‌بار و بدون تکرار همزمان انجام می‌شود؛ خطای compile/قرارداد کش می‌شود و همان exception را هر بار برمی‌گرداند. اسکریپتِ متفاوتی که حین اجرا برسد یک‌بار با `Log.Warning` گزارش می‌شود و نادیده گرفته می‌شود — ویرایش اسکریپت با restart اعمال می‌شود.
+- **کامپایل در startup:** `PlanCalculatorWarmup` همهٔ پلن‌ها را در بالا آمدن host کامپایل می‌کند؛ پلن خراب در لاگ boot دیده می‌شود (نه در خرید مشتری) و اولین درخواست هزینهٔ compile را نمی‌پردازد. همین متد (`IPriceCalculator.GetCalculator`) بعداً «اعتبارسنجی هنگام ذخیرهٔ پلن» است.
+- اسکریپت پلن `website` دو mirror دارد: `WebsitePlanCalculator.Source` (moq تست) و `PricingPlan.sql` (seed) — با هم تغییر می‌کنند؛ `PriceCalculatorTest.WebsiteScript_SeedMirrorMatchesSource` آن‌ها را pin می‌کند. محور ترافیکِ باز را `null` برمی‌گرداند (نامحدود)، نه سهم صفر.
+
+## رشتهٔ action و تسویه
+
+`Invoice.Action` فقط route است؛ محدودیت‌های خرید در ستون‌های نقل‌قول فاکتور هستند و در تسویه دوباره محاسبه نمی‌شوند:
+
+| خرید | action |
+|---|---|
+| تمدید | `{vpn}t` (+ `|{realm}r` وقتی realm عوض می‌شود) |
+| اکانت جدید | `n|{vpn}t|{owner}o|{realm}r` |
+
+`PurchaseActionBuilder` می‌نویسد و `PurchaseActionParser` می‌خواند (`Application/Plan/`). `PurchaseLimits.From(invoice, action)` منبع واحد است: با `PlanId` روی فاکتور ستون‌های `Quote*` (null = نامحدود، پهنای باند همIncluded)، و در نبود آن توکن‌های قدیمی `u|d|g` — که فقط فاکتورهای صادرشده پیش از این release دارند و باید کامل باشند. `InvoiceRepository.Insert` هر شش ستون (`PlanId`, `QuoteUsers`, `QuoteDays`, `QuoteTraffic`, `QuoteBandwidth`, `ActorId`) را می‌نویسد.
+
+سقف اتصال کوچک‌تر شد (`RenewalConnectionCloseTest`): sessionهای کاربر فقط وقتی بسته می‌شوند که پلن قبلی و جدید هر دو محدود باشند و جدید کوچک‌تر؛ پلن نامحدود هیچ‌وقت session نمی‌بندد.
+
+## مسیر ادمین در فرانت
+
+`RenewalResult.Payer` یوزرنیم صاحب کیفی است که فاکتور روی آن صادر شده: کاربر هدف برای ادمین، عامل برای بقیه. `renewal.component` صفحهٔ پرداخت را در نمای پرداخت‌کننده باز می‌کند (`payment?invoice=…&target={payer}`) و فقط وقتی پرداخت‌کننده خودِ کاربر است موجودی نمایشی را از پاسخ به‌روز می‌کند. در نمای on-behalf کیف پول پنهان است (D6/D10)، پس ادمین با رسید پرداخت می‌کند؛ تأیید خودکار و هدیهٔ خالص‌صفر باقی‌ماندهٔ بخش ۳ است.
 
 ## گزارش
 
-تمدیدها از `Renewal` خوانده می‌شوند. نامحدود در مرتب‌سازی بزرگ‌ترین مقدار است (`NULL` یک سمت).
+تمدیدها از `Renewal` خوانده می‌شوند. نامحدود در مرتب‌سازی بزرگ‌ترین مقدار است (`NULL` یک سمت). `LEFT JOIN Wallet` (تمدید بدون debit قیمت ندارد و در تهِ مرتب‌سازی قیمت می‌آید)، wildcardهای LIKE escape می‌شوند، سقف ۲۰۰ ردیف، و `CreatedTitle` تاریخ شمسی در اپلیکیشن پر می‌شود. فرانت بایت را با `printTraffic` چاپ می‌کند (Docs/24 D8).
