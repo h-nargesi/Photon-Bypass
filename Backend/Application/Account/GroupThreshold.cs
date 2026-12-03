@@ -3,30 +3,23 @@ using PhotonBypass.Domain.Account;
 namespace PhotonBypass.Application.Account;
 
 /// <summary>
-/// The wallet owner's group threshold (Docs/28). A null group or a null
+/// The wallet owner's group threshold (Docs/28). A missing group or a null
 /// threshold turns the hourly sweep off for that user and makes the purchase
-/// and debt floor 0.
+/// and debt floor 0. The owner's panel status plays no part: a deactivated
+/// debtor keeps the floor of their group.
 /// </summary>
 public interface IGroupThreshold
 {
-    Task<int?> SweepThreshold(int? group_id);
+    Task<int?> ThresholdOf(int user_id);
 
-    Task<int> PurchaseFloor(int? group_id);
+    Task<int> PurchaseFloor(int user_id);
 }
 
 class GroupThreshold(IUserGroupRepository groups) : IGroupThreshold
 {
     private IUserGroupRepository Groups { get; } = groups;
 
-    public async Task<int?> SweepThreshold(int? group_id)
-    {
-        if (group_id == null) return null;
+    public Task<int?> ThresholdOf(int user_id) => Groups.GetThresholdOfUser(user_id);
 
-        var group = await Groups.GetById(group_id.Value);
-
-        return group?.Threshold;
-    }
-
-    public async Task<int> PurchaseFloor(int? group_id) =>
-        await SweepThreshold(group_id) ?? 0;
+    public async Task<int> PurchaseFloor(int user_id) => await ThresholdOf(user_id) ?? 0;
 }

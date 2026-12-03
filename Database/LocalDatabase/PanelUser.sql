@@ -17,8 +17,6 @@ IF OBJECT_ID('PanelUser') IS NULL BEGIN
 		Email				VARCHAR(320)		NULL,
 		IsMobileValid		BIT				NOT NULL	CONSTRAINT DF_PanelUser_IsMobileValid DEFAULT 0,
 		IsEmailValid		BIT				NOT NULL	CONSTRAINT DF_PanelUser_IsEmailValid DEFAULT 0,
-		-- Docs/22 D10: price calculation stays on the panel user (realm-independent).
-		CalculationMethod	INT					NULL	CONSTRAINT FK_PanelUser_CalculationMethod_Price FOREIGN KEY REFERENCES Price (Id),
 		-- Docs/28: null only for the admin. Every other user belongs to one group.
 		GroupId				INT					NULL	CONSTRAINT FK_PanelUser_GroupId_UserGroup FOREIGN KEY REFERENCES UserGroup (Id),
 		UserType			INT				NOT NULL	CONSTRAINT DF_PanelUser_UserType DEFAULT 0,
@@ -67,4 +65,20 @@ GO
 IF COL_LENGTH('PanelUser', 'GroupId') IS NOT NULL
    AND NOT EXISTS (SELECT * FROM sys.indexes WHERE name = 'IX_PanelUser_GroupId')
 CREATE INDEX IX_PanelUser_GroupId ON PanelUser(GroupId) WHERE GroupId IS NOT NULL;
+GO
+
+-- Docs/28/29: the pricing group replaced CalculationMethod and nothing reads
+-- it anymore. Re-run on a database created before Docs/29: the foreign key is
+-- looked up by target instead of by name, then the column goes. Check before
+-- deploying that no user still relies on the calculator it pointed to
+-- (Docs/19 "data migrations").
+IF COL_LENGTH('PanelUser', 'CalculationMethod') IS NOT NULL BEGIN
+	DECLARE @price_fk sysname = (SELECT name FROM sys.foreign_keys
+		WHERE parent_object_id = OBJECT_ID('PanelUser') AND OBJECT_NAME(referenced_object_id) = 'Price');
+
+	IF @price_fk IS NOT NULL
+	EXEC('ALTER TABLE PanelUser DROP CONSTRAINT ' + @price_fk);
+
+	ALTER TABLE PanelUser DROP COLUMN CalculationMethod;
+END
 GO

@@ -11,7 +11,8 @@ public class PlanStateMoqModel
 
     public VpnAccountStatus Status { get; set; }
 
-    public byte SimultaneousUser { get; set; }
+    /// <summary>NULL on the view = unlimited connections (Docs/29).</summary>
+    public byte? SimultaneousUser { get; set; }
 
     public int RealmId { get; set; }
 

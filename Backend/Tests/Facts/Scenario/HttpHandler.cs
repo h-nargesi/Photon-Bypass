@@ -189,9 +189,13 @@ public partial class HttpHandler(ProgramLevelInitializer.Factory factory) : Prog
         return await CheckResponseObject(response, status);
     }
 
-    protected async Task<Dictionary<string, string?>> GetInvoice(int code, int status = 2)
+    /// <summary>Without <paramref name="target"/> the invoice opens in the acting user's own view.</summary>
+    protected async Task<Dictionary<string, string?>> GetInvoice(int code, int status = 2, string? target = null)
     {
-        var response = await Client.GetAsync($"/api/billing/get-invoice?code={code}");
+        var url = $"/api/billing/get-invoice?code={code}" + (target != null ? $"&target={target}" : "");
+
+        var response = await Client.GetAsync(url);
+
         return await CheckResponseObject(response, status);
     }
 
@@ -230,9 +234,11 @@ public partial class HttpHandler(ProgramLevelInitializer.Factory factory) : Prog
         return (await CheckResponse<object>(response, status))!;
     }
 
-    protected async Task SettleWallet(int code, int status = 2)
+    /// <summary>Settles from the acting user's wallet, or from <paramref name="target"/>'s on their behalf.</summary>
+    protected async Task SettleWallet(int code, int status = 2, string? target = null)
     {
-        var response = await Client.PostAsJsonAsync("/api/billing/settle-wallet", new { code });
+        var response = await Client.PostAsJsonAsync("/api/billing/settle-wallet", new { code, target });
+
         await CheckResponse(response, status);
     }
 

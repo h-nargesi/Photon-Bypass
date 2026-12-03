@@ -15,4 +15,10 @@ public interface IUserGroupRepository : IEditableRepository<UserGroupEntity>
 
     /// <summary>Puts every non-admin with an empty group into the website group. Returns the row count.</summary>
     Task<int> AssignMissingNonAdmins(int website_group_id);
+
+    /// <summary>
+    /// Threshold of the user's group whatever their panel status: a deactivated
+    /// debtor keeps the floor of their group (Docs/28 D4).
+    /// </summary>
+    Task<int?> GetThresholdOfUser(int user_id);
 }

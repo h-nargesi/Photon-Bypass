@@ -4,11 +4,9 @@
     <div class="d-flex gap-2 mb-3">
       <input cFormControl class="ltr" [(ngModel)]="username" (keyup.enter)="reload()" />
       <select cFormControl [(ngModel)]="sort" (ngModelChange)="reload()">
-        <option value="created">{{ "management.renewals.columns.created" | translate }}</option>
-        <option value="connections">{{ "management.renewals.columns.connections" | translate }}</option>
-        <option value="days">{{ "management.renewals.columns.days" | translate }}</option>
-        <option value="traffic">{{ "management.renewals.columns.traffic" | translate }}</option>
-        <option value="price">{{ "management.renewals.columns.price" | translate }}</option>
+        @for (key of sorts; track key) {
+          <option [value]="key">{{ "management.renewals.columns." + key | translate }}</option>
+        }
       </select>
     </div>
     <table mat-table [dataSource]="rows" class="w-100">
@@ -26,7 +24,7 @@
       </ng-container>
       <ng-container matColumnDef="traffic">
         <th mat-header-cell *matHeaderCellDef>{{ "management.renewals.columns.traffic" | translate }}</th>
-        <td mat-cell *matCellDef="let row">{{ row.trafficBytes ?? "∞" }}</td>
+        <td mat-cell *matCellDef="let row">{{ row.trafficBytes == null ? "∞" : printTraffic(row.trafficBytes) }}</td>
       </ng-container>
       <ng-container matColumnDef="bandwidth">
         <th mat-header-cell *matHeaderCellDef>{{ "management.renewals.columns.bandwidth" | translate }}</th>
@@ -34,11 +32,11 @@
       </ng-container>
       <ng-container matColumnDef="price">
         <th mat-header-cell *matHeaderCellDef>{{ "management.renewals.columns.price" | translate }}</th>
-        <td mat-cell *matCellDef="let row">{{ row.price }}</td>
+        <td mat-cell *matCellDef="let row">{{ row.price == null ? "—" : printMoney(row.price) }}</td>
       </ng-container>
       <ng-container matColumnDef="created">
         <th mat-header-cell *matHeaderCellDef>{{ "management.renewals.columns.created" | translate }}</th>
-        <td mat-cell *matCellDef="let row">{{ row.created }}</td>
+        <td mat-cell *matCellDef="let row">{{ row.createdTitle }}</td>
       </ng-container>
       <tr mat-header-row *matHeaderRowDef="columns"></tr>
       <tr mat-row *matRowDef="let row; columns: columns"></tr>

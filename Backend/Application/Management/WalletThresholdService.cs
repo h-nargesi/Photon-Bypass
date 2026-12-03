@@ -43,15 +43,16 @@ class WalletThresholdService(
     public async Task CheckAndApply()
     {
         // A null group threshold means the sweep is off for that user: they
-        // are neither deactivated nor reactivated here (Docs/28).
-        var ruled = (await WalletRepo.GetUserIdsWithGroupThreshold()).ToHashSet();
+        // are neither deactivated nor reactivated here (Docs/28 D4).
+        var sweep = await WalletRepo.GetUserGroupSweep();
 
-        if (ruled.Count == 0)
+        if (sweep.Count == 0)
         {
             return;
         }
 
-        var below = (await WalletRepo.GetUserIdsBelowGroupThreshold()).ToHashSet();
+        var ruled = sweep.Select(row => row.UserId).ToHashSet();
+        var below = sweep.Where(row => row.Below).Select(row => row.UserId).ToHashSet();
         var last_states = await HistoryRepo.Value.GetLastByTitle(IWalletThresholdService.HistoryTitle);
 
         var to_deactivate = below
@@ -92,14 +93,15 @@ class WalletThresholdService(
 
     public async Task Evaluate(int user_id)
     {
-        var user = await PanelUserRepo.Value.GetActiveUser(user_id);
-
-        if (user == null)
+        // Event-driven evaluation is for active users only (Docs/28 D4): a
+        // credit must not switch the configs of a panel-deactivated user back
+        // on — set-status does that when the panel user is reactivated.
+        if (await PanelUserRepo.Value.GetActiveUser(user_id) == null)
         {
             return;
         }
 
-        var threshold = await GroupThreshold.SweepThreshold(user.GroupId);
+        var threshold = await GroupThreshold.ThresholdOf(user_id);
 
         if (threshold == null)
         {

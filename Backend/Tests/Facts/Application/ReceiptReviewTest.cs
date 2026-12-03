@@ -423,6 +423,54 @@ public class ReceiptReviewTest : UnitLevelServiceInitializer
     }
 
     [Fact]
+    public async Task Cascade_DeactivatedPayer_KeepsTheFloorOfTheGroup()
+    {
+        using var scope = App.Services.CreateScope();
+        var provider = scope.ServiceProvider;
+        var cascade = provider.GetRequiredService<IDebtCascadeService>();
+        var panel_moq = provider.GetRequiredService<PanelUserRepositoryMoq>();
+
+        SeedPurchases(provider, new Purchase(9001, 300, PayerId));
+
+        // a manual debit: balance −100
+        provider.GetRequiredService<WalletRepositoryMoq>().Data[PayerId].Add(new WalletEntity
+        {
+            Id = 9400,
+            UserId = PayerId,
+            Amount = 100,
+            Direction = BalanceDirection.Debit,
+            Status = BalanceStatus.Completed,
+            Description = "manual debit",
+        });
+
+        // the rule is off (T = 0): −100 is below the floor, the purchase goes
+        UseGroupFloor(provider, null);
+
+        var blocked = await cascade.BlockForDebt(PayerId);
+
+        Assert.Equal([9001], blocked.RevokedPurchases.Select(p => p.DebitId).ToArray());
+
+        try
+        {
+            // the panel user is deactivated while the group floor is −500:
+            // −100 is above it, so the purchase comes back exactly as it would
+            // for an active payer — the status must not turn the floor into 0
+            UseGroupFloor(provider, -500);
+            panel_moq.Data["User10"].Status = PanelUserStatus.Deactivated;
+
+            var restored = await cascade.RestoreForCredit(PayerId);
+
+            Assert.Equal([9001], restored.RestoredPurchases.Select(p => p.DebitId).ToArray());
+            Assert.Equal(BalanceStatus.Completed, WalletRow(provider, 9001).Status);
+        }
+        finally
+        {
+            panel_moq.Data["User10"].Status = PanelUserStatus.Active;
+            UseGroupFloor(provider, null);
+        }
+    }
+
+    [Fact]
     public async Task Cascade_BlockedReplacesActiveOnly()
     {
         using var scope = App.Services.CreateScope();

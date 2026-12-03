@@ -52,6 +52,8 @@ public static class ServiceFactory
         builder.Services.AddLazyTransient<ISessionRadiusSyncService, SessionRadiusSyncService>();
 
         builder.Services.AddLazySingleton<IPriceCalculator, PriceCalculator>();
+        builder.Services.AddSingleton<PlanCalculatorWarmup>();
+        builder.Services.AddHostedService(provider => provider.GetRequiredService<PlanCalculatorWarmup>());
         builder.Services.AddSingleton<PricePool>();
     }
 }

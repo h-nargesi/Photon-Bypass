@@ -20,7 +20,10 @@ public interface IRenewalRepository : IEditableRepository<RenewalEntity>
     /// <summary>The subset of <paramref name="account_ids"/> that has at least one rejected purchase (any payer).</summary>
     Task<HashSet<int>> GetAccountIdsWithRejectedPurchase(IEnumerable<int> account_ids);
 
-    /// <summary>Newest renewals. A null limit sorts as the largest value.</summary>
+    /// <summary>
+    /// Newest renewals. A null limit is unlimited and sorts as the largest
+    /// value; a renewal without a wallet debit has no price and sorts last.
+    /// </summary>
     Task<List<RenewalReportRow>> Search(string? username, string? sort, int take);
 }
 
@@ -38,7 +41,11 @@ public class RenewalReportRow
 
     public int? Bandwidth { get; set; }
 
-    public int Price { get; set; }
+    /// <summary>Debit amount; null for a renewal without a wallet debit.</summary>
+    public int? Price { get; set; }
 
     public DateTime Created { get; set; }
+
+    /// <summary>Display form of <see cref="Created"/>, filled by the application.</summary>
+    public string CreatedTitle { get; set; } = "";
 }

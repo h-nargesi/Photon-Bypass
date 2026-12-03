@@ -57,4 +57,17 @@ class UserGroupRepository(LocalDbContext context) : EditableRepository<UserGroup
 
         return ExecuteAsync(sql, new { website_group_id, admin = (byte)AccountRole.Admin });
     }
+
+    public async Task<int?> GetThresholdOfUser(int user_id)
+    {
+        // no status filter: a deactivated debtor keeps the floor of their group
+        var sql = $"""
+                   select g.{nameof(UserGroupEntity.Threshold)}
+                   from PanelUser u
+                   inner join {TableName} g on g.{nameof(UserGroupEntity.Id)} = u.{nameof(PanelUserEntity.GroupId)}
+                   where u.{nameof(PanelUserEntity.Id)} = @user_id
+                   """;
+
+        return await ExecuteScalarAsync<int?>(sql, new { user_id });
+    }
 }

@@ -28,7 +28,8 @@ class UserGroupApplication(
 
     private const int TitleMaxLength = 50;
 
-    private static readonly Regex CodePattern = new("^[a-z][a-z0-9-]{0,31}$", RegexOptions.Compiled);
+    // the length bound comes from CodeMaxLength: one leading letter, then the rest
+    private static readonly Regex CodePattern = new($"^[a-z][a-z0-9-]{{0,{CodeMaxLength - 1}}}$", RegexOptions.Compiled);
 
     private IUserGroupRepository Groups { get; } = groups;
 
@@ -90,11 +91,6 @@ class UserGroupApplication(
         {
             throw new UserException("شناسه گروه نامعتبر است!",
                 $"User group code must match {CodePattern}: '{code}'");
-        }
-
-        if (code.Length > CodeMaxLength)
-        {
-            throw new UserException("شناسه گروه نامعتبر است!", $"User group code is too long: {code.Length}");
         }
 
         if (await Groups.GetByCode(code) != null)

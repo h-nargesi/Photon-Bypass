@@ -61,4 +61,46 @@ describe('GroupsComponent', () => {
     flushList();
     expect(component.visible).toBeFalse();
   });
+
+  it('asks before deleting a group and deletes it on the confirmation only', () => {
+    fixture.detectChanges();
+    http.expectOne(req => req.method === 'GET' && req.url === '/api/user-group/list')
+      .flush(
+        {
+          code: 200,
+          data: [
+            { id: 1, code: 'website', title: 'وب‌سایت', threshold: null, isSystem: true, createdTitle: '' },
+            { id: 2, code: 'partners', title: 'شرکا', threshold: -5000, isSystem: false, createdTitle: '' },
+          ],
+        },
+        { status: 200, statusText: 'OK' },
+      );
+    fixture.detectChanges();
+
+    component.askRemove(component.rows[1]);
+
+    // the first click only opens the confirmation
+    expect(component.confirm_visible).toBeTrue();
+    expect(component.deleting?.code).toBe('partners');
+    http.expectNone(req => req.method === 'POST' && req.url === '/api/user-group/delete');
+
+    component.remove();
+
+    const request = http.expectOne(req => req.method === 'POST' && req.url === '/api/user-group/delete');
+    expect(request.request.body).toEqual({ id: 2 });
+    request.flush({ code: 200 }, { status: 200, statusText: 'OK' });
+    flushList();
+
+    expect(component.confirm_visible).toBeFalse();
+  });
+
+  it('never asks to delete the website group', () => {
+    fixture.detectChanges();
+    flushList();
+    fixture.detectChanges();
+
+    component.askRemove(component.rows[0]);
+
+    expect(component.confirm_visible).toBeFalse();
+  });
 });

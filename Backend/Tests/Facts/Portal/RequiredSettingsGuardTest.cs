@@ -168,6 +168,21 @@ public class RequiredSettingsGuardTest : IDisposable
         act.Should().NotThrow();
     }
 
+    [Fact]
+    public void RetiredKeyWarnings_NamesALeftBehindWalletThreshold()
+    {
+        RequiredSettingsGuard.RetiredKeyWarnings(BuildConfiguration(DevelopmentValues())).Should().BeEmpty();
+
+        // Docs/28: the threshold lives on the pricing groups now; a leftover
+        // value is reported instead of being silently ignored
+        var values = DevelopmentValues();
+        values["ManagementOptions:WalletDeactivationThreshold"] = "-5000";
+
+        var warning = RequiredSettingsGuard.RetiredKeyWarnings(BuildConfiguration(values)).Should().ContainSingle().Subject;
+
+        warning.Should().Contain("ManagementOptions:WalletDeactivationThreshold").And.Contain("Docs/28");
+    }
+
     private static IConfiguration BuildConfiguration(IEnumerable<KeyValuePair<string, string?>> values) =>
         new ConfigurationBuilder().AddInMemoryCollection(values).Build();
 

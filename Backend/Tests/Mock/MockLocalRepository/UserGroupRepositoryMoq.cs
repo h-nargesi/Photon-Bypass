@@ -34,6 +34,15 @@ internal class UserGroupRepositoryMoq : Mock<IUserGroupRepository>, IUnitLevelSe
         Setup(x => x.GetAll())
             .Returns(() => Task.FromResult(Data.OrderBy(group => group.Code).ToList()));
 
+        Setup(x => x.GetThresholdOfUser(It.IsAny<int>()))
+            .Returns<int>(user_id =>
+            {
+                var user = panel_users.Data.Values.FirstOrDefault(user => user.Id == user_id);
+                var threshold = Data.FirstOrDefault(group => group.Id == user?.GroupId)?.Threshold;
+
+                return Task.FromResult(threshold);
+            });
+
         Setup(x => x.HasMember(It.IsAny<int>()))
             .Returns<int>(id => Task.FromResult(panel_users.Data.Values.Any(user => user.GroupId == id)));
 

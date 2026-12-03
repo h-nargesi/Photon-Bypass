@@ -54,6 +54,15 @@
 
 در `README.md:298` به‌عنوان فاز ۵ لیست شده؛ در دکمه‌ی Login اشاره شده (`README.md:103`). هنوز پیاده‌سازی نشده.
 
+### انتخاب پلن در فرم خرید (ایده ۱، بخش ۲) — شکاف شناخته‌شده
+
+مدل پلن و نقل‌قول روی فاکتور پیاده شده‌اند (Docs/29)، ولی مشتری هنوز پلن را انتخاب نمی‌کند:
+
+- **چه چیزی هست**: درخواست‌های `estimate`/`renewal`/`new-account` فیلد اختیاری `PlanId` را می‌پذیرند. `null` یعنی گروه قیمت باید دقیقاً یک پلن فعال داشته باشد؛ با چند پلن، خرید با «پلن خرید مشخص نشده است!» رد می‌شود (به‌جای انتخاب خاموش). `IPricingPlanRepository.GetForPurchase` فهرست پلن‌های فعال گروه را بدون اسکریپت برای همین فهرست آماده می‌کند.
+- **چه چیزی نیست**: endpoint فهرست پلن‌ها برای فرم، picker پلن در `renewal.component` (فرم هنوز لیست ثابت روز/ترافیک را نشان می‌دهد)، و CRUD پلن برای ادمین (پلن‌ها فقط با SQL seed می‌شوند؛ اعتبارسنجی اسکریپت فقط در startup و در اولین خرید انجام می‌شود).
+- **تا آن زمان**: هر گروه دقیقاً یک پلن فعال داشته باشد (گروه `website` همین‌طور است).
+- **نقطه‌ی شروع**: `PlanPurchase.List` + `PricingPlanChoice` برای endpoint فهرست؛ `PlanPurchase.Quote` از قبل `plan_id` را می‌فهمد؛ `IPriceCalculator.GetCalculator` برای «اعتبارسنجی هنگام ذخیرهٔ پلن» آماده است. ردیابی در `Architecture/TODO.md`.
+
 ## Mapping to `Architecture/TODO.md`
 
 `Architecture/TODO.md` با `[+]` (انجام‌شده) و `[ ]` (باقی‌مانده) نشانه‌گذاری شده. خلاصه‌ی وضعیت فعلی:
@@ -65,7 +74,7 @@
 | handle null-value در front برای plan-info | باقی‌مانده | Frontend plan pages |
 | logo/link در ایمیل‌ها | انجام‌شده | برندینگ CID + `{title}`/`{site_url}`/`{guide_url}`/`{ovpn_installer_url}` در هر ۵ جفت قالب (`EmailService.ApplyBranding` + `EmailHandler.Build`) |
 | محدودیت ارسال ایمیل | انجام‌شده | `EmailSendLimiter` — سقف لغزان یک‌ساعته‌ی سراسری (`EmailOptions:MaxSendsPerHour`، پیش‌فرض ۵۰۰، صفر = نامحدود)؛ `DelayBetweenWarnings` همچنان throttle هر-اکانت است |
-| غیرفعال‌سازی انتخاب زمان برای غیرمجازها | باقی‌مانده | Frontend renewal + `AllowMonthly` |
+| غیرفعال‌سازی انتخاب زمان برای غیرمجازها | انجام‌شده (Docs/29) | پلن تعیین می‌کند کدام محور را مشتری انتخاب می‌کند (`PlanPurchase.EnsureAxis`)؛ `RenewalValidation` و `AllowMonthly` حذف شدند |
 | تفکیک روزانه + زیپ لاگ | باقی‌مانده | Serilog config (`appsettings.json`) |
 | ساده‌سازی کوئری‌های repo | باقی‌مانده | `Infrastructure/Repository/*` |
 | human test (cloudflare) | باقی‌مانده | Frontend Login/Register (`README.md:101`) |

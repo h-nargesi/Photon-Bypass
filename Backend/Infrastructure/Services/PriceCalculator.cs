@@ -1,42 +1,84 @@
 ﻿using System.Collections.Concurrent;
+using Microsoft.CodeAnalysis;
+using Microsoft.CodeAnalysis.CSharp;
 using PhotonBypass.Domain.Plan;
 using PhotonBypass.Domain.Static;
 using PhotonBypass.ErrorHandler;
+using Serilog;
 
 namespace PhotonBypass.Infra.Services;
 
+/// <summary>
+/// The Roslyn host of the pricing scripts (Docs/29). One script per plan per
+/// process (IDEAS 1): the first script of a plan is the one that runs until
+/// the process restarts, and a broken one is compiled once and fails the same
+/// way every time. A different script arriving later is reported once and
+/// ignored, so an edit never changes prices halfway through a process.
+/// </summary>
 class PriceCalculator : IPriceCalculator
 {
-    private readonly ConcurrentDictionary<int, IPlanCalculator> calculators = new();
+    /// <summary><c>Renewal.RateLimitInMeg</c> is TINYINT.</summary>
+    private const int MaxBandwidthMeg = 255;
+
+    private readonly ConcurrentDictionary<int, Entry> calculators = new();
+
+    public IPlanCalculator GetCalculator(int plan_id, string code)
+    {
+        var entry = calculators.GetOrAdd(plan_id, _ => new Entry(code));
+
+        if (!string.Equals(entry.Code, code, StringComparison.Ordinal))
+        {
+            entry.WarnScriptChanged(plan_id);
+        }
+
+        return entry.Calculator.Value;
+    }
 
     public Task<PlanQuote> CalculatePackage(int plan_id, string code, PlanCalcInput input)
     {
-        var calculator = calculators.GetOrAdd(plan_id, _ => Compile(code));
-        var quote = calculator.Compute(input)
+        var quote = GetCalculator(plan_id, code).Compute(input)
                     ?? throw new UserException("خروجی محاسبه‌گر پلن نامعتبر است!");
 
+        EnsureValid(quote);
+
+        return Task.FromResult(quote with { PlanId = plan_id });
+    }
+
+    /// <summary>
+    /// The contract of a calculator's output: a null axis is unlimited, a set
+    /// one is a real limit within what the renewal columns can hold.
+    /// </summary>
+    private static void EnsureValid(PlanQuote quote)
+    {
         if (quote.Price < 0)
         {
             throw new UserException("قیمت محاسبه‌گر نمی‌تواند منفی باشد!");
         }
 
-        return Task.FromResult(quote with { PlanId = plan_id });
+        if (quote.Days is <= 0) Invalid("Days", quote.Days);
+        if (quote.Connections is <= 0) Invalid("Connections", quote.Connections);
+        if (quote.TrafficBytes is <= 0) Invalid("TrafficBytes", quote.TrafficBytes);
+        if (quote.Bandwidth is < 1 or > MaxBandwidthMeg) Invalid("Bandwidth", quote.Bandwidth);
+
+        static void Invalid(string axis, object? value) =>
+            throw new UserException("خروجی محاسبه‌گر پلن نامعتبر است!",
+                $"The calculator returned {axis} = {value}; null means unlimited (Docs/29).");
     }
 
     private static IPlanCalculator Compile(string code)
     {
-        var syntax_tree = Microsoft.CodeAnalysis.CSharp.CSharpSyntaxTree.ParseText(code);
+        var syntax_tree = CSharpSyntaxTree.ParseText(code);
         var assembly_name = Path.GetRandomFileName();
         var references = AppDomain.CurrentDomain.GetAssemblies()
             .Where(assembly => !assembly.IsDynamic && !string.IsNullOrEmpty(assembly.Location))
-            .Select(assembly => Microsoft.CodeAnalysis.MetadataReference.CreateFromFile(assembly.Location));
+            .Select(assembly => MetadataReference.CreateFromFile(assembly.Location));
 
-        var compilation = Microsoft.CodeAnalysis.CSharp.CSharpCompilation.Create(
+        // the default ALC keeps the script's IPlanCalculator identical to the host's
+        var compilation = CSharpCompilation.Create(
             assembly_name,
             [syntax_tree],
             references,
-            new Microsoft.CodeAnalysis.CSharp.CSharpCompilationOptions(
-                Microsoft.CodeAnalysis.OutputKind.DynamicallyLinkedLibrary));
+            new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary, optimizationLevel: OptimizationLevel.Release));
 
         using var stream = new MemoryStream();
         var result = compilation.Emit(stream);
@@ -57,5 +99,29 @@ class PriceCalculator : IPriceCalculator
         }
 
         return (IPlanCalculator)Activator.CreateInstance(type)!;
+    }
+
+    /// <summary>
+    /// One plan's live script. The compile runs once under concurrency and a
+    /// failure is cached: the same plan fails the same way until it is
+    /// restarted with a fixed script.
+    /// </summary>
+    private sealed class Entry(string code)
+    {
+        private int script_change_reported;
+
+        public string Code { get; } = code;
+
+        public Lazy<IPlanCalculator> Calculator { get; } =
+            new(() => Compile(code), LazyThreadSafetyMode.ExecutionAndPublication);
+
+        public void WarnScriptChanged(int plan_id)
+        {
+            if (Interlocked.Exchange(ref script_change_reported, 1) == 0)
+            {
+                Log.Warning("Pricing plan {PlanId}: the calculator script changed while running; the compiled calculator is kept until the process restarts (IDEAS 1).",
+                    plan_id);
+            }
+        }
     }
 }

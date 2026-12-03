@@ -92,26 +92,14 @@ class WalletRepository(LocalDbContext context) : EditableRepository<WalletEntity
         return result.ToDictionary(k => (int)k.Id, v => (int)v.Amount);
     }
 
-    public async Task<List<int>> GetUserIdsBelowGroupThreshold()
+    public async Task<List<GroupSweepRow>> GetUserGroupSweep()
     {
-        var result = await QueryAsync<int>(SweepSql("isnull(b.Balance, 0) < g.Threshold"), new { include_verifying = 1 });
-
-        return [.. result];
-    }
-
-    public async Task<List<int>> GetUserIdsWithGroupThreshold()
-    {
-        var result = await QueryAsync<int>(SweepSql("1 = 1"), new { include_verifying = 1 });
-
-        return [.. result];
-    }
-
-    /// <summary>
-    /// Users with a numeric group threshold. <paramref name="predicate"/> filters the balance.
-    /// Users with no wallet rows count as balance 0.
-    /// </summary>
-    private static string SweepSql(string predicate) => $"""
-                   select u.{nameof(PanelUserEntity.Id)}
+        // One scan for the hourly sweep (Docs/28 D4): every user ruled by a
+        // numeric group threshold, flagged when their counted balance is below
+        // it. Users with no wallet rows count as balance 0.
+        var sql = $"""
+                   select u.{nameof(PanelUserEntity.Id)} as {nameof(GroupSweepRow.UserId)}
+                        , cast(case when isnull(b.Balance, 0) < g.{nameof(UserGroupEntity.Threshold)} then 1 else 0 end as bit) as {nameof(GroupSweepRow.Below)}
                    from PanelUser u
                    inner join UserGroup g on g.{nameof(UserGroupEntity.Id)} = u.{nameof(PanelUserEntity.GroupId)}
                    left join (
@@ -122,8 +110,12 @@ class WalletRepository(LocalDbContext context) : EditableRepository<WalletEntity
                        group by {RowAlias}.{nameof(WalletEntity.UserId)}
                    ) b on b.{nameof(WalletEntity.UserId)} = u.{nameof(PanelUserEntity.Id)}
                    where g.{nameof(UserGroupEntity.Threshold)} is not null
-                     and {predicate}
                    """;
+
+        var rows = await QueryAsync<GroupSweepRow>(sql, new { include_verifying = 1 });
+
+        return [.. rows];
+    }
 
     public Task<int> GetBalance(int user_id, bool include_verifying = true)
     {

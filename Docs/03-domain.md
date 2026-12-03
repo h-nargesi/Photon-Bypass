@@ -8,7 +8,7 @@
 
 | Entity file | DB table | Group | Notes |
 |---|---|---|---|
-| `Domain/Account/Entity/PanelUserEntity.cs` | `PanelUser` | PanelUser | نیمه‌ی پنل از تفکیک `Account` (Docs/22 D1): یوزرنیم یکتا، پسورد هش‌شده، `Owner` (FK خود-ارجاع برای زیرمجموعه)، تماس/تلگرام/`CalculationMethod`/`Role`/`UserType`؛ `Status` از نوع `PanelUserStatus` (0/2). |
+| `Domain/Account/Entity/PanelUserEntity.cs` | `PanelUser` | PanelUser | نیمه‌ی پنل از تفکیک `Account` (Docs/22 D1): یوزرنیم یکتا، پسورد هش‌شده، `Owner` (FK خود-ارجاع برای زیرمجموعه)، تماس/تلگرام/`GroupId` (گروه قیمت، Docs/28)/`Role`/`UserType`؛ `Status` از نوع `PanelUserStatus` (0/2). `CalculationMethod` حذف شد (Docs/29). |
 | `Domain/Account/Entity/VpnAccountEntity.cs` | `VpnAccount` | VpnAccount | نیمه‌ی VPN: `UserId` (FK به PanelUser)، `RealmId` (NOT NULL)، `Username` یکتای سراسری (قاعده‌ی D3: پیشوند یوزرنیم پنل + پسوند اختیاری، ≤32)، `VpnPassword`، `Status` از نوع `VpnAccountStatus`، مهرهای هشدار/چرخش. |
 | `Domain/Account/Entity/WalletEntity.cs` | `Wallet` | Account | کیف پول؛ `Direction` (Credit/Debit)، `Status`، `InvoiceCode`، `Action` (رشته‌ی تمدید تعویق‌یافته). |
 | `Domain/Account/Entity/HistoryEntity.cs` | `History` | Account | لاگ رویدادها روی یک target. |
@@ -38,7 +38,7 @@
 | Enum | File | Kind | Values |
 |---|---|---|---|
 | `UserGroup` | `Domain/Account/Entity/UserGroupEntity.cs` | | `Code`، عنوان، `Threshold` (Docs/28). عضویت روی `PanelUser.GroupId` است. |
-| `UserTypes` | `Domain/Account/Model/UserTypes.cs` | `[Flags] byte` | `None=0`, `OldUser=1` (رزرو، خوانده نمی‌شود — Docs/28 D5), `AllowMonthly=2`, `AllowSelfService=4` |
+| `UserTypes` | `Domain/Account/Model/UserTypes.cs` | `[Flags] byte` | `None=0`, `OldUser=1` (رزرو، خوانده نمی‌شود — Docs/28 D5), `AllowMonthly=2` (بازنشسته و رزرو — Docs/29؛ بیت دوباره استفاده نمی‌شود), `AllowSelfService=4` |
 | `AccountRole` | `Domain/Account/Model/AccountRole.cs` | `byte` | `User=0`, `Manager=1`, `Admin=2` (Docs/20 D2/D9) |
 | `PanelUserStatus` | `Domain/Account/Model/PanelUserStatus.cs` | `byte` | `Active=0`, `Deactivated=2` — فقط محور پنل (Docs/22 D12): ۲ = بلاک لاگین (401). |
 | `VpnAccountStatus` | `Domain/Account/Model/VpnAccountStatus.cs` | `byte` | `Active=0`, `Suspended=1`, `Deactivated=2`, `Blocked=3` — محور VPN per-account (Docs/22 D12): ۱ = فقط VPN خاموش (تمدید همان اکانت مسدود)؛ ۲ = ترمینال (رهاشدگی ۴۰ روزه)؛ ۳ = وضعیت سیستمیِ بدهی پس از رد رسید (Docs/15 فاز بررسی، D4): فقط آبشار بدهی می‌گذارد/برمی‌دارد، تمدید/خرید/دانلود کانفیگ با «ابتدا بدهی را تسویه کنید!» رد می‌شود. |
@@ -73,20 +73,7 @@
 
 ### `RenewalBusiness` (`Domain/Plan/Business/RenewalBusiness.cs`)
 
-قواعد اعتبارسنجی تمدید (`RenewalValidation`):
-
-- ترافیک باید **ضریب ۲۵ گیگ** باشد (`TrafficLimit / BytesInGig % 25 == 0`).
-- اگر کاربر `AllowMonthly` نباشد، ترافیک الزامی است.
-- زمان (اگر دستی داده شود) باید **ضریب ۳۰ روز** باشد.
-- **زمان از ترافیک مشتق می‌شود** (اگر ترافیک داده شد):
-  - `gigabyte_packages = TrafficLimit / 1GB / 25`
-  - `traffic_bonus = 60 + gigabyte_packages * 30`
-  - `user_fine = 5 * UserFine(SimultaneousUser)`
-  - `TimeLimitInDays = traffic_bonus - user_fine`
-- فرمول `UserFine(users)`:
-  - `users <= 1` => `0`
-  - `users >= 5` => `users + 3`
-  - در غیر این صورت => `4.5 * users - 3 - users² / 2`
+از Docs/29 فقط دو کمکی مانده‌اند: `GetPlanTitle` (متن پلن؛ اتصال نامحدود = «اتصال نامحدود») و `GetTrafficLimitInGig`. `RenewalValidation`/`UserFine` حذف شدند — قواعد «ضریب ۲۵ گیگ / ۳۰ روز» و «زمان از ترافیک» دیگر قاعدهٔ عمومی نیستند: هر پلن پایه و سقف محورهای خودش را دارد (`CK_PricingPlan_*`، `PlanPurchase.EnsureAxis`) و فرمول «روز از ترافیک» فقط در اسکریپت پلن `website` زندگی می‌کند (`WebsitePlanCalculator.Source`: `TimeLimitInDays = 60 + 30 × پکیج‌های ۲۵ گیگ − 5 × Fine(users)`، `Fine` همان جدول قدیمی است — جدول کامل در `WebsitePlanFormulaTest`).
 
 ### `PlanStateBusiness` (`Domain/Plan/Business/PlanStateBusiness.cs`)
 
@@ -131,7 +118,7 @@ erDiagram
     Realm ||--o{ Server : "groups"
     Server ||--o{ Process : "runs"
     Process ||--|{ Script : "Enable/Disable/Check"
-    Account }o--|| Price : "CalculationMethod"
+    Account }o--|| Price : "catalog only"
 ```
 
 > `PlanState` و `TotalPlanState` محاسباتی هستند و نه جدول ساده — منطق آن در `Docs/09-database.md`.

@@ -1,0 +1,96 @@
+import { provideHttpClient } from '@angular/common/http';
+import {
+  HttpTestingController,
+  provideHttpClientTesting,
+} from '@angular/common/http/testing';
+import { ComponentFixture, TestBed } from '@angular/core/testing';
+import { provideNoopAnimations } from '@angular/platform-browser/animations';
+import { printMoney, printTraffic, API_BASE_URL } from '../../@services';
+import { RenewalReportRow } from './renewals.service';
+import { RenewalsComponent } from './renewals.component';
+
+describe('RenewalsComponent', () => {
+  let http: HttpTestingController;
+  let fixture: ComponentFixture<RenewalsComponent>;
+  let component: RenewalsComponent;
+
+  const bytes_in_gigabyte = 1024 ** 3;
+
+  const rows: RenewalReportRow[] = [
+    {
+      id: 1,
+      username: 'User2',
+      connections: null,
+      days: 100,
+      trafficBytes: 25 * bytes_in_gigabyte,
+      bandwidth: null,
+      price: 500,
+      created: '2026-12-02T17:30:00',
+      createdTitle: '۱۴۰۵/۰۹/۱۱',
+    },
+    {
+      id: 2,
+      username: 'User3',
+      connections: 1,
+      days: null,
+      trafficBytes: null,
+      bandwidth: 40,
+      price: null,
+      created: '2026-12-01T10:00:00',
+      createdTitle: '۱۴۰۵/۰۹/۱۰',
+    },
+  ];
+
+  const flushList = (sort: string) => {
+    http.expectOne(
+      req => req.method === 'GET' && req.url === '/api/plan/renewals' && req.params.get('sort') === sort,
+    ).flush({ code: 200, data: rows }, { status: 200, statusText: 'OK' });
+  };
+
+  const text = () => (fixture.nativeElement as HTMLElement).textContent ?? '';
+
+  beforeEach(() => {
+    TestBed.configureTestingModule({
+      providers: [
+        provideHttpClient(),
+        provideHttpClientTesting(),
+        provideNoopAnimations(),
+        { provide: API_BASE_URL, useValue: '/api' },
+      ],
+    });
+    http = TestBed.inject(HttpTestingController);
+    fixture = TestBed.createComponent(RenewalsComponent);
+    component = fixture.componentInstance;
+  });
+
+  afterEach(() => http.verify());
+
+  it('prints traffic in its largest unit, unlimited limits as ∞ and the Persian date (Docs/24 D8)', () => {
+    fixture.detectChanges();
+    flushList('created');
+    fixture.detectChanges();
+
+    expect(component.rows.length).toBe(2);
+    expect(text()).toContain(printTraffic(25 * bytes_in_gigabyte));
+    expect(text()).not.toContain(String(25 * bytes_in_gigabyte));
+    expect(text()).toContain('∞');
+    expect(text()).toContain(printMoney(500));
+    expect(text()).toContain('۱۴۰۵/۰۹/۱۱');
+    expect(text()).not.toContain('2026-12-02T17:30:00');
+  });
+
+  it('offers every sort key the server knows and reloads with the chosen one', () => {
+    fixture.detectChanges();
+    flushList('created');
+
+    const options = Array.from((fixture.nativeElement as HTMLElement).querySelectorAll('select option'))
+      .map(option => (option as HTMLOptionElement).value);
+
+    expect(options).toEqual(['created', 'connections', 'days', 'traffic', 'bandwidth', 'price']);
+
+    component.sort = 'bandwidth';
+    component.reload();
+
+    flushList('bandwidth');
+  });
+});

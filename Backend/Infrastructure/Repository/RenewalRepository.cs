@@ -95,39 +95,45 @@ class RenewalRepository(LocalDbContext context) : EditableRepository<RenewalEnti
 
     public async Task<List<RenewalReportRow>> Search(string? username, string? sort, int take)
     {
+        // A null limit is unlimited and sorts as the largest value; a renewal
+        // without a wallet debit has no price and sorts last.
         var order = sort switch
         {
             "connections" => "CASE WHEN r.SimultaneousUser IS NULL THEN 1 ELSE 0 END DESC, r.SimultaneousUser DESC",
             "days" => "CASE WHEN r.TimeLimitInDays IS NULL THEN 1 ELSE 0 END DESC, r.TimeLimitInDays DESC",
             "traffic" => "CASE WHEN r.TrafficLimit IS NULL THEN 1 ELSE 0 END DESC, r.TrafficLimit DESC",
             "bandwidth" => "CASE WHEN r.RateLimitInMeg IS NULL THEN 1 ELSE 0 END DESC, r.RateLimitInMeg DESC",
-            "price" => "w.Amount DESC",
+            "price" => "CASE WHEN w.Amount IS NULL THEN 1 ELSE 0 END, w.Amount DESC",
             _ => "r.Created DESC, r.Id DESC",
         };
 
         var sql = $"""
-                   SELECT TOP (@take)
-                       r.Id,
-                       v.Username,
-                       r.SimultaneousUser AS Connections,
-                       r.TimeLimitInDays AS Days,
-                       r.TrafficLimit AS TrafficBytes,
-                       r.RateLimitInMeg AS Bandwidth,
-                       w.Amount AS Price,
-                       r.Created
-                   FROM Renewal r
-                   JOIN VpnAccount v ON v.Id = r.VpnAccountId
-                   JOIN Wallet w ON w.Id = r.WalletDebit
-                   WHERE (@username IS NULL OR v.Username LIKE @username)
-                   ORDER BY {order}
-                   """;
+                    SELECT TOP (@take)
+                        r.Id,
+                        v.Username,
+                        r.SimultaneousUser AS Connections,
+                        r.TimeLimitInDays AS Days,
+                        r.TrafficLimit AS TrafficBytes,
+                        r.RateLimitInMeg AS Bandwidth,
+                        w.Amount AS Price,
+                        r.Created
+                    FROM Renewal r
+                    JOIN VpnAccount v ON v.Id = r.VpnAccountId
+                    LEFT JOIN Wallet w ON w.Id = r.WalletDebit
+                    WHERE (@username IS NULL OR v.Username LIKE @username ESCAPE '\')
+                    ORDER BY {order}
+                    """;
 
         var rows = await QueryAsync<RenewalReportRow>(sql, new
         {
             take = Math.Clamp(take, 1, 200),
-            username = string.IsNullOrWhiteSpace(username) ? null : $"%{username.Trim()}%",
+            username = string.IsNullOrWhiteSpace(username) ? null : $"%{EscapeLike(username.Trim())}%",
         });
 
         return rows.ToList();
     }
+
+    /// <summary>Neutralizes the LIKE wildcards in a user-typed fragment.</summary>
+    private static string EscapeLike(string value) =>
+        value.Replace(@"\", @"\\").Replace("%", @"\%").Replace("_", @"\_").Replace("[", @"\[");
 }

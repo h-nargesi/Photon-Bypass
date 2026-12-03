@@ -155,9 +155,9 @@ class VpnAccountRepository(LocalDbContext context) : EditableRepository<VpnAccou
                           , realm.{nameof(RealmEntity.Name)} as {nameof(UserAccountOverviewModel.RealmName)}
                           , va.{nameof(VpnAccountEntity.Status)}
                            , va.{nameof(VpnAccountEntity.Created)}
-                           -- SimultaneousUser is NOT NULL on Renewal: its NULL marks an account without a renewal
-                           -- (PlanState.Id is always the account id, so it cannot tell the two apart)
-                           , case when state.{nameof(UserAccountOverviewModel.SimultaneousUser)} is null then 0 else 1 end as {nameof(UserAccountOverviewModel.HasPlan)}
+                            -- PlanState.RenewalId is the only "has a plan" signal: every plan column is
+                            -- nullable (NULL = unlimited), so none of them can mark an account without a renewal
+                            , case when state.RenewalId is null then 0 else 1 end as {nameof(UserAccountOverviewModel.HasPlan)}
                            , state.{nameof(UserAccountOverviewModel.SimultaneousUser)}
                            , state.{nameof(UserAccountOverviewModel.ExpirationDate)}
                            , state.{nameof(UserAccountOverviewModel.TrafficLimit)}

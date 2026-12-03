@@ -371,15 +371,21 @@ partial class ServerManagementService(
         return caps.Count > 0 ? caps.Min() : null;
     }
 
+    /// <summary>
+    /// T4-D: a plan's demand on the realm over the capacity window is the
+    /// smaller of what its quota and its rate ceiling allow. An unlimited
+    /// connection count puts no ceiling on the rate, so that bound drops out
+    /// (Docs/24 D9) and the quota — or the unmetered default — decides.
+    /// </summary>
     private double GetPlanDemand(PlanStateEntity plan)
     {
         double? quota_bound = plan.TrafficLimit.HasValue && plan.TimeLimitInDays.HasValue
             ? plan.TrafficLimit.Value * (CapacityWindowDays / (double)Math.Max((int)plan.TimeLimitInDays.Value, 1))
             : null;
 
-        double? rate_bound = plan.RateLimitInMeg.HasValue
+        double? rate_bound = plan.RateLimitInMeg.HasValue && plan.SimultaneousUser.HasValue
             ? (double)plan.RateLimitInMeg.Value * BytesPerMegabitPerSecond * CapacityWindowSeconds *
-              Math.Max((int)(plan.SimultaneousUser ?? 1), 1)
+              Math.Max((int)plan.SimultaneousUser.Value, 1)
             : null;
 
         return (quota_bound, rate_bound) switch

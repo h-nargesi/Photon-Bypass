@@ -2,6 +2,7 @@ using Microsoft.Extensions.DependencyInjection;
 using Moq;
 using PhotonBypass.Domain.Plan;
 using PhotonBypass.Domain.Plan.Entity;
+using PhotonBypass.Domain.Plan.Model;
 using PhotonBypass.Domain.Repository;
 using PhotonBypass.Domain.Static;
 using PhotonBypass.Test;
@@ -25,26 +26,49 @@ internal class PricingPlanRepositoryMoq : Mock<IPricingPlanRepository>, IUnitLev
             TrafficBase = 25 * StaticValues.BytesInGigLong,
             TrafficCeiling = 300 * StaticValues.BytesInGigLong,
             ConnectionsBase = 1,
-            ConnectionsCeiling = 255,
+            // PricingPlan.sql seed: the formula keeps a positive day count up to 8 users
+            ConnectionsCeiling = 8,
         },
     ];
 
-    public PricingPlanRepositoryMoq()
-    {
-        Setup(x => x.GetPlan(It.IsAny<int>()))
-            .Returns<int>(id => Task.FromResult(Data.FirstOrDefault(plan => plan.Id == id)));
+    /// <summary>Realm ids per plan; a plan with no entry is offered in every realm.</summary>
+    public Dictionary<int, List<int>> Realms { get; } = [];
 
+    public PricingPlanRepositoryMoq(UserGroupRepositoryMoq groups)
+    {
         Setup(x => x.GetForPurchase(It.IsAny<int>(), It.IsAny<int?>()))
             .Returns<int, int?>((group_id, realm_id) =>
             {
-                var rows = Data.Where(plan => plan.Active && plan.GroupId == group_id).ToList();
-                if (realm_id != null)
-                {
-                    rows = rows.Where(plan => plan.RealmIds.Count == 0 || plan.RealmIds.Contains(realm_id.Value)).ToList();
-                }
+                var rows = Data
+                    .Where(plan => plan.Active && plan.GroupId == group_id)
+                    .Where(plan => realm_id == null
+                                   || !Realms.TryGetValue(plan.Id, out var realms)
+                                   || realms.Count == 0
+                                   || realms.Contains(realm_id.Value))
+                    .Select(plan => new PricingPlanChoice
+                    {
+                        Id = plan.Id,
+                        GroupId = plan.GroupId,
+                        Name = plan.Name,
+                        Title = plan.Title,
+                        Description = plan.Description,
+                    })
+                    .ToList();
 
                 return Task.FromResult(rows);
             });
+
+        Setup(x => x.GetForQuote(It.IsAny<int>()))
+            .Returns<int>(id =>
+            {
+                var plan = Data.FirstOrDefault(plan => plan.Id == id && plan.Active);
+                if (plan != null) plan.GroupCode = groups.Data.FirstOrDefault(group => group.Id == plan.GroupId)?.Code ?? "";
+
+                return Task.FromResult(plan);
+            });
+
+        Setup(x => x.GetAll())
+            .Returns(() => Task.FromResult(Data.OrderBy(plan => plan.Name).ToList()));
 
         Setup(x => x.DbContext).Returns(global::Moq.Mock.Of<IDbContext>());
     }

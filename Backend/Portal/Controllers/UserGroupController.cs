@@ -5,6 +5,7 @@ using PhotonBypass.Application.Management.Model;
 using PhotonBypass.Domain;
 using PhotonBypass.Domain.Account;
 using PhotonBypass.Portal.Basical;
+using PhotonBypass.Portal.Requests;
 using PhotonBypass.Result;
 
 namespace PhotonBypass.Portal.Controllers;
@@ -39,7 +40,7 @@ public class UserGroupController(
 
     [Authorize(Policy = ServiceFactory.AdminPolicy)]
     [HttpPost("delete")]
-    public async Task<ApiResult> Delete([FromBody] DeleteUserGroupModel request)
+    public async Task<ApiResult> Delete([FromBody] DeleteUserGroupRequest request)
     {
         await LoadJobContextAsync();
 

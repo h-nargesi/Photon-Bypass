@@ -507,13 +507,84 @@ public class PlanApplicationTest : UnitLevelServiceInitializer
         Assert.Equal(1500, result.Data.CurrentPrice);
         Assert.NotNull(result.Data.InvoiceCode);
 
-        // D4: the invoice belongs to the paying manager, the action keeps the target
+        // D4: the invoice belongs to the paying manager and the action only
+        // routes to the target (Docs/29); the limits are the quote snapshot
         var invoice = invoice_moq.Data.Single(i => i.Code == result.Data.InvoiceCode);
         Assert.Equal(99, invoice.UserId);
         Assert.Equal(2, invoice.VpnAccountId);
-        Assert.Equal("User2t|2u|70d|25g", invoice.Action);
+        Assert.Equal("User2t", invoice.Action);
+        Assert.Equal("User99", result.Data.Payer);
+        Assert.Equal(1, invoice.PlanId);
+        Assert.Equal((byte?)2, invoice.QuoteUsers);
+        Assert.Equal((short?)70, invoice.QuoteDays);
+        Assert.Equal(25 * StaticValues.BytesInGigLong, invoice.QuoteTraffic);
+        Assert.Null(invoice.QuoteBandwidth);
+        // the acting manager issued the invoice and pays it themself
+        Assert.Equal(99, invoice.ActorId);
 
         Assert.Equal(estimate.Price, invoice.TotalPrice);
+    }
+
+    [Fact]
+    public async Task Renewal_AdminOnBehalf_IssuesTheInvoiceOnTheTargetWallet()
+    {
+        using var scope = App.Services.CreateScope();
+        var provider = scope.ServiceProvider;
+        var job_context = provider.GetRequiredService<IJobContext>();
+        var plan_app = provider.GetRequiredService<IPlanApplication>();
+        var wallet_moq = provider.GetRequiredService<WalletRepositoryMoq>();
+        var invoice_moq = provider.GetRequiredService<InvoiceRepositoryMoq>();
+
+        provider.GetRequiredService<PanelUserRepositoryMoq>().Data["User99"].Role = AccountRole.Admin;
+        job_context.InjectJobContext(99, "User99", "User2");
+
+        var result = await plan_app.Renewal(2, 2, 120, 25, null);
+
+        // Docs/29: an admin's renewal of a target account is paid from the
+        // target's wallet; the admin stays on the invoice as the actor
+        var invoice = invoice_moq.Data.Single(i => i.Code == result.Data!.InvoiceCode);
+
+        Assert.Equal(2, invoice.UserId);
+        Assert.Equal(99, invoice.ActorId);
+        Assert.Equal("User2", result.Data.Payer);
+        Assert.Equal(1500, result.Data.CurrentPrice);
+        wallet_moq.Data[2].Should().NotContain(row => row.Direction == BalanceDirection.Debit);
+    }
+
+    [Fact]
+    public async Task Renewal_AdminOnBehalf_TargetWithoutWallet_IsRefused()
+    {
+        using var scope = App.Services.CreateScope();
+        var provider = scope.ServiceProvider;
+        var job_context = provider.GetRequiredService<IJobContext>();
+        var plan_app = provider.GetRequiredService<IPlanApplication>();
+
+        provider.GetRequiredService<PanelUserRepositoryMoq>().Data["User99"].Role = AccountRole.Admin;
+        provider.GetRequiredService<PanelUserRepositoryMoq>().Data["User2"].UserType = UserTypes.None;
+        job_context.InjectJobContext(99, "User99", "User2");
+
+        (await Assert.ThrowsAsync<UserException>(() => plan_app.Renewal(2, 2, 120, 25, null)))
+            .UserMessage.Should().Be("این کاربر کیف پول ندارد!");
+    }
+
+    [Fact]
+    public async Task Renewal_AdminForTheirOwnAccount_PaysFromTheirOwnWallet()
+    {
+        using var scope = App.Services.CreateScope();
+        var provider = scope.ServiceProvider;
+        var job_context = provider.GetRequiredService<IJobContext>();
+        var plan_app = provider.GetRequiredService<IPlanApplication>();
+        var invoice_moq = provider.GetRequiredService<InvoiceRepositoryMoq>();
+
+        provider.GetRequiredService<PanelUserRepositoryMoq>().Data["User2"].Role = AccountRole.Admin;
+        job_context.InjectJobContext(2, "User2", "User2");
+
+        var result = await plan_app.Renewal(2, 2, 120, 25, null);
+
+        var invoice = invoice_moq.Data.Single(i => i.Code == result.Data!.InvoiceCode);
+
+        Assert.Equal(2, invoice.UserId);
+        Assert.Equal("User2", result.Data.Payer);
     }
 
     [Fact]
@@ -542,6 +613,110 @@ public class PlanApplicationTest : UnitLevelServiceInitializer
 
         func = () => plan_app.SettlePurchase(2, 1, "10d|20g");
         await func.Should().ThrowAsync<Exception>();
+
+        // Docs/29: a routing-only action is enough only for an invoice that carries a quote
+        func = () => plan_app.SettlePurchase(2, 1, "User2t");
+        await func.Should().ThrowAsync<Exception>();
+    }
+
+    [Fact]
+    public async Task SettlePurchase_QuotedInvoice_WritesTheQuoteNotTheActionTokens()
+    {
+        using var scope = App.Services.CreateScope();
+        var provider = scope.ServiceProvider;
+        var job_context = provider.GetRequiredService<IJobContext>();
+        var plan_app = provider.GetRequiredService<IPlanApplication>();
+        var renewal_moq = provider.GetRequiredService<RenewalRepositoryMoq>();
+
+        job_context.InjectJobContext(2, "User2", "User2");
+
+        // issued by an admin for User2: the wallet is the user's, the actor stays on the row
+        provider.GetRequiredService<InvoiceRepositoryMoq>().Data.Add(new InvoiceEntity
+        {
+            Code = 7001,
+            UserId = 2,
+            VpnAccountId = 2,
+            Kind = InvoiceKind.Plan,
+            Title = "50 گیگی و 100 روزه و اتصال نامحدود",
+            TotalPrice = 230,
+            Payable = 230,
+            Action = "User2t",
+            PlanId = 1,
+            QuoteUsers = null,
+            QuoteDays = 100,
+            QuoteTraffic = 50 * StaticValues.BytesInGigLong,
+            QuoteBandwidth = 40,
+            ActorId = 99,
+        });
+
+        var result = await plan_app.SettlePurchase(2, null, "User2t", 7001);
+
+        Assert.Equal(2, result.Code / 100);
+
+        // the quote fixed at issue time: null means unlimited, the bandwidth
+        // axis travels too, and nothing is computed again
+        var renewal = renewal_moq.Data.MaxBy(r => r.Id)!;
+
+        Assert.Null(renewal.SimultaneousUser);
+        Assert.Equal((short?)100, renewal.TimeLimitInDays);
+        Assert.Equal(50 * StaticValues.BytesInGigLong, renewal.TrafficLimit);
+        Assert.Equal(40, renewal.RateLimitInMeg);
+
+        var debit = (await provider.GetRequiredService<IWalletRepository>().GetTransactions(2))
+            .Single(w => w.InvoiceCode == 7001 && w.Direction == BalanceDirection.Debit);
+
+        Assert.Equal(230, debit.Amount);
+        Assert.Equal(99, debit.ActorId);
+    }
+
+    [Fact]
+    public async Task SettlePurchase_LegacyInvoiceWithoutQuote_ReadsTheActionTokens()
+    {
+        using var scope = App.Services.CreateScope();
+        var provider = scope.ServiceProvider;
+        var job_context = provider.GetRequiredService<IJobContext>();
+        var plan_app = provider.GetRequiredService<IPlanApplication>();
+        var wallet_moq = provider.GetRequiredService<WalletRepositoryMoq>();
+
+        // replay path: manager 99 pays for target User2
+        job_context.InjectJobContext(99, "User99", "User2");
+        wallet_moq.Data[99] =
+        [
+            new WalletEntity
+            {
+                Id = 902,
+                UserId = 99,
+                Amount = 1500,
+                Direction = BalanceDirection.Credit,
+                Status = BalanceStatus.Completed,
+                Description = "seed",
+            },
+        ];
+
+        // an invoice issued before the quote snapshot: no PlanId, the limits in the action
+        provider.GetRequiredService<InvoiceRepositoryMoq>().Data.Add(new InvoiceEntity
+        {
+            Code = 7002,
+            UserId = 99,
+            VpnAccountId = 2,
+            Kind = InvoiceKind.Plan,
+            Title = "50 گیگی و 30 روزه و 3 کاربره",
+            TotalPrice = 300,
+            Payable = 300,
+            Action = "User2t|3u|30d|50g",
+        });
+
+        var result = await plan_app.SettlePurchase(99, null, "User2t|3u|30d|50g", 7002);
+
+        Assert.Equal(2, result.Code / 100);
+
+        var renewal = provider.GetRequiredService<RenewalRepositoryMoq>().Data.MaxBy(r => r.Id)!;
+
+        Assert.Equal((byte?)3, renewal.SimultaneousUser);
+        Assert.Equal((short?)30, renewal.TimeLimitInDays);
+        Assert.Equal(50 * StaticValues.BytesInGigLong, renewal.TrafficLimit);
+        Assert.Null(renewal.RateLimitInMeg);
+        Assert.Contains(wallet_moq.Data[99], w => w.InvoiceCode == 7002 && w.Direction == BalanceDirection.Debit && w.Amount == 300);
     }
 
     [Fact]
@@ -638,11 +813,13 @@ public class PlanApplicationTest : UnitLevelServiceInitializer
         Assert.NotNull(result.Data.InvoiceCode);
 
         // D9: the new-account invoice carries the D3 suggestion (bare panel
-        // username — User6 owns no VPN account yet) and the chosen realm
+        // username — User6 owns no VPN account yet) and the chosen realm; the
+        // limits are the quote snapshot, not action tokens (Docs/29)
         var invoice = invoice_moq.Data.Single(i => i.Code == result.Data.InvoiceCode);
         Assert.Equal(6, invoice.UserId);
         Assert.Null(invoice.VpnAccountId);
-        Assert.Equal("n|User6t|User6o|1u|30d|25g|1r", invoice.Action);
+        Assert.Equal("n|User6t|User6o|1r", invoice.Action);
+        Assert.Equal("User6", result.Data.Payer);
     }
 
     [Fact]
@@ -727,7 +904,25 @@ public class PlanApplicationTest : UnitLevelServiceInitializer
 
         var before = vpn_account_moq.Data.Count;
 
-        var result = await plan_app.SettlePurchase(6, null, "n|User6t|User6o|1u|30d|25g|1r", 555);
+        // the invoice NewAccount issued carries the quote (Docs/29): 25GB/1u
+        // prices as 60 + 30 - 0 = 90 days on the website formula
+        scope.ServiceProvider.GetRequiredService<InvoiceRepositoryMoq>().Data.Add(new InvoiceEntity
+        {
+            Code = 555,
+            UserId = 6,
+            Kind = InvoiceKind.Plan,
+            Title = "25 گیگی و 90 روزه و 1 کاربره",
+            TotalPrice = 170,
+            Payable = 170,
+            Action = "n|User6t|User6o|1r",
+            PlanId = 1,
+            QuoteUsers = 1,
+            QuoteDays = 90,
+            QuoteTraffic = 25 * StaticValues.BytesInGigLong,
+            ActorId = 6,
+        });
+
+        var result = await plan_app.SettlePurchase(6, null, "n|User6t|User6o|1r", 555);
 
         Assert.NotNull(result);
         Assert.Equal(2, result.Code / 100);

@@ -12,6 +12,11 @@ public enum UserTypes : byte
     /// </summary>
     OldUser = 1,
 
+    /// <summary>
+    /// Retired (Docs/29): the plan's calculator decides the day count. Bit 2
+    /// stays reserved like <see cref="OldUser"/> and nothing reads it.
+    /// </summary>
     AllowMonthly = 2,
+
     AllowSelfService = 4,
 }

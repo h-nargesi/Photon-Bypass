@@ -29,6 +29,23 @@ public static class RequiredSettingsGuard
         ("EmailOptions:Password", string.IsNullOrWhiteSpace),
     ];
 
+    // Docs/28: the wallet threshold moved from this key to UserGroup.Threshold.
+    // Kept for one release (Architecture/TODO.md): a value left behind would
+    // silently switch the hourly sweep off, so it is named in the boot log.
+    private static readonly (string Key, string Advice)[] RetiredKeys =
+    [
+        ("ManagementOptions:WalletDeactivationThreshold",
+            "it is ignored since Docs/28 — set the threshold on the pricing groups (/groups) instead"),
+    ];
+
+    /// <summary>One warning per configuration key this version no longer reads.</summary>
+    public static IEnumerable<string> RetiredKeyWarnings(IConfiguration configuration)
+    {
+        return RetiredKeys
+            .Where(rule => !string.IsNullOrWhiteSpace(configuration[rule.Key]))
+            .Select(rule => $"Configuration key '{rule.Key}' is set but {rule.Advice}.");
+    }
+
     public static void Validate(IConfiguration configuration, IHostEnvironment environment)
     {
         var offenders = RequiredKeys

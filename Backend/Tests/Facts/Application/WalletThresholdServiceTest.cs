@@ -1,10 +1,8 @@
 using FluentAssertions;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
-using Microsoft.Extensions.Options;
 using Moq;
 using PhotonBypass.Application.Management;
-using PhotonBypass.Application.Management.Model;
 using PhotonBypass.Domain;
 using PhotonBypass.Domain.Account;
 using PhotonBypass.Domain.Account.Entity;
@@ -28,7 +26,6 @@ public class WalletThresholdServiceTest : UnitLevelServiceInitializer
     public async Task Disabled_WhenThresholdIsNull()
     {
         using var scope = App.Services.CreateScope();
-        var options = scope.ServiceProvider.GetRequiredService<IOptions<ManagementOptions>>();
         var history_moq = scope.ServiceProvider.GetRequiredService<HistoryRepositoryMoq>();
 
         UseGroupThreshold(scope.ServiceProvider, null);
@@ -44,7 +41,6 @@ public class WalletThresholdServiceTest : UnitLevelServiceInitializer
     public async Task Below_ThenAbove_AppliesAndReverts()
     {
         using var scope = App.Services.CreateScope();
-        var options = scope.ServiceProvider.GetRequiredService<IOptions<ManagementOptions>>();
         var wallet_repo = scope.ServiceProvider.GetRequiredService<IWalletRepository>();
         var history_moq = scope.ServiceProvider.GetRequiredService<HistoryRepositoryMoq>();
 
@@ -93,7 +89,6 @@ public class WalletThresholdServiceTest : UnitLevelServiceInitializer
     public async Task AboveThreshold_NoHistory()
     {
         using var scope = App.Services.CreateScope();
-        var options = scope.ServiceProvider.GetRequiredService<IOptions<ManagementOptions>>();
         var history_moq = scope.ServiceProvider.GetRequiredService<HistoryRepositoryMoq>();
 
         UseGroupThreshold(scope.ServiceProvider, -5000);
@@ -109,7 +104,6 @@ public class WalletThresholdServiceTest : UnitLevelServiceInitializer
     public async Task SuspendedAccount_DeactivatePathIsSkipped()
     {
         using var scope = App.Services.CreateScope();
-        var options = scope.ServiceProvider.GetRequiredService<IOptions<ManagementOptions>>();
         var vpn_account_moq = scope.ServiceProvider.GetRequiredService<VpnAccountRepositoryMoq>();
         var history_moq = scope.ServiceProvider.GetRequiredService<HistoryRepositoryMoq>();
 
@@ -131,7 +125,6 @@ public class WalletThresholdServiceTest : UnitLevelServiceInitializer
     public async Task SuspendedAccount_ActivatePathIsSkipped()
     {
         using var scope = App.Services.CreateScope();
-        var options = scope.ServiceProvider.GetRequiredService<IOptions<ManagementOptions>>();
         var vpn_account_moq = scope.ServiceProvider.GetRequiredService<VpnAccountRepositoryMoq>();
         var history_moq = scope.ServiceProvider.GetRequiredService<HistoryRepositoryMoq>();
 
@@ -249,6 +242,45 @@ public class WalletThresholdServiceTest : UnitLevelServiceInitializer
 
         provider.GetRequiredService<VpnAccountRepositoryMoq>()
             .Verify(repo => repo.GetVisibleByUsers(It.IsAny<IEnumerable<int>>()), Times.Never);
+    }
+
+    [Fact]
+    public async Task Evaluate_DeactivatedPanelUser_NoRadiusCallNoHistory()
+    {
+        using var scope = App.Services.CreateScope();
+        var provider = scope.ServiceProvider;
+        UseGroupThreshold(provider, 0);
+
+        provider.GetRequiredService<PanelUserRepositoryMoq>().Data["User3"].Status = PanelUserStatus.Deactivated;
+
+        // the sweep had switched the configs off, and the balance has recovered
+        // while the panel user was deactivated
+        provider.GetRequiredService<HistoryRepositoryMoq>().Data.Add(new HistoryEntity
+        {
+            Target = 3,
+            Title = IWalletThresholdService.HistoryTitle,
+            Value = "deactivated",
+        });
+
+        await provider.GetRequiredService<IWalletRepository>().Save(new WalletEntity
+        {
+            UserId = 3,
+            Amount = 1000,
+            Direction = BalanceDirection.Credit,
+            Status = BalanceStatus.Completed,
+            Description = "charge",
+        });
+
+        await provider.GetRequiredService<IWalletThresholdService>().Evaluate(3);
+
+        // a credit must not switch the configs of a panel-deactivated user back
+        // on: set-status does that when the panel user is reactivated (Docs/28 D4)
+        _accountRadiusMoq.Verify(srv => srv.ActivateUsers(It.IsAny<IEnumerable<string>>()), Times.Never);
+        _accountRadiusMoq.Verify(srv => srv.DeactivateUsers(It.IsAny<IEnumerable<string>>()), Times.Never);
+
+        var row = Assert.Single(ThresholdHistory(provider));
+
+        row.Value.Should().Be("deactivated");
     }
 
     [Fact]
