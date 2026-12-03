@@ -16,6 +16,7 @@ namespace PhotonBypass.Test.Facts.Xui;
 /// of the contract.
 /// </summary>
 [Collection(XuiPanelTestCollection.Name)]
+[Trait(TestPrerequisite.Key, TestPrerequisite.Vm)]
 public class XuiPanelTransportTest : OutSourceLevelServiceInitializer
 {
     private static string BaseUrl => $"http://{XuiPanelTestServer.Vm.Ip}:{XuiPanelTestServer.Vm.Port}";

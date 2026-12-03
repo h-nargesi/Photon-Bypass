@@ -26,6 +26,7 @@ namespace PhotonBypass.Test.Facts.Xui;
 /// straight to the VM; only the panel API rides the tunnel.
 /// </summary>
 [Collection(XuiPanelTestCollection.Name)]
+[Trait(TestPrerequisite.Key, TestPrerequisite.Vm)]
 public class XuiPanelTunnelTest : OutSourceLevelServiceInitializer
 {
     private const string VmKey = XuiPanelInitializer.VmKey;

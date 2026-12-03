@@ -16,6 +16,7 @@ namespace PhotonBypass.Test.Facts.LocalDatabase;
 /// real filtered unique index and the real TelegramLink table, with only the
 /// bot transport faked.
 /// </summary>
+[Trait(TestPrerequisite.Key, TestPrerequisite.Mssql)]
 public class TelegramLinkRoundTripTest : OutSourceLevelServiceInitializer
 {
     private const string TestPackage = "TelegramLink";

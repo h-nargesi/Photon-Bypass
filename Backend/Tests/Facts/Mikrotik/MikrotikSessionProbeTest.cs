@@ -32,6 +32,7 @@ namespace PhotonBypass.Test.Facts.Mikrotik;
 /// numbers can be copied into Docs/27 as they are.
 /// </summary>
 [Collection(MikrotikBaseTestCollection.Name)]
+[Trait(TestPrerequisite.Key, TestPrerequisite.Vm)]
 public class MikrotikSessionProbeTest(ITestOutputHelper output) : OutSourceLevelServiceInitializer
 {
     private const string VmKey = "Mikrotik-Base";

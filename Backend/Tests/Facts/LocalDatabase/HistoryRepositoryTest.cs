@@ -7,6 +7,7 @@ using PhotonBypass.Tools;
 
 namespace PhotonBypass.Test.Facts.LocalDatabase;
 
+[Trait(TestPrerequisite.Key, TestPrerequisite.Mssql)]
 public class HistoryRepositoryTest : OutSourceLevelServiceInitializer
 {
     private const string TestPackage1 = "DbTest1";

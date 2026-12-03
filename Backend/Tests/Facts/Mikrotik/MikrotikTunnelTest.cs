@@ -42,6 +42,7 @@ namespace PhotonBypass.Test.Facts.Mikrotik;
 /// panel relies on — that such a command never passes as a success.
 /// </summary>
 [Collection(MikrotikBaseTestCollection.Name)]
+[Trait(TestPrerequisite.Key, TestPrerequisite.Vm)]
 public class MikrotikTunnelTest(ITestOutputHelper output) : OutSourceLevelServiceInitializer
 {
     private const string VmKey = "Mikrotik-Base";

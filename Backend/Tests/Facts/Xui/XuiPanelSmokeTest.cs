@@ -8,6 +8,7 @@ using PhotonBypass.Xui.WebService;
 namespace PhotonBypass.Test.Facts.Xui;
 
 [Collection(XuiPanelTestCollection.Name)]
+[Trait(TestPrerequisite.Key, TestPrerequisite.Vm)]
 public class XuiPanelSmokeTest : OutSourceLevelServiceInitializer
 {
     private static readonly TestVmEndpoint Vm = TestVmOptions.Get(XuiPanelInitializer.VmKey);

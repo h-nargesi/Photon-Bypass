@@ -17,6 +17,7 @@ namespace PhotonBypass.Test.Facts.LocalDatabase;
 /// updates of the cascade, the purchase join, the receipt queue and
 /// <c>SetStatusFrom</c>.
 /// </summary>
+[Trait(TestPrerequisite.Key, TestPrerequisite.Mssql)]
 public class ReceiptReviewRepositoryTest : OutSourceLevelServiceInitializer
 {
     private const string TestPackage = "DbScenario";

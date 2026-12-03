@@ -84,7 +84,13 @@ yarn build        # production build
 ```bash
 dotnet test Backend/Photon-Bypass.sln        # xUnit + Moq + FluentAssertions
 cd Frontend && yarn test                      # Karma + Jasmine
+# backend by the infrastructure a test class needs (single quotes: ! is history expansion in bash)
+dotnet test Backend/Tests/Tests.csproj --filter 'Prerequisite!=Vm'                      # everything but the VirtualBox tier
+dotnet test Backend/Tests/Tests.csproj --filter 'Prerequisite!=Vm&Prerequisite!=Mssql'   # no SQL Server either
+dotnet test Backend/Tests/Tests.csproj --filter 'Prerequisite=Vm'                       # the VirtualBox tier alone
 ```
+
+A filtered run is a development aid: the baseline and a PR-complete run stay unfiltered, and a missing prerequisite is a failure, never a skip. A shell that forbids `&` in a command takes the same expression from a temporary `.runsettings` file (`--settings`, [Docs/18-test-coverage.md](Docs/18-test-coverage.md) §2).
 
 **Coverage** (report-only, no threshold — commands, baseline and traceability matrix live in [Docs/18-test-coverage.md](Docs/18-test-coverage.md)):
 
@@ -177,6 +183,7 @@ Every change — analysis, design, and code — must meet a fully professional s
 | Show a byte amount (capacity or traffic) | Bytes are the only wire/database unit. Input forms use a fixed GB unit (`gigabytesToBytes`/`bytesToGigabytes`); every list, tooltip and report prints the largest fitting unit through one formatter — `printCapacity` (server capacity) / `printTraffic` (account traffic), both the same 1024 ladder. Never print raw bytes and never re-implement the ladder (Docs/24 D8; account plan lines go through `accountSummary`). |
 | Move a VPN account in or out of `Blocked` | Only `DebtCascadeService` sets/clears `VpnAccountStatus.Blocked` (CAS `SetStatusFrom`: Blocked replaces only Active; Active only from Blocked). `set-account-status` refuses `Blocked` and refuses `Active` on an account with a rejected purchase; panel `set-status` skips such accounts on reactivation. Blocked accounts are excluded from the hourly monitoring list and the sweep treats them as invalid (disabled) — the sweep never re-enables. |
 | Change wallet/renewal/invoice SQL | Add a real-database test next to `ReceiptReviewRepositoryTest` (`OutSourceLevelServiceInitializer` + `DbScenario`): the catalog is shared by the class, so seed unique usernames and assert containment for grouped queries. Pass TINYINT parameters as `byte` (SqlClient has no `sbyte` mapping). |
+| Add a test class | Its prerequisite tag follows its harness: scenario classes inherit `Vm` from `HttpHandler`; a member of a VM collection or a real-database class carries `[Trait(TestPrerequisite.Key, TestPrerequisite.Vm)]` / `.Mssql` itself, like its neighbours; anything else stays untagged and thereby claims to need no infrastructure. `PrerequisiteTagTest` fails on a class whose tag disagrees with its harness. Never skip a test for a missing prerequisite — leave it out of a run with the filter instead. |
 | Add an API endpoint | Inherit `ResultHandlerController`, call `LoadJobContext(target?)`, return `ApiResult`/`ApiResult<T>`. Use `SafeApiResult(...)` to normalize. |
 | Throw a user-facing error | `throw new UserException(message, detail, httpCode)` — the message is shown to the user; `detail` is dev-only. |
 | Add a background task | Hook into `Application/Management/JobInterval.cs` (Quartz, 60-min) or register a new Quartz job. |

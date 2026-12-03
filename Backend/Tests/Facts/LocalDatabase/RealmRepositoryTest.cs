@@ -11,6 +11,7 @@ namespace PhotonBypass.Test.Facts.LocalDatabase;
 /// Title travels through the FastCrud insert and update and the id lookup
 /// without loss, and the display fallback stays a computed property.
 /// </summary>
+[Trait(TestPrerequisite.Key, TestPrerequisite.Mssql)]
 public class RealmRepositoryTest : OutSourceLevelServiceInitializer
 {
     private const string TestPackage = "RealmRepository";
