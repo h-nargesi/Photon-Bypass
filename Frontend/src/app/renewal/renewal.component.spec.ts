@@ -127,11 +127,11 @@ describe('RenewalComponent', () => {
     const request = http.expectOne(
       req => req.method === 'POST' && req.url === '/api/plan/renewal',
     );
+    // Docs/29: the renewal request carries no user-level target
     expect(request.request.body).toEqual({
       days: 120,
       gigabytes: 50,
       simultaneousUserCount: 1,
-      target: 'main',
       accountId: 7,
     });
 
@@ -227,11 +227,12 @@ describe('RenewalComponent', () => {
     const request = http.expectOne(
       req => req.method === 'POST' && req.url === '/api/plan/renewal',
     );
+    // Docs/29: the renewal request carries no user-level target — the
+    // purchase target is the account itself
     expect(request.request.body).toEqual({
       days: 120,
       gigabytes: 50,
       simultaneousUserCount: 1,
-      target: 'sub',
       accountId: 51,
     });
 

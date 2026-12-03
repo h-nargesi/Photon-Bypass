@@ -12,7 +12,11 @@ export interface AccountAction {
   target?: string;
 }
 
-export interface RenewalRequest extends AccountAction {
+/// Docs/29: the renewal/estimate target is the VPN account itself — the
+/// request carries no user-level target (the payer derives from the account's
+/// owner).
+export interface RenewalRequest {
+  accountId?: number;
   days: number;
   gigabytes: number;
   simultaneousUserCount: number;
@@ -24,13 +28,15 @@ export interface RenewalRequest extends AccountAction {
   planId?: number;
 }
 
-/// First purchase payload (Docs/22 D9): realm + username + plan.
+/// First purchase payload (Docs/22 D9): realm + username + plan. The
+/// optional `target` buys on someone's behalf (access-checked server-side).
 export interface NewAccountRequest {
   username?: string;
   realmId?: number;
   days: number;
   gigabytes: number;
   simultaneousUserCount: number;
+  target?: string;
   bandwidth?: number;
   planId?: number;
 }

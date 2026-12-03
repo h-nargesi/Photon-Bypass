@@ -218,11 +218,6 @@ export class RenewalComponent implements OnInit {
     }
 
     this.renewal.accountId = this.user_service.accountId;
-    // First load leaves the switcher unset (UserService). Keep the plan's
-    // target until the user actually picks another account.
-    if (this.user_service.targetName) {
-      this.renewal.target = this.user_service.targetName;
-    }
 
     this.service.renewal(this.renewal).subscribe({
       next: (result) => this.finishPurchase(result),
@@ -322,7 +317,6 @@ export class RenewalComponent implements OnInit {
         days: plan.days,
         gigabytes: plan.gigabytes,
         simultaneousUserCount: plan.simultaneousUserCount,
-        target: plan.target,
         accountId: plan.accountId,
       };
       this.requiresRealmChoice = plan.requiresRealmChoice;
