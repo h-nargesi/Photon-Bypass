@@ -65,7 +65,7 @@
 | GET | `/api/plan/plan-info` | `?accountId` | `PlanController.GetPlanInfo` | Y | اطلاعات پلن جاری + `RequiresRealmChoice` (D6). |
 | POST | `/api/plan/estimate` | body `RenewalRequest` (`AccountId`) | `PlanController.Estimate` | Y | برآورد قیمت تمدید. فقط محورهایی که پلن محدود کرده‌اند لازم‌اند (Docs/29) — کنترلر چیزی pre-check نمی‌کند؛ مقدار جاافتاده/خارج از محدوده از application با پیام کاربر پس زده می‌شود. `PlanId?` (null = گروه باید یک پلن فعال داشته باشد). |
 | POST | `/api/plan/renewal` | body `RenewalRequest` (`AccountId`, `RealmId?`) | `PlanController.Renewal` | Y | صدور فاکتور تمدید؛ `RealmId` برای اکانت stale الزامی (D6) و با تسویه مهاجرت realm اجرا می‌شود. فاکتور و بدهی روی کیف پرداخت‌کننده صادر می‌شود: کاربر هدف برای ادمین (هدف باید `AllowSelfService` داشته باشد)، عامل برای بقیه. پاسخ `RenewalResult { currentPrice, invoiceCode?, payer? }` — `payer` یوزرنیم صاحب کیف؛ فرانت صفحهٔ پرداخت را در نمای او باز می‌کند. |
-| POST | `/api/plan/new-account` | body `NewAccountRequest` (`Username?`, `RealmId`, پلن) | `PlanController.NewAccount` | Y | خرید اول (D9): فاکتور با اکشن route-only `n|{vpn}t|{owner}o|{realm}r`؛ تسویه، اکانت VPN + اولین Renewal را اتمیک با نقل‌قول فاکتور می‌سازد. پاسخ مثل `renewal`. |
+| POST | `/api/plan/new-account` | body `NewAccountRequest` (`Username?`, `RealmId`, `Target?`, پلن) | `PlanController.NewAccount` | Y | خرید اول (D9): فاکتور با اکشن route-only `n|{vpn}t|{owner}o|{realm}r`؛ تسویه، اکانت VPN + اولین Renewal را اتمیک با نقل‌قول فاکتور می‌سازد. `Target?` (خرید on-behalf) از `LoadJobContext(target)` access-check می‌شود — ۴۰۳ بدون دسترسی. پاسخ مثل `renewal`. |
 | GET | `/api/plan/renewals` | `?username?&sort?` | `PlanController.Renewals` | Y + policy **Admin** | گزارش تمدیدها (Docs/30 بخش ۴): حداکثر ۲۰۰ ردیف newest-first؛ `sort` ∈ `created` (پیش‌فرض، و برای کلید ناشناخته) / `connections` / `days` / `traffic` / `bandwidth` / `price`؛ `NULL` (نامحدود) در مرتب‌سازی بزرگ‌ترین مقدار. ردیف: `id/username/connections/days/trafficBytes` (بایت) `/bandwidth/price?` (debit؛ null = بدون debit) `/created/createdTitle`. wildcardهای LIKE در `username` escape می‌شوند. |
 | POST | `/api/billing/pay` | body `PayRequest {Value, Target?}` | `BillingController.Pay` | Y | صدور فاکتور TopUp (کد فاکتور برمی‌گرداند؛ bounds ۱..۱۰۰٬۰۰۰). |
 | GET | `/api/billing/get-invoice` | `?code` (int) `&target?` | `BillingController.GetInvoice` | Y | مدل کامل فاکتور: `code, kind, status, totalPrice, walletDeduction, payable, walletBalance, allowWallet, hasReceipt, items[], cardInfo[]`. |
@@ -114,8 +114,8 @@
 | `ChangeOvpnRequest` | `/vpn/change-ovpn` | `AccountId`, `Target?`, `Token` (پسورد اکانت), `Password?` (x-ui آن را نادیده می‌گیرد) |
 | `CloseConnectionRequest` | `/connection/close-con` | `AccountId`, `Target?`, `Server`, `SessionId` |
 | `HistoryRequest` | `/account/history` (query) | `From`, `To` |
-| `RenewalRequest` | `/plan/estimate`, `/plan/renewal` | `AccountId`, `Target?`, `SimultaneousUserCount?`, `Days?`, `Gigabytes?`, `Bandwidth?` (Mbps), `PlanId?`, `RealmId?` — فقط محورهای محدودشدهٔ پلن لازم‌اند (Docs/29) |
-| `NewAccountRequest` | `/plan/new-account` | `Username?`, `Target?`, `RealmId`, `SimultaneousUserCount?`, `Days?`, `Gigabytes?`, `Bandwidth?`, `PlanId?` |
+| `RenewalRequest` | `/plan/estimate`, `/plan/renewal` | `AccountId`, `SimultaneousUserCount?`, `Days?`, `Gigabytes?`, `Bandwidth?` (Mbps), `PlanId?`, `RealmId?` — فقط محورهای محدودشدهٔ پلن لازم‌اند (Docs/29). **بدون `Target`**: هدفِ خرید خودِ اکانت است و پرداخت‌کننده از owner آن مشتق می‌شود |
+| `NewAccountRequest` | `/plan/new-account` | `Username?`, `Target?` (on-behalf؛ از `LoadJobContext(target)` access-check می‌شود), `RealmId`, `SimultaneousUserCount?`, `Days?`, `Gigabytes?`, `Bandwidth?`, `PlanId?` |
 | `SetPasswordRequest` | `/user/set-password` | `Target`, `Password` |
 | `SetRoleRequest` | `/user/set-role` | `Target`, `Role` |
 | `SetOwnerRequest` | `/user/set-owner` | `Target`, `Owner` |

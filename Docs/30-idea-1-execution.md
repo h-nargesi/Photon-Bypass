@@ -71,3 +71,17 @@
 - کوئری‌ها: مسیر نقل‌قول دو کوئری بدون N+1 و بدون ستون اسکریپت؛ تور ساعتی یک اسکن؛ گزارش با `LEFT JOIN` و escape کاراکترهای LIKE.
 - حذف کدهای مرده: `WalletDeactivationThreshold` (با هشدار یک‌release در startup)، `PriceCalc` در `PlanApplication`، `CalculationMethod`، `RenewalValidation`.
 - گزارش `/renewals`: `printTraffic`، تاریخ شمسی، مرتب‌سازی پهنای‌باند. `/groups`: حذف با confirm.
+
+## بازبینی سوم (۲۰۲۶-۱۲-۰۳)
+
+جلسهٔ بعدی نقد شاخه، روی خودِ کامیت‌های پیاده‌سازی؛ نتیجه‌ها در همین سند و Docs/08/18/29 ثبت شد:
+
+- عنوان فاکتورِ پلنِ اتصال‌نامحدود دیگر «۰ کاربره» نمی‌شود — `TitleOf` مقدار null را به `GetPlanTitle` می‌رساند («اتصال نامحدود»).
+- حذف گروهِ دارای پلن خرید با پیام فارسی «این گروه پلن خرید دارد و قابل حذف نیست!» رد می‌شود (`IPricingPlanRepository.AnyOfGroup`) — پیش‌تر FK خام ۵۰۰ می‌داد.
+- `new-account` با `target` حالا از `LoadJobContext(target)` access-check می‌شود — پیش‌تر هر کاربر احراز‌شده‌ای می‌توانست برای کاربر دلخواه اکانت بسازد.
+- تسویه همیشه فاکتور می‌خواهد: `SettlePurchase` بدون فاکتور خطای شفاف می‌دهد و دو بلوک fallback دوباره-قیمت‌گذاری حذف شدند (نقض قاعدهٔ «تسویه دوباره نقل‌قول نمی‌گیرد»).
+- گروهِ بدون هیچ پلن فعال پیام خودش را دارد («هیچ پلن فعالی برای گروه شما تعریف نشده است!»)، جدا از «پلن خرید مشخص نشده است!».
+- فیلد مردهٔ `RenewalRequest.Target` حذف شد — هدفِ تمدید خودِ اکانت است؛ `NewAccountRequest.Target` می‌ماند (access-checked).
+- تسویهٔ on-behalf ادمین در Description ردیف‌های History با پسوند « (به درخواست {admin-username})» ثبت می‌شود (`ActorSuffix`)؛ مسیر self بی‌پسوند می‌ماند و `Wallet.ActorId` همچنان مرجع کامل audit است.
+- نام جدول‌های `UserGroup`/`PanelUser` در SQLهای repositoryها از `TableName` می‌آید؛ کوئری sweep ساعتی فیلتر گروه را داخل زیرکوئری موجودی می‌برد (فقط کاربران مشمول aggregate می‌شوند)؛ `EnsureAboveThreshold` → `EnsureAtOrAboveFloor`.
+- AGENTS.md دو قاعدهٔ فرایندی گرفت: کامیت‌های خرد موضوعی و مستندسازی-first.

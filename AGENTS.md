@@ -158,8 +158,12 @@ Every change — analysis, design, and code — must meet a fully professional s
 - **Design patterns & clean code**: apply well-known design patterns appropriately (do not reinvent or over-engineer), and keep code clean — meaningful naming, small focused units, no duplication, no dead code, no magic values.
 - **Performance & scalability**: consider performance and scalability implications of every change (query cost, N+1, allocation in hot paths, caching, async I/O, job scheduling). Prefer solutions that scale with more users, accounts, and servers.
 - **Maintainability at minimal cost**: build so future maintenance and extension are easy and defect-free — modular, loosely coupled, testable, and consistent with existing conventions. Refactor nearby code when touching it leaves it worse than you found it.
+- **Commit granularity**: land a feature as small, themed commits (schema/entity → application → API/frontend → tests/docs). A one-shot landing of dozens of files makes review expensive and defect-prone — the idea-1 branch needed a whole second review session for 20 findings (Docs/30 §«بازبینی»).
+- **Documentation-first as the positive pattern**: record design decisions in a numbered `Docs/` decision record before or with the code, and update `AGENTS.md` plus every affected `Docs/` file in the same change. Docs/28–30 of idea 1 are the model to repeat — the docs of a change are part of the change, not an afterthought.
 
 **استاندارد کیفیت (الزامی)**: تحلیل، طراحی و کدنویسی باید کاملاً حرفه‌ای انجام شود؛ اصول design pattern و clean code به‌درستی رعایت شوند؛ به نکات پرفورمنسی و مقیاس‌پذیری دقت شود؛ و پروژه طوری پیش برود که نگهداری و توسعه‌ی بعدی بدون اشکال و با کمترین هزینه ممکن باشد.
+
+**دو قاعده‌ی فرایندی (الزامی)**: قابلیت با کامیت‌های خرد و موضوعی land شود، نه یک‌جای ده‌ها فایل (هزینهٔ بازبینی؛ نشانه: جلسهٔ بازبینی دوم ایده ۱ با ۲۰ ایراد). و مستندسازی قبل/هم‌زمان با کد در `Docs/` (سند تصمیم شماره‌دار) ثبت و در همان تغییر به‌روز شود — الگوی Docs/28–30.
 
 ---
 
