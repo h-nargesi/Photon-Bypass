@@ -1,4 +1,7 @@
-﻿namespace PhotonBypass.Application.Account.Model;
+﻿using PhotonBypass.Domain.Account.Model;
+using PhotonBypass.Domain.Plan.Business;
+
+namespace PhotonBypass.Application.Account.Model;
 
 public class TargetModel
 {
@@ -28,5 +31,33 @@ public class UserVpnAccountModel
 
     public int Status { get; set; }
 
+    /// <summary>
+    /// Derived «اتمام پلن» state (Docs/31 D2): true when the latest plan's
+    /// time or traffic is spent while the stored status is still Active.
+    /// </summary>
+    public bool PlanExhausted { get; set; }
+
     public DateTime Created { get; set; }
+
+    /// <summary>
+    /// The one mapper behind every switcher-shaped account list (Docs/31 D1):
+    /// login, full-info and vpn/accounts all read the same overview row.
+    /// Deactivated rows are included — the switcher must offer them for a
+    /// revival renewal.
+    /// </summary>
+    public static UserVpnAccountModel Of(UserAccountOverviewModel row)
+    {
+        return new UserVpnAccountModel
+        {
+            Id = row.AccountId,
+            Username = row.Username,
+            RealmId = row.RealmId,
+            RealmName = row.RealmName,
+            // RealmEntity.DisplayTitle semantics (Docs/24 D6): trimmed Title, else Name
+            RealmTitle = string.IsNullOrWhiteSpace(row.RealmTitle) ? row.RealmName : row.RealmTitle.Trim(),
+            Status = (int)row.Status,
+            PlanExhausted = PlanStateBusiness.IsExhausted(row.HasPlan, row.ExpirationDate, row.TrafficLeft),
+            Created = row.Created,
+        };
+    }
 }

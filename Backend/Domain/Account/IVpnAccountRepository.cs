@@ -13,6 +13,13 @@ public interface IVpnAccountRepository : IEditableRepository<VpnAccountEntity>
 {
     Task<List<VpnAccountEntity>> GetByUser(int user_id);
 
+    /// <summary>
+    /// Every account of the given users, any status (Docs/31 D1/D4): the
+    /// access area lists Deactivated accounts too, so a revival renewal
+    /// reaches its account.
+    /// </summary>
+    Task<List<VpnAccountEntity>> GetByUsers(IEnumerable<int> user_ids);
+
     /// <summary>Accounts not Deactivated (portal-visible set, Docs/22 D12).</summary>
     Task<List<VpnAccountEntity>> GetVisibleByUser(int user_id);
 

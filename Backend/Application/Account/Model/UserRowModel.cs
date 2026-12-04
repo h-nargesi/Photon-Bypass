@@ -74,6 +74,9 @@ public class UserAccountRowModel
     /// <summary>Whether the account ever renewed (IDEAS 5): false → the card prints «بدون پلن».</summary>
     public bool HasPlan { get; set; }
 
+    /// <summary>Derived «اتمام پلن» state (Docs/31 D2) — time or traffic spent, status still Active.</summary>
+    public bool PlanExhausted { get; set; }
+
     public byte? SimultaneousUser { get; set; }
 
     [JsonConverter(typeof(UnixTimestampConverter))]

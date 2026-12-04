@@ -60,6 +60,9 @@ public class UserAccountOverviewModel
 
     public string? RealmName { get; set; }
 
+    /// <summary>Customer-facing realm text (Docs/24 D6) — the switcher rows render it.</summary>
+    public string? RealmTitle { get; set; }
+
     public VpnAccountStatus Status { get; set; }
 
     public DateTime Created { get; set; }

@@ -268,6 +268,11 @@ public class AccountRepositoryTest : OutSourceLevelServiceInitializer
 
         var seeded = await SeedPlanAsync(scope, sub_active, "Sch");
 
+        // Docs/24 D6: the overview row carries the customer-facing title too
+        seeded.Realm.Title = "سرور تست";
+        var realm_repo = scope.ServiceProvider.GetRequiredService<IRealmRepository>();
+        await realm_repo.Save(seeded.Realm);
+
         // one VPN account per subordinate; the inactive user's account mirrors
         // its deactivated state at account level (Docs/22 D12)
         var planned_account = seeded.Account;
@@ -356,6 +361,11 @@ public class AccountRepositoryTest : OutSourceLevelServiceInitializer
         Assert.Equal(5, planned.TrafficUsed);
         Assert.Null(planned.RateLimitInMeg);
 
+        // Docs/31 D1: the switcher renders the overview rows — the title and
+        // the system identifier both ride on the wire
+        Assert.Equal("SchRealm", planned.RealmName);
+        Assert.Equal("سرور تست", planned.RealmTitle);
+
         // unlimited connections is still a plan
         var unlimited = Assert.Single(overview, row => row.AccountId == unlimited_account.Id);
         Assert.True(unlimited.HasPlan);
@@ -372,6 +382,17 @@ public class AccountRepositoryTest : OutSourceLevelServiceInitializer
         Assert.Null(unplanned.TimeLimitInDays);
         Assert.Null(unplanned.TrafficUsed);
         Assert.Null(unplanned.ExpirationDate);
+
+        // Docs/31 D1/D4: the all-status batch read lists Deactivated accounts
+        // (the switcher and the access area); the visible set without them
+        // stays for the sweep and threshold paths
+        var by_users = await vpn_repo.GetByUsers([sub_active.Id, sub_inactive.Id]);
+        Assert.Equal(3, by_users.Count);
+        Assert.Contains(by_users, row => row.Id == unplanned_account.Id);
+
+        var visible_by_users = await vpn_repo.GetVisibleByUsers([sub_active.Id, sub_inactive.Id]);
+        Assert.Equal(2, visible_by_users.Count);
+        Assert.DoesNotContain(visible_by_users, row => row.Id == unplanned_account.Id);
 
         // admin scope + search over username/name
         var (_, admin_total) = await user_repo.SearchUsers(null, "SchSub", 1, 20);

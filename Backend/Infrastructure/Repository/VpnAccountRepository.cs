@@ -37,6 +37,19 @@ class VpnAccountRepository(LocalDbContext context) : EditableRepository<VpnAccou
         return [.. result];
     }
 
+    public async Task<List<VpnAccountEntity>> GetByUsers(IEnumerable<int> user_ids)
+    {
+        var id_list = user_ids.ToList();
+
+        if (id_list.Count == 0) return [];
+
+        var result = await FindAsync(statement => statement
+            .Where($"{nameof(VpnAccountEntity.UserId)} in @user_ids")
+            .WithParameters(new { user_ids = id_list }));
+
+        return [.. result];
+    }
+
     public async Task<List<VpnAccountEntity>> GetVisibleByUser(int user_id)
     {
         var result = await FindAsync(statement => statement
@@ -151,9 +164,10 @@ class VpnAccountRepository(LocalDbContext context) : EditableRepository<VpnAccou
                           , va.{nameof(VpnAccountEntity.UserId)}
                           , va.{nameof(VpnAccountEntity.Id)} as {nameof(UserAccountOverviewModel.AccountId)}
                           , va.{nameof(VpnAccountEntity.Username)}
-                          , va.{nameof(VpnAccountEntity.RealmId)}
-                          , realm.{nameof(RealmEntity.Name)} as {nameof(UserAccountOverviewModel.RealmName)}
-                          , va.{nameof(VpnAccountEntity.Status)}
+                   , va.{nameof(VpnAccountEntity.RealmId)}
+                           , realm.{nameof(RealmEntity.Name)} as {nameof(UserAccountOverviewModel.RealmName)}
+                           , realm.{nameof(RealmEntity.Title)} as {nameof(UserAccountOverviewModel.RealmTitle)}
+                           , va.{nameof(VpnAccountEntity.Status)}
                            , va.{nameof(VpnAccountEntity.Created)}
                             -- PlanState.RenewalId is the only "has a plan" signal: every plan column is
                             -- nullable (NULL = unlimited), so none of them can mark an account without a renewal

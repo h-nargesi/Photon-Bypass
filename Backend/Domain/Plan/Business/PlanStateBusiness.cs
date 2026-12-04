@@ -13,6 +13,20 @@ public static class PlanStateBusiness
                entity.TrafficLeftPercent < AccountFinishingStatePercent;
     }
 
+    /// <summary>
+    /// The derived «اتمام پلن» display state (Docs/31 D2): the account keeps
+    /// its stored status, but the latest plan's time or traffic is spent —
+    /// the same predicate the abandonment lifecycle uses. NULL axes are
+    /// unlimited (Docs/29) and never exhaust; an account without a renewal
+    /// never shows the state.
+    /// </summary>
+    public static bool IsExhausted(bool has_plan, DateTime? expiration_date, long? traffic_left)
+    {
+        return has_plan &&
+               (expiration_date.HasValue && expiration_date.Value <= DateTime.Now ||
+                traffic_left.HasValue && traffic_left.Value < StaticValues.BytesInMegLong);
+    }
+
     public static string? GetRemainsTitle(this PlanStateEntity entity)
     {
         var result = new StringBuilder();
