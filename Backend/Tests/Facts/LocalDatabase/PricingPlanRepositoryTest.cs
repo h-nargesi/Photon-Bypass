@@ -188,63 +188,101 @@ public class PricingPlanRepositoryTest : OutSourceLevelServiceInitializer
 
         await plans.Save([plan, other]);
 
-        // the batch read answers only the asked plans; a plan without rows is missing
-        (await plans.GetRealms([plan.Id, other.Id])).Should().BeEmpty();
+        PanelUserEntity? user = null;
 
-        // whole-set replace: the duplicate realm id is dropped, not inserted twice
-        await plans.ReplaceRealms(plan.Id, [home.Id, home.Id, away.Id]);
-
-        (await plans.GetRealms([plan.Id, other.Id]))[plan.Id].Should().BeEquivalentTo([home.Id, away.Id]);
-        (await plans.GetRealms([other.Id])).Should().BeEmpty();
-
-        await plans.ReplaceRealms(plan.Id, [away.Id]);
-
-        (await plans.GetRealms([plan.Id])).Should().BeEquivalentTo(new Dictionary<int, List<int>> { [plan.Id] = [away.Id] });
-
-        // a replace inside a rolled-back transaction persists nothing
-        await plans.DbContext.BeginTransactionAsync();
-        await plans.ReplaceRealms(plan.Id, [home.Id]);
-        await plans.DbContext.RollbackAsync();
-
-        (await plans.GetRealms([plan.Id]))[plan.Id].Should().BeEquivalentTo([away.Id]);
-
-        // the delete guard: Invoice.PlanId has no FK, so the check is the only guard
-        (await plans.AnyInvoice(plan.Id)).Should().BeFalse();
-
-        var user = new PanelUserEntity
+        try
         {
-            Username = "pl" + suffix,
-            Password = PasswordHasher.Hash("password"),
-            UserType = UserTypes.AllowSelfService,
-        };
+            // the batch read answers only the asked plans; a plan without rows is missing
+            (await plans.GetRealms([plan.Id, other.Id])).Should().BeEmpty();
 
-        await provider.GetRequiredService<IPanelUserRepository>().Save(user);
+            // whole-set replace: the duplicate realm id is dropped, not inserted twice
+            await plans.ReplaceRealms(plan.Id, [home.Id, home.Id, away.Id]);
 
-        var invoices = provider.GetRequiredService<IInvoiceRepository>();
+            (await plans.GetRealms([plan.Id, other.Id]))[plan.Id].Should().BeEquivalentTo([home.Id, away.Id]);
+            (await plans.GetRealms([other.Id])).Should().BeEmpty();
 
-        await invoices.Insert(new InvoiceEntity
+            await plans.ReplaceRealms(plan.Id, [away.Id]);
+
+            (await plans.GetRealms([plan.Id])).Should().BeEquivalentTo(new Dictionary<int, List<int>> { [plan.Id] = [away.Id] });
+
+            // a replace inside a rolled-back transaction persists nothing
+            await plans.DbContext.BeginTransactionAsync();
+            await plans.ReplaceRealms(plan.Id, [home.Id]);
+            await plans.DbContext.RollbackAsync();
+
+            (await plans.GetRealms([plan.Id]))[plan.Id].Should().BeEquivalentTo([away.Id]);
+
+            // the delete guard: Invoice.PlanId has no FK, so the check is the only guard
+            (await plans.AnyInvoice(plan.Id)).Should().BeFalse();
+
+            user = new PanelUserEntity
+            {
+                Username = "pl" + suffix,
+                Password = PasswordHasher.Hash("password"),
+                UserType = UserTypes.AllowSelfService,
+            };
+
+            await provider.GetRequiredService<IPanelUserRepository>().Save(user);
+
+            var invoices = provider.GetRequiredService<IInvoiceRepository>();
+
+            await invoices.Insert(new InvoiceEntity
+            {
+                Code = await invoices.GenerateNewInvoiceCode(),
+                UserId = user.Id,
+                Kind = InvoiceKind.Plan,
+                Title = "T-plan-crud",
+                TotalPrice = 100,
+                WalletDeduction = 0,
+                Payable = 100,
+                Status = BalanceStatus.Pending,
+                PlanId = plan.Id,
+            });
+
+            (await plans.AnyInvoice(plan.Id)).Should().BeTrue();
+            (await plans.AnyInvoice(other.Id)).Should().BeFalse();
+
+            // a plan whose realm rows still exist cannot be deleted — the
+            // un-cascaded FK_PricingPlanRealm_PlanId refuses it — so the
+            // admin delete clears the set first
+            await plans.ReplaceRealms(other.Id, [home.Id]);
+            (await plans.GetRealms([other.Id]))[other.Id].Should().BeEquivalentTo([home.Id]);
+
+            await plans.ReplaceRealms(other.Id, []);
+            await plans.Delete(other);
+
+            (await plans.GetById(other.Id)).Should().BeNull();
+            (await plans.GetById(plan.Id)).Should().NotBeNull();
+        }
+        finally
         {
-            Code = await invoices.GenerateNewInvoiceCode(),
-            UserId = user.Id,
-            Kind = InvoiceKind.Plan,
-            Title = "T-plan-crud",
-            TotalPrice = 100,
-            WalletDeduction = 0,
-            Payable = 100,
-            Status = BalanceStatus.Pending,
-            PlanId = plan.Id,
-        });
+            // the class's scenario catalog is shared by every test method:
+            // this one's rows go away in FK order, so the exact-set
+            // assertion of QuotePath keeps holding whatever runs after
+            try
+            {
+                // a failure between Begin and Rollback leaves the connection
+                // inside a doomed transaction; close it before the cleanup
+                await plans.DbContext.RollbackAsync();
+            }
+            catch
+            {
+                // no transaction was open — nothing to undo
+            }
 
-        (await plans.AnyInvoice(plan.Id)).Should().BeTrue();
-        (await plans.AnyInvoice(other.Id)).Should().BeFalse();
+            var connection = provider.GetRequiredService<LocalDbContext>().Connection;
+            var plan_ids = new[] { plan.Id, other.Id };
 
-        // a plan deleted after its realm rows were cleared never trips
-        // FK_PricingPlanRealm_PlanId
-        await plans.ReplaceRealms(other.Id, [home.Id]);
-        await plans.Delete(other);
+            await connection.ExecuteAsync("DELETE FROM Invoice WHERE PlanId IN @ids", new { ids = plan_ids });
+            await connection.ExecuteAsync("DELETE FROM PricingPlanRealm WHERE PlanId IN @ids", new { ids = plan_ids });
+            await connection.ExecuteAsync("DELETE FROM PricingPlan WHERE Id IN @ids", new { ids = plan_ids });
+            await connection.ExecuteAsync("DELETE FROM Realm WHERE Id IN @ids", new { ids = new[] { home.Id, away.Id } });
 
-        (await plans.GetById(other.Id)).Should().BeNull();
-        (await plans.GetById(plan.Id)).Should().NotBeNull();
+            if (user != null)
+            {
+                await connection.ExecuteAsync("DELETE FROM PanelUser WHERE Id = @id", new { id = user.Id });
+            }
+        }
     }
 
     /// <summary>Compares script text token-wise: the seed literal keeps the indentation of its SQL file.</summary>
