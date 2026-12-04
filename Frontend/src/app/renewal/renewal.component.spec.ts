@@ -106,6 +106,55 @@ describe('RenewalComponent', () => {
     expect(component.selectedTraffic).toBe(50);
   });
 
+  it('a deactivated account opens the renewal with the revive hint (Docs/31 D3)', async () => {
+    const harness = await RouterTestingHarness.create();
+    const component = await harness.navigateByUrl('/renewal', RenewalComponent);
+
+    const drain = () => new Promise(resolve => setTimeout(resolve, 0));
+
+    http.expectOne('/api/account/get-user').flush(
+      {
+        code: 200,
+        data: {
+          username: 'main',
+          fullname: 'Main',
+          email: 'main@test.local',
+          balance: 0,
+          targetArea: { main: { username: 'main', fullname: 'Main', email: 'm@t.l' } },
+          accounts: [{ id: 7, username: 'main', realmId: 1, realmName: 'R1', status: 2, planExhausted: true, created: 0 }],
+        },
+      },
+      { status: 200, statusText: 'OK' },
+    );
+    await drain();
+
+    // the abandoned account is stale: the realm re-pick follows plan-info
+    http.expectOne('/api/plan/plan-info?accountId=7').flush(
+      { code: 200, data: { target: 'main', accountId: 7, realmId: 1, requiresRealmChoice: true, simultaneousUserCount: 1, days: 120, gigabytes: 50 } },
+      { status: 200, statusText: 'OK' },
+    );
+
+    http.expectOne('/api/plan/realms').flush(
+      { code: 200, data: [{ id: 1, name: 'R1', title: 'سرور یکم', isSelectable: true }] },
+      { status: 200, statusText: 'OK' },
+    );
+
+    http.expectOne('/api/basics/prices').flush(
+      { code: 200, data: [] },
+      { status: 200, statusText: 'OK' },
+    );
+    await drain();
+
+    flushEstimate(230, 120);
+    await drain();
+
+    expect(component.mode).toBe('renew');
+    expect(component.renewalRevivesAccount).toBeTrue();
+
+    harness.detectChanges();
+    expect(harness.fixture.nativeElement.textContent).toContain('این اکانت غیرفعال است؛ با تمدید دوباره فعال می‌شود.');
+  });
+
   it('changing the plan calls estimate and shows the computed cost', async () => {
     const [, component] = await openRenewal();
 

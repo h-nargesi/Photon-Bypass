@@ -23,6 +23,7 @@ import {
   RealmChoice,
   RenewalResult,
   UserModel,
+  VpnAccountStatus,
 } from '../@models';
 import {
   printMoney,
@@ -104,6 +105,12 @@ export class RenewalComponent implements OnInit {
 
   get currentAccountUsername(): string {
     return this.user_service.currentAccount?.username ?? '';
+  }
+
+  /// Docs/31 D3: the selected account is Deactivated (abandoned) — its
+  /// renewal revives it, so the form says so instead of looking broken
+  get renewalRevivesAccount(): boolean {
+    return this.user_service.currentAccount?.status === VpnAccountStatus.Deactivated;
   }
 
   get targetName(): string | undefined {

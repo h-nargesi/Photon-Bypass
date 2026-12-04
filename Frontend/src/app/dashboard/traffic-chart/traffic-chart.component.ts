@@ -71,9 +71,10 @@ export class TrafficChartComponent implements OnInit {
 
   private readonly destroy_ref = inject(DestroyRef);
 
-  /// Docs/22 D2: no VPN account (until the first purchase, D9) → nothing to chart
+  /// Docs/22 D2 + Docs/31 D5: no operable (Active) VPN account → nothing to
+  /// chart; the traffic endpoint errors for a non-Active selection
   get hasAccount(): boolean {
-    return this.user_service.accountId !== undefined;
+    return this.user_service.hasOperableAccount;
   }
 
   async ngOnInit() {

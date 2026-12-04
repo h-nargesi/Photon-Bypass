@@ -287,6 +287,52 @@ describe('DefaultHeaderComponent', () => {
     expect(element.textContent).toContain('only-sub');
     expect(element.textContent).not.toContain('boss-vpn');
   });
+
+  it('lists a deactivated account with its badge and marks a spent plan (Docs/31 D1/D2)', async () => {
+    await answerUser({
+      username: 'boss',
+      fullname: 'Boss',
+      email: 'b@t.l',
+      balance: 500,
+      role: 1,
+      allowSelfService: true,
+      accounts: [],
+      targetArea: {
+        boss: { username: 'boss', fullname: 'Boss', email: 'b@t.l' },
+        sub1: { username: 'sub1', fullname: 'Sub One', email: 's@t.l' },
+      },
+    });
+    fixture.detectChanges();
+
+    TestBed.inject(UserService).setTraget('sub1');
+    http.expectOne((req) => req.url === '/api/vpn/accounts')
+      .flush(
+        {
+          code: 200,
+          data: [
+            { ...vpnAccount(51, 'sub-live'), planExhausted: true },
+            { ...vpnAccount(52, 'sub-gone'), status: 2 },
+          ],
+        },
+        { status: 200, statusText: 'OK' },
+      );
+    await Promise.resolve();
+    await Promise.resolve();
+    fixture.detectChanges();
+
+    // the abandoned account stays listed (the revival target) with its
+    // badge; the Active account with a spent plan shows «اتمام پلن»
+    const element: HTMLElement = fixture.nativeElement;
+    expect(element.textContent).toContain('sub-live');
+    expect(element.textContent).toContain('sub-gone');
+    expect(element.textContent).toContain('اتمام پلن');
+    expect(element.textContent).toContain('غیرفعال');
+
+    // every row stays listed and clickable — the deactivated one is the
+    // renewal target (switch acceptance is pinned in the UserService specs)
+    expect(fixture.componentInstance.accountRows.map((account) => account.username))
+      .toEqual(['sub-live', 'sub-gone']);
+  });
 });
 
 function vpnAccount(id: number, username: string): UserVpnAccount {

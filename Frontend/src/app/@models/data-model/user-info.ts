@@ -31,6 +31,9 @@ export interface UserVpnAccount {
   /// Customer-facing realm text — the only one the UI renders (Docs/24 D6)
   realmTitle?: string | null;
   status: number;
+  /// Derived «اتمام پلن» state (Docs/31 D2) — time or traffic spent while
+  /// the stored status is still Active.
+  planExhausted?: boolean;
   created: number;
 }
 

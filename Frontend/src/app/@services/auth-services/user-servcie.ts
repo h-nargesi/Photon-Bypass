@@ -1,6 +1,6 @@
 import { Injectable } from '@angular/core';
 import { catchError, firstValueFrom, map, Observable, of, Subject } from 'rxjs';
-import { AccountRole, Target, UserModel, UserVpnAccount } from '../../@models';
+import { AccountRole, Target, UserModel, UserVpnAccount, VpnAccountStatus } from '../../@models';
 import { ApiBaseService } from '../api-services/api-base-service';
 import { ACCOUNT_API_URL, VPN_API_URL } from '../api-services/models/app-api-url';
 import { LocalStorageService } from '../local-storage/local-storage-service';
@@ -40,7 +40,14 @@ export class UserService extends ApiBaseService {
   }
 
   get accountId(): number | undefined {
-    return this.currentAccount?.id ?? this.accounts[0]?.id;
+    return this.currentAccount?.id ?? this.defaultAccountId(this.accounts);
+  }
+
+  /// Docs/31 D5: per-account widgets render for an Active account only — a
+  /// suspended, blocked or deactivated selection shows its status instead
+  /// of erroring on every account-scoped endpoint.
+  get hasOperableAccount(): boolean {
+    return this.currentAccount?.status === VpnAccountStatus.Active;
   }
 
   get hasMultipleAccounts(): boolean {
@@ -285,7 +292,7 @@ export class UserService extends ApiBaseService {
     const stored = this.readStoredAccount(owner);
     const next = accounts.some((account) => account.id === stored)
       ? stored
-      : accounts[0]?.id;
+      : this.defaultAccountId(accounts);
     const changed = this.currentAccountId !== next;
     this.currentAccountId = next;
 
@@ -299,6 +306,17 @@ export class UserService extends ApiBaseService {
     }
 
     return false;
+  }
+
+  /// Docs/31 D1: a Deactivated account is a renewal target, not a dashboard —
+  /// the default lands on the first operable row; a Deactivated-only list
+  /// still selects it (that is the revival entry point).
+  private defaultAccountId(accounts: UserVpnAccount[]): number | undefined {
+    const operable = accounts.find(
+      (account) => account.status !== VpnAccountStatus.Deactivated,
+    );
+
+    return (operable ?? accounts[0])?.id;
   }
 
   private selectionOwner(): string | undefined {

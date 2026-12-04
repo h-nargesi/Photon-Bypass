@@ -4,7 +4,7 @@
   @if (account.realmName) {
     <small class="text-body-secondary">({{ account.realmName }})</small>
   }
-  <c-badge [color]="statusColor(account.status)">{{ statusTitle(account.status) }}</c-badge>
+  <c-badge [color]="statusColor(account)">{{ statusTitle(account) }}</c-badge>
 </span>
 
 <ng-template #summary>

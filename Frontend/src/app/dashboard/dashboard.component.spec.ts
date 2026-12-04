@@ -165,6 +165,39 @@ describe('DashboardComponent', () => {
     expect(component.plan_info?.remainsTimePercent).toBe(10);
   });
 
+  it('a deactivated selection shows the limited view instead of erroring (Docs/31 D5)', async () => {
+    fixture.detectChanges();
+    await flushInitialLoad(undefined, {
+      ...user,
+      accounts: [
+        { id: 7, username: 'main', realmId: 1, realmName: 'R1', status: 0, created: 0 },
+        { id: 8, username: 'main2', realmId: 2, realmName: 'R2', status: 2, created: 0 },
+      ],
+    });
+    await fixture.whenStable();
+    expect(component.plan_info?.remainsTimePercent).toBe(40);
+
+    // switch to the abandoned (deactivated) account of the same user
+    user_service.setAccount(8);
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    fixture.detectChanges();
+
+    expect(component.hasAccount).toBeTrue();
+    expect(component.hasOperableAccount).toBeFalse();
+
+    // no account-scoped endpoint is hit for the deactivated selection —
+    // each of them would answer a friendly error today
+    http.expectNone((req) => req.url === '/api/plan/plan-state');
+    http.expectNone((req) => req.url === '/api/plan/plan-info');
+    http.expectNone((req) => req.url === '/api/connection/current-con-state');
+    http.expectNone((req) => req.url === '/api/vpn/traffic-data');
+
+    // the per-account widgets left with it
+    expect(component.plan_info).toBeUndefined();
+    expect(component.connections).toEqual([]);
+    expect(fixture.nativeElement.querySelector('app-traffic-chart')).toBeNull();
+  });
+
   async function flushSubordinateLoad() {
     user_service.setTraget('sub1');
 

@@ -32,6 +32,11 @@
                 <div class="w-100 mx-5">
                     <label>{{ 'renewal.labels.current-account' | translate }}:</label>
                     <h5 class="ltr">{{ currentAccountUsername }}</h5>
+                    @if (renewalRevivesAccount) {
+                    <small class="text-body-secondary d-block">
+                        {{ 'renewal.labels.revive-hint' | translate }}
+                    </small>
+                    }
                 </div>
             </c-card-body>
             }

@@ -46,4 +46,20 @@ describe('UserAccountRowComponent (IDEAS 5)', () => {
   it('is focusable so the tooltip answers the keyboard too', () => {
     expect(fixture.nativeElement.querySelector('.account-line')!.getAttribute('tabindex')).toBe('0');
   });
+
+  it('shows the derived «اتمام پلن» badge for an Active account with a spent plan (Docs/31 D2)', () => {
+    fixture.componentRef.setInput('account', {
+      ...account,
+      status: VpnAccountStatus.Active,
+      planExhausted: true,
+    });
+    fixture.detectChanges();
+
+    expect(fixture.nativeElement.querySelector('c-badge')!.textContent!.trim()).toBe('اتمام پلن');
+
+    // the stored statuses keep their own badge whatever the plan says
+    fixture.componentRef.setInput('account', { ...account, status: VpnAccountStatus.Suspended });
+    fixture.detectChanges();
+    expect(fixture.nativeElement.querySelector('c-badge')!.textContent!.trim()).toBe('تعلیق VPN');
+  });
 });

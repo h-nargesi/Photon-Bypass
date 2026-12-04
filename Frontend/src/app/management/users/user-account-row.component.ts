@@ -1,8 +1,7 @@
 import { Component, Input } from '@angular/core';
 import { BadgeComponent, TooltipDirective } from '@coreui/angular';
 import { UserAccountRow } from '../../@models';
-import { SummaryEntry, accountSummary } from '../../@services';
-import { accountStatusColor, accountStatusTitle } from './account-status';
+import { SummaryEntry, accountStatusColor, accountStatusTitle, accountSummary } from '../../@services';
 
 /// One VPN-account line of the users list (IDEAS 5): username, realm and the
 /// status badge, with the compact plan summary as a hover/focus tooltip. The
@@ -18,6 +17,8 @@ export class UserAccountRowComponent {
   @Input({ required: true })
   account!: UserAccountRow;
 
+  /// Docs/31 D2: the badge is the display state — «اتمام پلن» replaces
+  /// «فعال» while the stored status is still Active
   readonly statusTitle = accountStatusTitle;
   readonly statusColor = accountStatusColor;
 

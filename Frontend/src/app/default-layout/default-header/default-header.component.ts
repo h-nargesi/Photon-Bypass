@@ -14,6 +14,7 @@ import { merge } from 'rxjs';
 
 import {
   AlertComponent,
+  BadgeComponent,
   ButtonDirective,
   ColorModeService,
   ContainerComponent,
@@ -34,7 +35,7 @@ import { Router, RouterLink } from '@angular/router';
 import { IconDirective } from '@coreui/icons-angular';
 import { ICON_SUBSET } from '../../@icons';
 import { UserModel, UserVpnAccount } from '../../@models';
-import { printMoney, TranslationPipe, UserService } from '../../@services';
+import { accountStatusColor, accountStatusTitle, printMoney, TranslationPipe, UserService } from '../../@services';
 
 @Component({
   selector: 'app-default-header',
@@ -53,6 +54,7 @@ import { printMoney, TranslationPipe, UserService } from '../../@services';
     ButtonDirective,
     TextColorDirective,
     AlertComponent,
+    BadgeComponent,
     ModalToggleDirective,
     TooltipDirective,
     TranslationPipe,
@@ -60,6 +62,11 @@ import { printMoney, TranslationPipe, UserService } from '../../@services';
 })
 export class DefaultHeaderComponent extends HeaderComponent implements OnInit {
   readonly icons = ICON_SUBSET;
+
+  /// Docs/31 D2: the badge next to each switcher row is the display state
+  /// (the derived «اتمام پلن» included)
+  readonly statusTitle = accountStatusTitle;
+  readonly statusColor = accountStatusColor;
 
   readonly #colorModeService = inject(ColorModeService);
   readonly colorMode = this.#colorModeService.colorMode;

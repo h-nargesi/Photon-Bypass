@@ -117,6 +117,13 @@ export class DashboardComponent implements OnInit {
     return this.user_service.accountId !== undefined;
   }
 
+  /// Docs/31 D5: the per-account widgets need more than an id — a
+  /// suspended, blocked or deactivated selection would error on every
+  /// account-scoped endpoint, so it gets the limited view with its status.
+  get hasOperableAccount(): boolean {
+    return this.user_service.hasOperableAccount;
+  }
+
   get offersFirstPurchase(): boolean {
     return (
       !this.hasAccount &&
@@ -267,9 +274,10 @@ export class DashboardComponent implements OnInit {
   }
 
   private loadData() {
-    // Docs/22 D2 + D14: without a VPN account there is nothing per-account
-    // to load — every account-scoped endpoint needs an account id
-    if (!this.hasAccount) {
+    // Docs/22 D2 + D14 + Docs/31 D5: without an operable (Active) VPN
+    // account there is nothing per-account to load — every account-scoped
+    // endpoint either needs a live service or errors for a non-Active one
+    if (!this.hasOperableAccount) {
       this.clearData();
       this.connections = [];
       return;

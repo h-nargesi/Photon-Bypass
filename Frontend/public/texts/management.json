@@ -34,7 +34,8 @@
       "active": "فعال",
       "vpn-suspended": "تعلیق VPN",
       "blocked": "مسدود (بدهی)",
-      "inactive": "غیرفعال"
+      "inactive": "غیرفعال",
+      "plan-finished": "اتمام پلن"
     },
     "columns": {
       "username": "نام کاربری",

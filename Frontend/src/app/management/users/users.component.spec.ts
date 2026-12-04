@@ -10,8 +10,7 @@ import { By } from '@angular/platform-browser';
 import { provideNoopAnimations } from '@angular/platform-browser/animations';
 import { Router, provideRouter } from '@angular/router';
 import { AccountRole, PanelUserStatus, VpnAccountStatus, PagedResult, UserRow } from '../../@models';
-import { API_BASE_URL, UserService } from '../../@services';
-import { accountStatusColor, accountStatusTitle } from './account-status';
+import { API_BASE_URL, UserService, accountStatusColor, accountStatusTitle } from '../../@services';
 import { MenuItem } from './menu-item';
 import { UserDetailModalComponent } from './user-detail-modal.component';
 import { UsersComponent } from './users.component';
@@ -366,9 +365,15 @@ describe('UsersComponent (Docs/20 phase 6)', () => {
       req => req.method === 'POST' && req.url === '/api/user/set-account-status',
     );
 
-    expect(accountStatusTitle(VpnAccountStatus.Blocked)).toBe('مسدود (بدهی)');
-    expect(accountStatusColor(VpnAccountStatus.Blocked)).toBe('dark');
-    expect(accountStatusTitle(VpnAccountStatus.Deactivated)).toBe('غیرفعال');
+    expect(accountStatusTitle({ status: VpnAccountStatus.Blocked })).toBe('مسدود (بدهی)');
+    expect(accountStatusColor({ status: VpnAccountStatus.Blocked })).toBe('dark');
+    expect(accountStatusTitle({ status: VpnAccountStatus.Deactivated })).toBe('غیرفعال');
+
+    // Docs/31 D2: the derived fifth state replaces «فعال» while the stored
+    // status is still Active
+    expect(accountStatusTitle({ status: VpnAccountStatus.Active, planExhausted: true })).toBe('اتمام پلن');
+    expect(accountStatusColor({ status: VpnAccountStatus.Active, planExhausted: true })).toBe('warning');
+    expect(accountStatusTitle({ status: VpnAccountStatus.Active, planExhausted: false })).toBe('فعال');
 
     // IDEAS 5 D1: the toggle left the list row — one account line, no button
     fixture.detectChanges();

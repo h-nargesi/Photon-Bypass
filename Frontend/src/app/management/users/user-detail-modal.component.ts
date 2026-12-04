@@ -42,11 +42,12 @@ import {
   TranslationPipe,
   TranslationService,
   UserService,
+  accountStatusColor,
+  accountStatusTitle,
   accountSummary,
   printMoney,
 } from '../../@services';
 import { RegisterService } from '../../register/register.service';
-import { accountStatusColor, accountStatusTitle } from './account-status';
 import { MenuItem } from './menu-item';
 
 /// The user card (IDEAS 5 D7): one modal per user holding the profile form

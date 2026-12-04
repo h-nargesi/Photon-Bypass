@@ -27,6 +27,7 @@
                           (click)="switchAccount(account.id)">
                     {{ account.username }}
                     <small class="text-body-secondary">({{ account.realmTitle }})</small>
+                    <c-badge [color]="statusColor(account)">{{ statusTitle(account) }}</c-badge>
                   </button>
                 </li>
               }

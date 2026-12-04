@@ -165,7 +165,7 @@
               @if (account.realmName) {
                 <small class="text-body-secondary">({{ account.realmName }})</small>
               }
-              <c-badge [color]="statusColor(account.status)">{{ statusTitle(account.status) }}</c-badge>
+              <c-badge [color]="statusColor(account)">{{ statusTitle(account) }}</c-badge>
               <button cButton size="sm" class="account-toggle ms-auto"
                 [color]="account.status === suspended ? 'success' : 'warning'"
                 [disabled]="busy || !canToggle(account)"
