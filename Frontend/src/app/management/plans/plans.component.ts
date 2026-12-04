@@ -256,6 +256,13 @@ export class PlansComponent implements OnInit {
     return printMoney(price);
   }
 
+  /// plain axis numbers (days, connections, bandwidth) print with Persian
+  /// digits like the money and traffic twins — Angular interpolation would
+  /// render Latin digits
+  print_axis(value: number): string {
+    return axis_number_formatter.format(value);
+  }
+
   /// the label of a realm row: the display title, falling back to the name
   realmLabel(realm: RealmRow): string {
     return realm.title?.trim() || realm.name;
@@ -330,3 +337,7 @@ function gigabytes_axis(field: string | number | null | undefined): number | nul
 function text(field?: number | null): string {
   return field == null ? '' : String(field);
 }
+
+/// Persian digits for the tester's plain axis numbers, in line with the
+/// fa-IR money and capacity printers
+const axis_number_formatter = new Intl.NumberFormat('fa-IR');

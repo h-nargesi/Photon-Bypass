@@ -173,36 +173,36 @@
 
         <div class="row ltr">
           <div class="col-3">
-            <label class="form-label small">{{ "management.plans.fields.connections" | translate }}</label>
-            <input cFormControl type="number" min="1" placeholder="—" [(ngModel)]="test_users" />
+            <label class="form-label small" for="test-users">{{ "management.plans.fields.connections" | translate }}</label>
+            <input id="test-users" cFormControl type="number" min="1" placeholder="—" [(ngModel)]="test_users" />
           </div>
           <div class="col-3">
-            <label class="form-label small">{{ "management.plans.fields.days" | translate }}</label>
-            <input cFormControl type="number" min="1" placeholder="—" [(ngModel)]="test_days" />
+            <label class="form-label small" for="test-days">{{ "management.plans.fields.days" | translate }}</label>
+            <input id="test-days" cFormControl type="number" min="1" placeholder="—" [(ngModel)]="test_days" />
           </div>
           <div class="col-3">
-            <label class="form-label small">{{ "management.plans.fields.traffic" | translate }}</label>
-            <input cFormControl type="number" min="1" placeholder="—" [(ngModel)]="test_traffic" />
+            <label class="form-label small" for="test-traffic">{{ "management.plans.fields.traffic" | translate }}</label>
+            <input id="test-traffic" cFormControl type="number" min="1" placeholder="—" [(ngModel)]="test_traffic" />
           </div>
           <div class="col-3">
-            <label class="form-label small">{{ "management.plans.fields.bandwidth" | translate }}</label>
-            <input cFormControl type="number" min="1" placeholder="—" [(ngModel)]="test_bandwidth" />
+            <label class="form-label small" for="test-bandwidth">{{ "management.plans.fields.bandwidth" | translate }}</label>
+            <input id="test-bandwidth" cFormControl type="number" min="1" placeholder="—" [(ngModel)]="test_bandwidth" />
           </div>
         </div>
 
         <div class="text-body-secondary small mt-3">{{ "management.plans.tester.state" | translate }}</div>
         <div class="row ltr mt-1">
           <div class="col-3">
-            <input cFormControl type="number" min="1" placeholder="—" [(ngModel)]="test_state_users" />
+            <input id="test-state-users" cFormControl type="number" min="1" placeholder="—" [(ngModel)]="test_state_users" />
           </div>
           <div class="col-3">
-            <input cFormControl type="number" min="1" placeholder="—" [(ngModel)]="test_state_days" />
+            <input id="test-state-days" cFormControl type="number" min="1" placeholder="—" [(ngModel)]="test_state_days" />
           </div>
           <div class="col-3">
-            <input cFormControl type="number" min="1" placeholder="—" [(ngModel)]="test_state_traffic" />
+            <input id="test-state-traffic" cFormControl type="number" min="1" placeholder="—" [(ngModel)]="test_state_traffic" />
           </div>
           <div class="col-3">
-            <input cFormControl type="number" min="1" placeholder="—" [(ngModel)]="test_state_bandwidth" />
+            <input id="test-state-bandwidth" cFormControl type="number" min="1" placeholder="—" [(ngModel)]="test_state_bandwidth" />
           </div>
         </div>
 
@@ -221,32 +221,32 @@
         @if (quote) {
           <div class="border-top mt-3 pt-3">
             <div class="fw-bold mb-2">{{ "management.plans.tester.result" | translate }}</div>
-            <div class="d-flex justify-content-between">
+            <div class="d-flex gap-3">
               <span>{{ "management.plans.tester.price" | translate }}</span>
               <span class="ltr">{{ print_price(quote.price) }}</span>
             </div>
-            <div class="d-flex justify-content-between">
+            <div class="d-flex gap-3">
               <span>{{ "management.plans.fields.days" | translate }}</span>
               <span class="ltr">
-                {{ quote.days == null ? ("management.plans.tester.unlimited" | translate) : quote.days }}
+                {{ quote.days == null ? ("management.plans.tester.unlimited" | translate) : print_axis(quote.days) }}
               </span>
             </div>
-            <div class="d-flex justify-content-between">
+            <div class="d-flex gap-3">
               <span>{{ "management.plans.fields.connections" | translate }}</span>
               <span class="ltr">
-                {{ quote.connections == null ? ("management.plans.tester.unlimited" | translate) : quote.connections }}
+                {{ quote.connections == null ? ("management.plans.tester.unlimited" | translate) : print_axis(quote.connections) }}
               </span>
             </div>
-            <div class="d-flex justify-content-between">
+            <div class="d-flex gap-3">
               <span>{{ "management.plans.tester.traffic" | translate }}</span>
               <span class="ltr">
                 {{ quote.trafficBytes == null ? ("management.plans.tester.unlimited" | translate) : print_traffic(quote.trafficBytes) }}
               </span>
             </div>
-            <div class="d-flex justify-content-between">
+            <div class="d-flex gap-3">
               <span>{{ "management.plans.fields.bandwidth" | translate }}</span>
               <span class="ltr">
-                {{ quote.bandwidth == null ? ("management.plans.tester.unlimited" | translate) : quote.bandwidth }}
+                {{ quote.bandwidth == null ? ("management.plans.tester.unlimited" | translate) : print_axis(quote.bandwidth) }}
               </span>
             </div>
           </div>

@@ -5,6 +5,7 @@ import {
 } from '@angular/common/http/testing';
 import { ComponentFixture, TestBed } from '@angular/core/testing';
 import { provideNoopAnimations } from '@angular/platform-browser/animations';
+import { By } from '@angular/platform-browser';
 import { API_BASE_URL } from '../../@services';
 import { PlansComponent } from './plans.component';
 import { PricingPlanRow } from './plans.service';
@@ -272,6 +273,30 @@ describe('PlansComponent', () => {
     request.flush({ code: 200, data: { price: 120 } }, ok);
   });
 
+  it('typing into the number input flows through the value accessor into the payload', () => {
+    fixture.detectChanges();
+    flush_init([]);
+    fixture.detectChanges();
+
+    component.openCreate();
+    component.group = '1';
+    component.calculator_code = 'script';
+    component.tester_open = true;
+    fixture.detectChanges();
+
+    // the real DOM path: the typed text is parsed by Angular's
+    // NumberValueAccessor before it reaches the model
+    const users_input = fixture.debugElement.query(By.css('#test-users'))!.nativeElement as HTMLInputElement;
+    users_input.value = '2';
+    users_input.dispatchEvent(new Event('input'));
+
+    component.run_test();
+
+    const request = http.expectOne((req) => req.method === 'POST' && req.url === '/api/pricing-plan/test');
+    expect(request.request.body.users).toBe(2);
+    request.flush({ code: 200, data: { price: 120 } }, ok);
+  });
+
   it('the test of an edited plan carries the row id and its group', () => {
     fixture.detectChanges();
     flush_init([plan_row()]);
@@ -301,15 +326,18 @@ describe('PlansComponent', () => {
 
     const request = http.expectOne((req) => req.method === 'POST' && req.url === '/api/pricing-plan/test');
     request.flush(
-      { code: 200, data: { price: 120, days: null, connections: 2, trafficBytes: null, bandwidth: null } },
+      { code: 200, data: { price: 120, days: 45, connections: null, trafficBytes: null, bandwidth: null } },
       ok,
     );
     fixture.detectChanges();
 
     expect(component.quote?.price).toBe(120);
     expect(component.testing).toBeFalse();
-    // a null axis prints «نامحدود», never a raw number
+    // a null axis prints «نامحدود», never a raw number; a set one keeps
+    // Persian digits like the money and traffic rows
     expect(fixture.nativeElement.textContent).toContain('نامحدود');
+    expect(fixture.nativeElement.textContent).toContain('۴۵');
+    expect(fixture.nativeElement.textContent).not.toContain('45');
   });
 
   it('a failed probe clears the result panel through the global toast', () => {
