@@ -45,7 +45,7 @@
                             <th mat-header-cell *matHeaderCellDef mat-sort-header>
                                 {{ "history.columns.category" | translate }}
                             </th>
-                            <td mat-cell *matCellDef="let row"> {{ row.category }} </td>
+                            <td mat-cell *matCellDef="let row"> {{ categoryTitle(row) }} </td>
                         </ng-container>
 
                         <!-- Title Column -->

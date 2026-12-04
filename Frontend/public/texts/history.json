@@ -6,6 +6,12 @@
         "filter": "فیلتر",
         "filter-placeholder": "مثلا: ترافیک"
     },
+    "category": {
+        "Security": "امنیت",
+        "Transaction": "تراکنش",
+        "Renewal": "تمدید",
+        "Action": "عملیات"
+    },
     "columns": {
         "target": "صادر کننده",
         "event-time": "زمان",
