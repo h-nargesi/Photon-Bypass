@@ -21,12 +21,13 @@ import { RealmRow, ResultStatus } from '../../@models';
 import {
   bytesToGigabytes,
   gigabytesToBytes,
+  printMoney,
   printTraffic,
   TranslationPipe,
   TranslationService,
 } from '../../@services';
 import { GroupsService, UserGroupRow } from '../groups/groups.service';
-import { PlansService, PricingPlanRow, SavePricingPlan } from './plans.service';
+import { PlansService, PlanQuote, PricingPlanRow, SavePricingPlan, TestCalculatorModel } from './plans.service';
 
 @Component({
   selector: 'app-plans',
@@ -83,6 +84,21 @@ export class PlansComponent implements OnInit {
   /// realm visibility of the form: id → checked; empty means «every realm»
   realm_state: Record<number, boolean> = {};
 
+  /// the calculator tester (Docs/33 D10): it probes the textarea's draft
+  /// script, so it never touches the plan row or its live calculator
+  tester_open = false;
+  testing = false;
+  quote?: PlanQuote;
+  /// every numeric tester field is a string so «empty» can mean «unset»
+  test_users = '';
+  test_days = '';
+  test_traffic = '';
+  test_bandwidth = '';
+  test_state_users = '';
+  test_state_days = '';
+  test_state_traffic = '';
+  test_state_bandwidth = '';
+
   /// the plan the delete confirmation is about; the delete is sent on the
   /// modal's button only — the row button just asks
   deleting?: PricingPlanRow;
@@ -108,6 +124,7 @@ export class PlansComponent implements OnInit {
     this.clear_axes();
     this.calculator_code = '';
     this.realm_state = {};
+    this.reset_tester();
     this.visible = true;
   }
 
@@ -130,6 +147,7 @@ export class PlansComponent implements OnInit {
     this.calculator_code = row.calculatorCode;
     this.realm_state = {};
     for (const id of row.realmIds) this.realm_state[id] = true;
+    this.reset_tester();
     this.visible = true;
   }
 
@@ -190,6 +208,54 @@ export class PlansComponent implements OnInit {
     });
   }
 
+  /// the input context the script reads: the row's plan id and group on
+  /// edit, the form's selections on create
+  get tester_plan_id(): number {
+    return this.editing?.id ?? 0;
+  }
+
+  get tester_group_code(): string {
+    return this.editing?.groupCode
+        ?? this.groups.find((group) => group.id === Number(this.group))?.code
+        ?? '—';
+  }
+
+  run_test(): void {
+    if (this.testing || !this.group || !this.calculator_code.trim()) return;
+
+    const model: TestCalculatorModel = {
+      calculatorCode: this.calculator_code,
+      groupId: Number(this.group),
+      planId: this.tester_plan_id,
+      users: axis(this.test_users),
+      days: axis(this.test_days),
+      // bytes on the wire, GB in the form (Docs/24 D8)
+      trafficBytes: gigabytes_axis(this.test_traffic),
+      bandwidth: axis(this.test_bandwidth),
+      stateUsers: axis(this.test_state_users),
+      stateDays: axis(this.test_state_days),
+      stateTrafficBytes: gigabytes_axis(this.test_state_traffic),
+      stateBandwidth: axis(this.test_state_bandwidth),
+    };
+
+    this.testing = true;
+    // a failed probe surfaces through the global toast and clears the panel
+    this.service.test(model).subscribe((result) => {
+      this.testing = false;
+      this.quote = result.status() === ResultStatus.success ? result.data : undefined;
+    });
+  }
+
+  /// the tester result prints through the shared printers (Docs/24 D8 —
+  /// never raw bytes) and money like /renewals
+  print_traffic(bytes?: number | null): string {
+    return bytes == null ? '' : printTraffic(bytes);
+  }
+
+  print_price(price: number): string {
+    return printMoney(price);
+  }
+
   /// the label of a realm row: the display title, falling back to the name
   realmLabel(realm: RealmRow): string {
     return realm.title?.trim() || realm.name;
@@ -225,6 +291,20 @@ export class PlansComponent implements OnInit {
     this.connections_ceiling = '';
     this.bandwidth_base = '';
     this.bandwidth_ceiling = '';
+  }
+
+  private reset_tester(): void {
+    this.tester_open = false;
+    this.testing = false;
+    this.quote = undefined;
+    this.test_users = '';
+    this.test_days = '';
+    this.test_traffic = '';
+    this.test_bandwidth = '';
+    this.test_state_users = '';
+    this.test_state_days = '';
+    this.test_state_traffic = '';
+    this.test_state_bandwidth = '';
   }
 }
 

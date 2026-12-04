@@ -1,6 +1,6 @@
 import { Injectable } from '@angular/core';
 import { Observable } from 'rxjs';
-import { ApiResult, RealmRow } from '../../@models';
+import { ApiResult, ApiResultData, RealmRow, ShowMessageCase } from '../../@models';
 import { ApiBaseService, PRICING_PLAN_API_URL, REALM_API_URL } from '../../@services';
 
 /// Admin pricing-plan row (`PricingPlanRowModel`, Docs/33). Traffic is bytes
@@ -49,6 +49,34 @@ export interface SavePricingPlan {
   realmIds?: number[] | null;
 }
 
+/// Calculator tester payload (`TestPricingPlanModel`, Docs/33 D10): the
+/// draft script of the textarea plus the input to probe it with. Traffic is
+/// bytes on the wire; null means unset.
+export interface TestCalculatorModel {
+  calculatorCode: string;
+  groupId: number;
+  /// the edited plan's id; 0 while the plan is being created
+  planId?: number;
+  users?: number | null;
+  days?: number | null;
+  trafficBytes?: number | null;
+  bandwidth?: number | null;
+  stateUsers?: number | null;
+  stateDays?: number | null;
+  stateTrafficBytes?: number | null;
+  stateBandwidth?: number | null;
+}
+
+/// Calculator tester result (`PlanQuote`, Docs/33 D10). Traffic is bytes on
+/// the wire; null on a limit axis means unlimited.
+export interface PlanQuote {
+  price: number;
+  days?: number | null;
+  connections?: number | null;
+  trafficBytes?: number | null;
+  bandwidth?: number | null;
+}
+
 /// Admin pricing-plan CRUD API (Docs/33) plus the realm picker of its form.
 @Injectable({ providedIn: 'root' })
 export class PlansService extends ApiBaseService {
@@ -66,5 +94,15 @@ export class PlansService extends ApiBaseService {
 
   realms(): Observable<RealmRow[]> {
     return this.getData<RealmRow[]>(`${REALM_API_URL}/list`);
+  }
+
+  /// Runs the textarea's draft script — uncached, never the plan's live
+  /// calculator — and returns the quote a purchase would see (Docs/33 D10).
+  /// A probe, not a mutation: errors surface through the global toast, a
+  /// success stays silent.
+  test(model: TestCalculatorModel): Observable<ApiResultData<PlanQuote>> {
+    return this.post<PlanQuote>(`${PRICING_PLAN_API_URL}/test`, model, {
+      show_message: ShowMessageCase.errors,
+    });
   }
 }

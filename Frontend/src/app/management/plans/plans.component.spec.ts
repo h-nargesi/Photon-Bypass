@@ -216,4 +216,101 @@ describe('PlansComponent', () => {
 
     expect(component.confirm_visible).toBeFalse();
   });
+
+  it('runs the calculator test on the draft script with GB converted to bytes', () => {
+    fixture.detectChanges();
+    flush_init([]);
+    fixture.detectChanges();
+
+    component.openCreate();
+    component.group = '1';
+    component.calculator_code = 'script';
+    component.tester_open = true;
+    component.test_users = '2';
+    component.test_traffic = '25';
+    component.test_state_days = '30';
+
+    component.run_test();
+
+    const request = http.expectOne((req) => req.method === 'POST' && req.url === '/api/pricing-plan/test');
+    // empty tester fields mean unset axes, the traffic form is GB (Docs/24 D8)
+    expect(request.request.body).toEqual({
+      calculatorCode: 'script',
+      groupId: 1,
+      planId: 0,
+      users: 2,
+      days: null,
+      trafficBytes: 25 * 2 ** 30,
+      bandwidth: null,
+      stateUsers: null,
+      stateDays: 30,
+      stateTrafficBytes: null,
+      stateBandwidth: null,
+    });
+    request.flush({ code: 200, data: { price: 120, days: 30 } }, ok);
+  });
+
+  it('the test of an edited plan carries the row id and its group', () => {
+    fixture.detectChanges();
+    flush_init([plan_row()]);
+    fixture.detectChanges();
+
+    component.openEdit(component.rows[0]);
+    component.tester_open = true;
+
+    component.run_test();
+
+    const request = http.expectOne((req) => req.method === 'POST' && req.url === '/api/pricing-plan/test');
+    expect(request.request.body.planId).toBe(5);
+    expect(request.request.body.groupId).toBe(1);
+    expect(request.request.body.calculatorCode).toBe('script');
+    request.flush({ code: 200, data: { price: 120 } }, ok);
+  });
+
+  it('a successful probe renders every axis with null meaning unlimited', () => {
+    fixture.detectChanges();
+    flush_init([plan_row()]);
+    fixture.detectChanges();
+
+    component.openEdit(component.rows[0]);
+    component.tester_open = true;
+
+    component.run_test();
+
+    const request = http.expectOne((req) => req.method === 'POST' && req.url === '/api/pricing-plan/test');
+    request.flush(
+      { code: 200, data: { price: 120, days: null, connections: 2, trafficBytes: null, bandwidth: null } },
+      ok,
+    );
+    fixture.detectChanges();
+
+    expect(component.quote?.price).toBe(120);
+    expect(component.testing).toBeFalse();
+    // a null axis prints «نامحدود», never a raw number
+    expect(fixture.nativeElement.textContent).toContain('نامحدود');
+  });
+
+  it('a failed probe clears the result panel through the global toast', () => {
+    fixture.detectChanges();
+    flush_init([plan_row()]);
+    fixture.detectChanges();
+
+    component.openEdit(component.rows[0]);
+    component.tester_open = true;
+
+    component.run_test();
+    const request = http.expectOne((req) => req.method === 'POST' && req.url === '/api/pricing-plan/test');
+    request.flush({ code: 200, data: { price: 120, days: 30 } }, ok);
+
+    // a broken draft script: the business error of Docs/32 on the exception path
+    component.run_test();
+    const failed = http.expectOne((req) => req.method === 'POST' && req.url === '/api/pricing-plan/test');
+    failed.flush(
+      { code: 400, message: 'کد محاسبه‌گر پلن کامپایل نشد!', developer: null },
+      { status: 400, statusText: 'Bad Request' },
+    );
+
+    expect(component.quote).toBeUndefined();
+    expect(component.testing).toBeFalse();
+  });
 });
