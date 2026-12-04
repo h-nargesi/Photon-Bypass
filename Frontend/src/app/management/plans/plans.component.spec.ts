@@ -178,6 +178,35 @@ describe('PlansComponent', () => {
     expect(component.confirm_visible).toBeFalse();
   });
 
+  it('a refused save keeps the modal open and does not reload', () => {
+    fixture.detectChanges();
+    flush_init([]);
+    fixture.detectChanges();
+
+    component.openCreate();
+    component.group = '1';
+    component.name = 'alpha';
+    component.title = 'پایه';
+    component.days_base = '30';
+    component.days_ceiling = '100';
+    component.calculator_code = 'script';
+
+    component.save();
+
+    const request = http.expectOne((req) => req.method === 'POST' && req.url === '/api/pricing-plan/save');
+
+    // the exception path of Docs/32: a camelCase business error on HTTP 400 —
+    // the message itself surfaces through the global toast pipeline
+    request.flush(
+      { code: 400, message: 'محدودهٔ روزهای پلن نامعتبر است!', developer: null },
+      { status: 400, statusText: 'Bad Request' },
+    );
+
+    expect(component.visible).toBeTrue();
+    expect(component.busy).toBeFalse();
+    http.expectNone((req) => req.method === 'GET' && req.url === '/api/pricing-plan/list');
+  });
+
   it('never asks to delete the website plan', () => {
     fixture.detectChanges();
     flush_init([plan_row({ name: 'website', isSystem: true })]);

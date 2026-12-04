@@ -267,14 +267,16 @@ class PricingPlanApplication(
     /// <summary>
     /// The pair contract of <c>CK_PricingPlan_*</c>: both values or neither,
     /// a positive base, a multiple ceiling within the column bounds — plus
-    /// <c>CK_PricingPlan_SomeAxis</c>: at least one axis set.
+    /// <c>CK_PricingPlan_SomeAxis</c>: at least one axis set. The user
+    /// message names the axis in Persian; the dev-only detail stays English
+    /// (the two-level model of Docs/32).
     /// </summary>
     private static void EnsureAxisPairs(SavePricingPlanModel model)
     {
-        EnsurePair(model.DaysBase, model.DaysCeiling, MaxDaysCeiling, "روزهای");
-        EnsurePair(model.TrafficBase, model.TrafficCeiling, long.MaxValue, "ترافیک");
-        EnsurePair(model.ConnectionsBase, model.ConnectionsCeiling, MaxByteCeiling, "اتصال‌های");
-        EnsurePair(model.BandwidthBase, model.BandwidthCeiling, MaxByteCeiling, "پهنای‌باند");
+        EnsurePair(model.DaysBase, model.DaysCeiling, MaxDaysCeiling, "روزهای", "Days");
+        EnsurePair(model.TrafficBase, model.TrafficCeiling, long.MaxValue, "ترافیک", "Traffic");
+        EnsurePair(model.ConnectionsBase, model.ConnectionsCeiling, MaxByteCeiling, "اتصال‌های", "Connections");
+        EnsurePair(model.BandwidthBase, model.BandwidthCeiling, MaxByteCeiling, "پهنای‌باند", "Bandwidth");
 
         if (model.DaysBase is null && model.TrafficBase is null
             && model.ConnectionsBase is null && model.BandwidthBase is null)
@@ -284,7 +286,7 @@ class PricingPlanApplication(
         }
     }
 
-    private static void EnsurePair(int? @base, int? ceiling, int max_ceiling, string axis_title)
+    private static void EnsurePair(int? @base, int? ceiling, int max_ceiling, string axis_title, string axis_name)
     {
         if (@base is null && ceiling is null) return;
 
@@ -294,11 +296,11 @@ class PricingPlanApplication(
             || ceiling > max_ceiling)
         {
             throw new UserException($"محدودهٔ {axis_title} پلن نامعتبر است!",
-                $"Invalid axis pair {axis_title}: base={@base}, ceiling={ceiling}, max ceiling={max_ceiling} (Docs/33).");
+                $"Invalid {axis_name} axis pair: base={@base}, ceiling={ceiling}, max ceiling={max_ceiling} (Docs/33).");
         }
     }
 
-    private static void EnsurePair(long? @base, long? ceiling, long max_ceiling, string axis_title)
+    private static void EnsurePair(long? @base, long? ceiling, long max_ceiling, string axis_title, string axis_name)
     {
         if (@base is null && ceiling is null) return;
 
@@ -308,7 +310,7 @@ class PricingPlanApplication(
             || ceiling > max_ceiling)
         {
             throw new UserException($"محدودهٔ {axis_title} پلن نامعتبر است!",
-                $"Invalid axis pair {axis_title}: base={@base}, ceiling={ceiling} (Docs/33).");
+                $"Invalid {axis_name} axis pair: base={@base}, ceiling={ceiling} (Docs/33).");
         }
     }
 
