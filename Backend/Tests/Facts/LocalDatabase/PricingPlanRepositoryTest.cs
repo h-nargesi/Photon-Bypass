@@ -4,6 +4,7 @@ using Microsoft.Data.SqlClient;
 using Microsoft.Extensions.DependencyInjection;
 using PhotonBypass.Domain.Account;
 using PhotonBypass.Domain.Account.Entity;
+using PhotonBypass.Domain.Account.Model;
 using PhotonBypass.Domain.Plan;
 using PhotonBypass.Domain.Plan.Entity;
 using PhotonBypass.Domain.Servers;
@@ -11,6 +12,7 @@ using PhotonBypass.Domain.Servers.Entity;
 using PhotonBypass.Infra.Repository.DbContext;
 using PhotonBypass.Test.Initializer;
 using PhotonBypass.Test.Initializer.OutSourceManager;
+using PhotonBypass.Tools;
 
 namespace PhotonBypass.Test.Facts.LocalDatabase;
 
@@ -141,6 +143,108 @@ public class PricingPlanRepositoryTest : OutSourceLevelServiceInitializer
         var bandwidth_error = await Record.ExceptionAsync(() => plans.Save(too_much_bandwidth));
 
         bandwidth_error.Should().BeOfType<SqlException>().Which.Message.Should().Contain("CK_PricingPlan_AxisRanges");
+    }
+
+    [Fact]
+    public async Task AdminCatalog_ReplacesTheRealmSetAtomically_AndReadsTheInvoiceGuard()
+    {
+        using var scope = App.Services.CreateScope();
+        await scope.Register<LocalDatabaseInitializer>(TestPackage, this);
+
+        var provider = scope.ServiceProvider;
+        var plans = provider.GetRequiredService<IPricingPlanRepository>();
+        var groups = provider.GetRequiredService<IUserGroupRepository>();
+        var realms = provider.GetRequiredService<IRealmRepository>();
+
+        var website = (await groups.GetByCode(UserGroupEntity.WebsiteCode))!;
+        var suffix = Guid.NewGuid().ToString("N")[..10];
+
+        var home = new RealmEntity { Name = "R" + suffix[..8] };
+        var away = new RealmEntity { Name = "S" + suffix[..8] };
+
+        await realms.Save([home, away]);
+
+        var plan = new PricingPlanEntity
+        {
+            GroupId = website.Id,
+            Name = "cat-" + suffix,
+            Title = "کاتالوگ",
+            Description = "",
+            CalculatorCode = WebsitePlanCalculator.Source,
+            ConnectionsBase = 1,
+            ConnectionsCeiling = 8,
+        };
+
+        var other = new PricingPlanEntity
+        {
+            GroupId = website.Id,
+            Name = "oth-" + suffix,
+            Title = "دوم",
+            Description = "",
+            CalculatorCode = WebsitePlanCalculator.Source,
+            DaysBase = 30,
+            DaysCeiling = 90,
+        };
+
+        await plans.Save([plan, other]);
+
+        // the batch read answers only the asked plans; a plan without rows is missing
+        (await plans.GetRealms([plan.Id, other.Id])).Should().BeEmpty();
+
+        // whole-set replace: the duplicate realm id is dropped, not inserted twice
+        await plans.ReplaceRealms(plan.Id, [home.Id, home.Id, away.Id]);
+
+        (await plans.GetRealms([plan.Id, other.Id]))[plan.Id].Should().BeEquivalentTo([home.Id, away.Id]);
+        (await plans.GetRealms([other.Id])).Should().BeEmpty();
+
+        await plans.ReplaceRealms(plan.Id, [away.Id]);
+
+        (await plans.GetRealms([plan.Id])).Should().BeEquivalentTo(new Dictionary<int, List<int>> { [plan.Id] = [away.Id] });
+
+        // a replace inside a rolled-back transaction persists nothing
+        await plans.DbContext.BeginTransactionAsync();
+        await plans.ReplaceRealms(plan.Id, [home.Id]);
+        await plans.DbContext.RollbackAsync();
+
+        (await plans.GetRealms([plan.Id]))[plan.Id].Should().BeEquivalentTo([away.Id]);
+
+        // the delete guard: Invoice.PlanId has no FK, so the check is the only guard
+        (await plans.AnyInvoice(plan.Id)).Should().BeFalse();
+
+        var user = new PanelUserEntity
+        {
+            Username = "pl" + suffix,
+            Password = PasswordHasher.Hash("password"),
+            UserType = UserTypes.AllowSelfService,
+        };
+
+        await provider.GetRequiredService<IPanelUserRepository>().Save(user);
+
+        var invoices = provider.GetRequiredService<IInvoiceRepository>();
+
+        await invoices.Insert(new InvoiceEntity
+        {
+            Code = await invoices.GenerateNewInvoiceCode(),
+            UserId = user.Id,
+            Kind = InvoiceKind.Plan,
+            Title = "T-plan-crud",
+            TotalPrice = 100,
+            WalletDeduction = 0,
+            Payable = 100,
+            Status = BalanceStatus.Pending,
+            PlanId = plan.Id,
+        });
+
+        (await plans.AnyInvoice(plan.Id)).Should().BeTrue();
+        (await plans.AnyInvoice(other.Id)).Should().BeFalse();
+
+        // a plan deleted after its realm rows were cleared never trips
+        // FK_PricingPlanRealm_PlanId
+        await plans.ReplaceRealms(other.Id, [home.Id]);
+        await plans.Delete(other);
+
+        (await plans.GetById(other.Id)).Should().BeNull();
+        (await plans.GetById(plan.Id)).Should().NotBeNull();
     }
 
     /// <summary>Compares script text token-wise: the seed literal keeps the indentation of its SQL file.</summary>
