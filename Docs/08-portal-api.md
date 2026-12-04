@@ -22,16 +22,17 @@
 
 - `ResultHandlerController` (`Backend/Portal/Basical/ResultHandlerController.cs:12`) کلاس پایه‌ی همه‌ی کنترلرها (به‌جز `BasicsController` که مستقیم `ControllerBase` را استفاده می‌کند).
 - **`LoadJobContext(string? target)`** (`:18`): `Username` را از Identity، `Target` را از پارامتر (یا همان Username) می‌گذارد؛ اگر `target` متفاوت از کاربر باشد، `IAccessService.CheckAccess` را می‌زند و در صورت رد، `UserException(403)` پرتاب می‌کند. همیشه `JobContext.Target` را بخوانید، نه query خام.
-- **`ApiResult`** (`Shared/Result/ApiResult.cs`): `Code` (short)، `Message` (نمایش به کاربر)، `Developer` (فقط dev)، `MessageMethod`، و در نسخه‌ی generic، `Data`.
+- **`ApiResult`** (`Shared/Result/ApiResult.cs`): `Code` (short)، `Message` (نمایش به کاربر)، `Developer` (فقط dev)، و در نسخه‌ی generic، `Data`. `MessageMethod` حذف شد (prop مرده — Docs/32). هر دو کانال پاسخ (in-band کنترلر و مسیر exception) یکسان camelCase سریال می‌شوند (Docs/32 D2): `{"code":400,"message":"…","developer":null}`.
 - کمکی‌های static روی کنترلر پایه: `SafeApiResult` (null → 204)، `UnauthorizedApiResult` (401)، `BadRequestApiResult`.
 
 ## Exception middleware
 
-`Backend/Portal/Basical/ExceptionHandlingMiddleware.cs`:
-- نسخه‌ی Production: خطا را به `ApiResult` با کد HTTP مناسب تبدیل می‌کند؛ پیام عمومی `"خطای غیرمنتظره‌ای رخ داده است!"`.
-- نسخه‌ی Development (`ExceptionHandlingMiddlewareInDevelopment`): علاوه بر موارد بالا، `Developer` را با `Message + StackTrace` پر می‌کند.
-- `UserException` → کد از `HttpCode` یا `400`، پیام از `UserMessage`.
-- سایر استثناها → `500`.
+`Backend/Portal/Basical/ExceptionHandlingMiddleware.cs` — مدل دومرحله‌ای خطا (Docs/32 D1):
+- **business** = `UserException` → کد از `HttpCode` یا `400`، پیام فارسی امن از `UserMessage` → `Log.Warning`.
+- **system** = هر استثنای دیگر → `500` + پیام ثابت `"خطای غیرمنتظره‌ای رخ داده است!"` → `Log.Error`.
+- سطح لاگ از کلاس استثنا تعیین می‌شود (Docs/32 D4)، نه از `Code`.
+- بدنه با `JsonOptions` حل‌شده از `RequestServices` (همان سریال‌کننده‌ی کنترلرها؛ fallback `JsonSerializerDefaults.Web`) سریال می‌شود — پاسخ exception-path هم camelCase است و فرانت `code`/`message` را می‌خواند.
+- نسخه‌ی Development (`ExceptionHandlingMiddlewareInDevelopment`): علاوه بر موارد بالا، `Developer` را با `Message + StackTrace + زنجیره‌ی inner` پر می‌کند — فقط در body محیط Development، UI رندرش نمی‌کند.
 - انتخاب نسخه بسته به `app.Environment.IsDevelopment()` در `Program.cs`.
 
 ## Endpoint table (جدول endpointها)
