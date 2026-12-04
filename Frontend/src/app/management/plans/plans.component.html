@@ -244,6 +244,11 @@
               <dd class="ltr-end">
                 {{ quote.bandwidth == null ? ("management.plans.tester.unlimited" | translate) : print_axis(quote.bandwidth) }}
               </dd>
+
+              <dt>{{ "management.plans.tester.bandwidth-burst" | translate }}</dt>
+              <dd class="ltr-end">
+                {{ quote.bandwidthBurst == null ? ("management.plans.tester.no-burst" | translate) : print_axis(quote.bandwidthBurst) }}
+              </dd>
             </dl>
           </div>
         }

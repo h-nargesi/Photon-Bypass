@@ -340,6 +340,38 @@ describe('PlansComponent', () => {
     expect(fixture.nativeElement.textContent).not.toContain('45');
   });
 
+  it('the burst axis of the probe prints its number, null means no burst', () => {
+    fixture.detectChanges();
+    flush_init([plan_row()]);
+    fixture.detectChanges();
+
+    component.openEdit(component.rows[0]);
+    component.tester_open = true;
+
+    component.run_test();
+
+    const request = http.expectOne((req) => req.method === 'POST' && req.url === '/api/pricing-plan/test');
+    // a combined plan (Docs/36): base 4 / burst 8
+    request.flush(
+      { code: 200, data: { price: 120_000, days: 30, bandwidth: 4, bandwidthBurst: 8 } },
+      ok,
+    );
+    fixture.detectChanges();
+
+    // the set burst keeps Persian digits like every plain axis
+    expect(fixture.nativeElement.textContent).toContain('۸');
+    expect(component.quote?.bandwidthBurst).toBe(8);
+
+    // and a burst-less quote prints the label, never a number
+    component.run_test();
+    const plain = http.expectOne((req) => req.method === 'POST' && req.url === '/api/pricing-plan/test');
+    plain.flush({ code: 200, data: { price: 120, days: 30, bandwidth: 4, bandwidthBurst: null } }, ok);
+    fixture.detectChanges();
+
+    expect(fixture.nativeElement.textContent).toContain('بدون burst');
+    expect(fixture.nativeElement.textContent).not.toContain('۸');
+  });
+
   it('a failed probe clears the result panel through the global toast', () => {
     fixture.detectChanges();
     flush_init([plan_row()]);

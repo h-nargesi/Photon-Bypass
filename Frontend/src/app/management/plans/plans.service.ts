@@ -68,13 +68,15 @@ export interface TestCalculatorModel {
 }
 
 /// Calculator tester result (`PlanQuote`, Docs/33 D10). Traffic is bytes on
-/// the wire; null on a limit axis means unlimited.
+/// the wire; null on a limit axis means unlimited, null on the burst means
+/// no burst (Docs/36 D2).
 export interface PlanQuote {
   price: number;
   days?: number | null;
   connections?: number | null;
   trafficBytes?: number | null;
   bandwidth?: number | null;
+  bandwidthBurst?: number | null;
 }
 
 /// Admin pricing-plan CRUD API (Docs/33) plus the realm picker of its form.

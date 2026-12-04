@@ -394,7 +394,9 @@
       "result": "نتیجهٔ محاسبه‌گر",
       "price": "قیمت",
       "traffic": "ترافیک",
-      "unlimited": "نامحدود"
+      "unlimited": "نامحدود",
+      "bandwidth-burst": "پهنای‌باند burst",
+      "no-burst": "بدون burst"
     }
   }
 }
