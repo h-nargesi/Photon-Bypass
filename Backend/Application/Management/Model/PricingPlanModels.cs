@@ -88,3 +88,35 @@ public class SavePricingPlanModel
     /// <summary>Null and empty are the same: every realm.</summary>
     public List<int>? RealmIds { get; set; }
 }
+
+/// <summary>
+/// Payload of the plan editor's calculator tester (Docs/33 D10): the draft
+/// script of the textarea plus the input the admin probes it with. The
+/// traffic fields are bytes on the wire; a null field means unset.
+/// </summary>
+public class TestPricingPlanModel
+{
+    public string? CalculatorCode { get; set; }
+
+    /// <summary>The group whose code the script reads; resolved server-side like on save.</summary>
+    public int? GroupId { get; set; }
+
+    /// <summary>The edited plan's id; 0 while the plan is being created.</summary>
+    public int? PlanId { get; set; }
+
+    public int? Users { get; set; }
+
+    public int? Days { get; set; }
+
+    public long? TrafficBytes { get; set; }
+
+    public int? Bandwidth { get; set; }
+
+    public int? StateUsers { get; set; }
+
+    public int? StateDays { get; set; }
+
+    public long? StateTrafficBytes { get; set; }
+
+    public int? StateBandwidth { get; set; }
+}

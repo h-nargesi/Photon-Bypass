@@ -157,6 +157,98 @@
       <textarea cFormControl rows="12" class="ltr font-monospace" [(ngModel)]="calculator_code"></textarea>
     </div>
     <div class="text-body-secondary small">{{ "management.plans.fields.calculator-hint" | translate }}</div>
+
+    <div class="mt-3">
+      <button cButton color="secondary" size="sm" [disabled]="testing" (click)="tester_open = !tester_open">
+        {{ "management.plans.tester.open" | translate }}
+      </button>
+    </div>
+
+    @if (tester_open) {
+      <div class="border rounded p-3 mt-2">
+        <div class="text-body-secondary small mb-2">{{ "management.plans.tester.hint" | translate }}</div>
+        <div class="text-body-secondary small mb-2 ltr font-monospace">
+          {{ "management.plans.tester.context" | translate }}: #{{ tester_plan_id }} · {{ tester_group_code }}
+        </div>
+
+        <div class="row ltr">
+          <div class="col-3">
+            <label class="form-label small" for="test-users">{{ "management.plans.fields.connections" | translate }}</label>
+            <input id="test-users" cFormControl type="number" min="1" placeholder="—" [(ngModel)]="test_users" />
+          </div>
+          <div class="col-3">
+            <label class="form-label small" for="test-days">{{ "management.plans.fields.days" | translate }}</label>
+            <input id="test-days" cFormControl type="number" min="1" placeholder="—" [(ngModel)]="test_days" />
+          </div>
+          <div class="col-3">
+            <label class="form-label small" for="test-traffic">{{ "management.plans.fields.traffic" | translate }}</label>
+            <input id="test-traffic" cFormControl type="number" min="1" placeholder="—" [(ngModel)]="test_traffic" />
+          </div>
+          <div class="col-3">
+            <label class="form-label small" for="test-bandwidth">{{ "management.plans.fields.bandwidth" | translate }}</label>
+            <input id="test-bandwidth" cFormControl type="number" min="1" placeholder="—" [(ngModel)]="test_bandwidth" />
+          </div>
+        </div>
+
+        <div class="text-body-secondary small mt-3">{{ "management.plans.tester.state" | translate }}</div>
+        <div class="row ltr mt-1">
+          <div class="col-3">
+            <input id="test-state-users" cFormControl type="number" min="1" placeholder="—" [(ngModel)]="test_state_users" />
+          </div>
+          <div class="col-3">
+            <input id="test-state-days" cFormControl type="number" min="1" placeholder="—" [(ngModel)]="test_state_days" />
+          </div>
+          <div class="col-3">
+            <input id="test-state-traffic" cFormControl type="number" min="1" placeholder="—" [(ngModel)]="test_state_traffic" />
+          </div>
+          <div class="col-3">
+            <input id="test-state-bandwidth" cFormControl type="number" min="1" placeholder="—" [(ngModel)]="test_state_bandwidth" />
+          </div>
+        </div>
+
+        <div class="d-flex justify-content-end mt-3">
+          <button
+            cButton
+            color="primary"
+            size="sm"
+            [disabled]="testing || !group || !calculator_code.trim()"
+            (click)="run_test()"
+          >
+            {{ "management.plans.tester.run" | translate }}
+          </button>
+        </div>
+
+        @if (quote) {
+          <div class="border-top mt-3 pt-3">
+            <div class="fw-bold mb-2">{{ "management.plans.tester.result" | translate }}</div>
+            <dl class="spec-list">
+              <dt>{{ "management.plans.tester.price" | translate }}</dt>
+              <dd class="ltr-end">{{ print_price(quote.price) }}</dd>
+
+              <dt>{{ "management.plans.fields.days" | translate }}</dt>
+              <dd class="ltr-end">
+                {{ quote.days == null ? ("management.plans.tester.unlimited" | translate) : print_axis(quote.days) }}
+              </dd>
+
+              <dt>{{ "management.plans.fields.connections" | translate }}</dt>
+              <dd class="ltr-end">
+                {{ quote.connections == null ? ("management.plans.tester.unlimited" | translate) : print_axis(quote.connections) }}
+              </dd>
+
+              <dt>{{ "management.plans.tester.traffic" | translate }}</dt>
+              <dd class="ltr-end">
+                {{ quote.trafficBytes == null ? ("management.plans.tester.unlimited" | translate) : print_traffic(quote.trafficBytes) }}
+              </dd>
+
+              <dt>{{ "management.plans.fields.bandwidth" | translate }}</dt>
+              <dd class="ltr-end">
+                {{ quote.bandwidth == null ? ("management.plans.tester.unlimited" | translate) : print_axis(quote.bandwidth) }}
+              </dd>
+            </dl>
+          </div>
+        }
+      </div>
+    }
   </c-modal-body>
   <c-modal-footer>
     <button cButton color="secondary" (click)="visible = false">

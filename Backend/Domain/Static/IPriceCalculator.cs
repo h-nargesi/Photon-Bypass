@@ -21,4 +21,13 @@ public interface IPriceCalculator
     /// keeps its first compiled script until the process restarts.
     /// </summary>
     void ValidateScript(string code);
+
+    /// <summary>
+    /// The calculator tester of the plan editor (Docs/33 D10): compiles the
+    /// draft script of the textarea once, uncached — like
+    /// <see cref="ValidateScript"/>, it never touches the per-plan calculator
+    /// cache — runs it with the given input and checks the output against
+    /// the contract, so the admin sees exactly what a purchase would accept.
+    /// </summary>
+    Task<PlanQuote> TestScript(string code, PlanCalcInput input);
 }

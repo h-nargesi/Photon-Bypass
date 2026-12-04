@@ -295,6 +295,97 @@ public class PriceCalculatorTest : UnitLevelServiceInitializer
         Assert.Same(live, calculator.GetCalculator(WebsitePlan, WebsitePlanCalculator.Source));
     }
 
+    /// <summary>Reads every axis of the input, so the tester result reflects what the script received.</summary>
+    private const string EchoScript = """
+        using PhotonBypass.Domain.Plan;
+
+        public class Calculator : IPlanCalculator
+        {
+            public PlanQuote Compute(PlanCalcInput input)
+            {
+                return new PlanQuote
+                {
+                    Price = (input.GroupCode == "website" ? 500 : 0) + (input.Users ?? 0) * 10 + (input.StateUsers ?? 0),
+                    Days = (short?)(input.Days ?? 30),
+                    Connections = (byte?)(input.Users ?? 1),
+                    TrafficBytes = input.TrafficBytes,
+                    Bandwidth = input.Bandwidth,
+                };
+            }
+        }
+        """;
+
+    [Fact]
+    public async Task TestScript_ReturnsTheQuoteAndStampsThePlanIdOfTheInput()
+    {
+        using var scope = App.Services.CreateScope();
+        var calculator = scope.ServiceProvider.GetRequiredService<IPriceCalculator>();
+
+        var quote = await calculator.TestScript(EchoScript, new PlanCalcInput
+        {
+            PlanId = 77,
+            GroupCode = "website",
+            Users = 3,
+            Days = 45,
+            TrafficBytes = 25L * 1073741824,
+            Bandwidth = 10,
+            StateUsers = 2,
+        });
+
+        Assert.Equal(532, quote.Price);
+        Assert.Equal((short)45, quote.Days);
+        Assert.Equal((byte)3, quote.Connections);
+        Assert.Equal(25L * 1073741824, quote.TrafficBytes);
+        Assert.Equal(10, quote.Bandwidth);
+        // the host stamps the plan id, never the script
+        Assert.Equal(77, quote.PlanId);
+    }
+
+    [Fact]
+    public async Task TestScript_InvalidOutput_IsAContractError()
+    {
+        using var scope = App.Services.CreateScope();
+        var calculator = scope.ServiceProvider.GetRequiredService<IPriceCalculator>();
+
+        var error = await Assert.ThrowsAsync<UserException>(() =>
+            calculator.TestScript(Script("Price = 1, Days = 0, Connections = null, TrafficBytes = null, Bandwidth = null"),
+                Input(1, 25L * 1073741824)));
+
+        Assert.Equal("خروجی محاسبه‌گر پلن نامعتبر است!", error.UserMessage);
+    }
+
+    [Fact]
+    public async Task TestScript_BrokenCode_IsACompileError()
+    {
+        using var scope = App.Services.CreateScope();
+        var calculator = scope.ServiceProvider.GetRequiredService<IPriceCalculator>();
+
+        var error = await Assert.ThrowsAsync<UserException>(() =>
+            calculator.TestScript("this is not valid c#", Input(1, 25L * 1073741824)));
+
+        Assert.Equal("کد محاسبه‌گر پلن کامپایل نشد!", error.UserMessage);
+        Assert.Contains("CS1002", error.Message);
+    }
+
+    [Fact]
+    public async Task TestScript_NeverDisturbsThePerPlanCache()
+    {
+        using var scope = App.Services.CreateScope();
+        var calculator = scope.ServiceProvider.GetRequiredService<IPriceCalculator>();
+
+        // the plan's live calculator is compiled first; testing a different
+        // script afterwards must neither replace it (Docs/33 D10) nor report
+        // a script change
+        var live = calculator.GetCalculator(WebsitePlan, WebsitePlanCalculator.Source);
+
+        var quote = await calculator.TestScript(
+            Script("Price = 7, Days = null, Connections = null, TrafficBytes = null, Bandwidth = null"),
+            Input(1, 25L * 1073741824));
+
+        Assert.Equal(7, quote.Price);
+        Assert.Same(live, calculator.GetCalculator(WebsitePlan, WebsitePlanCalculator.Source));
+    }
+
     [Fact]
     public void WebsiteScript_SeedMirrorMatchesSource()
     {

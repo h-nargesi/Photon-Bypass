@@ -27,8 +27,8 @@ import {
   InputGroupTextDirective,
   RowComponent,
 } from '@coreui/angular';
-import { EventType, HistoryRecord } from '../@models';
-import { TranslationPipe, UserService, printMoney } from '../@services';
+import { EventCategory, EventType, HistoryRecord } from '../@models';
+import { TranslationPipe, TranslationService, UserService, printMoney } from '../@services';
 import { HistoryService } from './history.service';
 
 import { MatDatepickerModule } from '@angular/material/datepicker';
@@ -89,7 +89,8 @@ export class HistoryComponent implements AfterViewInit {
 
   constructor(
     private readonly service: HistoryService,
-    private readonly user_service: UserService
+    private readonly user_service: UserService,
+    private readonly translation: TranslationService
   ) {}
 
   private readonly destroy_ref = inject(DestroyRef);
@@ -136,6 +137,15 @@ export class HistoryComponent implements AfterViewInit {
 
   getColor(type: EventType): string {
     return COLORS[type];
+  }
+
+  /// the category cell prints the enum's label, never its number: the API
+  /// serializes `EventCategory` as a raw number, so the key is built from
+  /// the enum's member name like the wallet page does for its statuses
+  categoryTitle(row: HistoryRecord): string {
+    return this.translation.translate(
+      'history.category.' + EventCategory[row.category]
+    );
   }
 }
 

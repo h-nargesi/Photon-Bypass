@@ -3,6 +3,7 @@ import { HttpTestingController, provideHttpClientTesting } from '@angular/common
 import { ComponentFixture, TestBed } from '@angular/core/testing';
 import { provideNoopAnimations } from '@angular/platform-browser/animations';
 import { provideRouter } from '@angular/router';
+import { EventCategory, HistoryRecord } from '../@models';
 import { UserService } from '../@services';
 import { API_BASE_URL } from '../@services/api-services/models/app-base-path';
 import { HistoryComponent } from './history.component';
@@ -62,6 +63,16 @@ describe('HistoryComponent', () => {
     );
     await promise;
   }
+
+  it('renders the numeric category enum as its Persian label', () => {
+    const record = (category: EventCategory): HistoryRecord =>
+      ({ category }) as HistoryRecord;
+
+    expect(component.categoryTitle(record(EventCategory.Security))).toBe('امنیت');
+    expect(component.categoryTitle(record(EventCategory.Transaction))).toBe('تراکنش');
+    expect(component.categoryTitle(record(EventCategory.Renewal))).toBe('تمدید');
+    expect(component.categoryTitle(record(EventCategory.Action))).toBe('عملیات');
+  });
 
   it('loads history without date filters by default', async () => {
     fixture.detectChanges();
