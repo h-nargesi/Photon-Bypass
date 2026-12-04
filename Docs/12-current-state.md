@@ -15,6 +15,7 @@
 - **کانال تلگرام (Docs/21)**: آداپتور واقعی `ISocialMediaService` با انتخاب runtime کانال (`SocialMediaOptions:Channel`)، اتصال chat با کد یک‌بارمصرف و دیپ‌لینک (`TelegramLink` + poller)، کد بازیابی/هشدارها به chat متصل (تلگرام‌اول، fallback ایمیل)، endpointهای پروفایل `telegram-link` و کارت اتصال فرانت. پیش‌فرض `Channel=None` (no-op) — فعال‌سازی استقرار: Docs/19 §۳-الف.
 - **`PriceCalculator`** پویا (Roslyn): اسکریپت `PricingPlan.CalculatorCode` قرارداد typed `IPlanCalculator.Compute(PlanCalcInput) → PlanQuote` را پیاده می‌کند و یک‌بار per plan per process کامپایل می‌شود — ویرایش اسکریپت تا restart اعمال نمی‌شود (`Docs/05`، `Docs/29`).
 - **Frontend**: صفحات اصلی Home/Login/Register/Forgot/Reset/Dashboard/History/Edit/Change-pass/Renewal/Payment + صفحات مدیریتی نقش‌دار `/users` `/servers` `/wallet` `/receipts` (Docs/20 فاز ۶؛ receipts lazy، Docs/15 فاز بررسی).
+- **CRUD ادمین پلن خرید (Docs/32)**: صفحهٔ `/plans` + `/api/pricing-plan` (`list`/`save`/`delete`)؛ اعتبارسنجی اسکریپت هنگام ذخیره (`ValidateScript`، بدون کش)؛ جایگزینی کامل قلمروها در تراکنش؛ گاردهای حذف (پلن website / فاکتور).
 - **پنل مدیریت نقش‌دار (Docs/20)**: `AccountRole` + وضعیت دو-محوری `PanelUserStatus`/`VpnAccountStatus` (Docs/22 D12) + policyهای Manager/Admin، مدیریت کاربران، CRUD سرورها، تراکنش شفاف/تاریخچه کیف پول ادمین، غیرفعال‌سازی دووضعیتی — همه روی هاست واحد Portal.
 - **سوییچر اکانت + احیا (Docs/31)**: لاگین/`get-user`/`full-info`/`vpn/accounts` همهٔ اکانت‌ها را با یک کوئری overview برمی‌گردانند (`Deactivated` هم هست — هدف تمدید احیا) + پرچم مشتق `planExhausted`؛ بج وضعیت (چهار وضعیت + «اتمام پلن») در منوی هدر و ردیف/کارت اکانت مدیریت؛ تمدید اکانت `Deactivated` آن را احیا می‌کند (CAS + re-provision)؛ داشبورد برای انتخاب غیر-Active نمای محدود می‌گیرد.
 - **MSSQL schema + `TotalPlanState` view** (`Docs/09`).
@@ -55,14 +56,14 @@
 
 در `README.md:298` به‌عنوان فاز ۵ لیست شده؛ در دکمه‌ی Login اشاره شده (`README.md:103`). هنوز پیاده‌سازی نشده.
 
-### انتخاب پلن در فرم خرید (ایده ۱، بخش ۲) — شکاف شناخته‌شده
+### انتخاب پلن در فرم خرید (ایده ۱، بخش ۲) — باز مانده
 
-مدل پلن و نقل‌قول روی فاکتور پیاده شده‌اند (Docs/29)، ولی مشتری هنوز پلن را انتخاب نمی‌کند:
+مدل پلن و نقل‌قول روی فاکتور پیاده شده‌اند (Docs/29)، و **CRUD ادمین پلن هم پیاده شد** (Docs/32: صفحهٔ `/plans` + `/api/pricing-plan`، اعتبارسنجی اسکریپت هنگام ذخیره با `ValidateScript`). فقط انتخاب پلن توسط مشتری باقی مانده:
 
-- **چه چیزی هست**: درخواست‌های `estimate`/`renewal`/`new-account` فیلد اختیاری `PlanId` را می‌پذیرند. `null` یعنی گروه قیمت باید دقیقاً یک پلن فعال داشته باشد؛ با چند پلن، خرید با «پلن خرید مشخص نشده است!» رد می‌شود (به‌جای انتخاب خاموش). `IPricingPlanRepository.GetForPurchase` فهرست پلن‌های فعال گروه را بدون اسکریپت برای همین فهرست آماده می‌کند.
-- **چه چیزی نیست**: endpoint فهرست پلن‌ها برای فرم، picker پلن در `renewal.component` (فرم هنوز لیست ثابت روز/ترافیک را نشان می‌دهد)، و CRUD پلن برای ادمین (پلن‌ها فقط با SQL seed می‌شوند؛ اعتبارسنجی اسکریپت فقط در startup و در اولین خرید انجام می‌شود).
+- **چه چیزی هست**: درخواست‌های `estimate`/`renewal`/`new-account` فیلد اختیاری `PlanId` را می‌پذیرند. `null` یعنی گروه قیمت باید دقیقاً یک پلن فعال داشته باشد؛ با چند پلن، خرید با «پلن خرید مشخص نشده است!» رد می‌شود (به‌جای انتخاب خاموش). `IPricingPlanRepository.GetForPurchase` فهرست پلن‌های فعال گروه را بدون اسکریپت برای همین فهرست آماده می‌کند. ادمین می‌تواند از `/plans` چند پلن فعال در یک گروه بسازد (گارد «یک پلن فعال» عمداً گذاشته نشد — Docs/32 D2).
+- **چه چیزی نیست**: endpoint فهرست پلن‌ها برای فرم خرید مشتری و picker پلن در `renewal.component` (فرم هنوز لیست ثابت روز/ترافیک را نشان می‌دهد).
 - **تا آن زمان**: هر گروه دقیقاً یک پلن فعال داشته باشد (گروه `website` همین‌طور است).
-- **نقطه‌ی شروع**: `PlanPurchase.List` + `PricingPlanChoice` برای endpoint فهرست؛ `PlanPurchase.Quote` از قبل `plan_id` را می‌فهمد؛ `IPriceCalculator.GetCalculator` برای «اعتبارسنجی هنگام ذخیرهٔ پلن» آماده است. ردیابی در `Architecture/TODO.md`.
+- **نقطه‌ی شروع (طرح جلسهٔ بعدی، Docs/32 D1)**: تمدید اکانت stale قلمرو **و** پلن را با هم انتخاب می‌کند؛ تمدید عادی فقط پلن؛ انتخاب پلن با **کارت** نه combobox. `PlanPurchase.List` + `PricingPlanChoice` برای endpoint فهرست؛ `PlanPurchase.Quote` از قبل `plan_id` را می‌فهمد. ردیابی در `Architecture/TODO.md`.
 
 ## Mapping to `Architecture/TODO.md`
 
