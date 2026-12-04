@@ -39,6 +39,7 @@
 | 28 | [Docs/28-pricing-groups.md](28-pricing-groups.md) | گروه‌های کاربری (ایده ۱، بخش ۱): عضویت هنگام ساخت، آستانه روی گروه صاحب کیف، حذف خواندن `OldUser`. |
 | 29 | [Docs/29-pricing-plans.md](29-pricing-plans.md) | پلن خرید، نقل‌قول فاکتور، و پرداخت ادمین از کیف کاربر هدف. |
 | 30 | [Docs/30-idea-1-execution.md](30-idea-1-execution.md) | طرح اجرای ایده ۱: تصمیم‌های بسته، چهار بخش، و وضعیت پیاده‌سازی روی شاخهٔ `pricing-policy`. |
+| 31 | [Docs/31-account-switcher-statuses-revival.md](31-account-switcher-statuses-revival.md) | سوییچر اکانت: فهرست همهٔ اکانت‌ها (D1)، وضعیت مشتق «اتمام پلن» (D2)، احیا با تمدید برای `Deactivated` و اصلاح Docs/22 D12 (D3)، ناحیهٔ دسترسی (D4) و نمای محدود داشبورد (D5). |
 
 ## Read this file when…
 

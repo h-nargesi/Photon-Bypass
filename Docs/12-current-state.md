@@ -16,6 +16,7 @@
 - **`PriceCalculator`** پویا (Roslyn): اسکریپت `PricingPlan.CalculatorCode` قرارداد typed `IPlanCalculator.Compute(PlanCalcInput) → PlanQuote` را پیاده می‌کند و یک‌بار per plan per process کامپایل می‌شود — ویرایش اسکریپت تا restart اعمال نمی‌شود (`Docs/05`، `Docs/29`).
 - **Frontend**: صفحات اصلی Home/Login/Register/Forgot/Reset/Dashboard/History/Edit/Change-pass/Renewal/Payment + صفحات مدیریتی نقش‌دار `/users` `/servers` `/wallet` `/receipts` (Docs/20 فاز ۶؛ receipts lazy، Docs/15 فاز بررسی).
 - **پنل مدیریت نقش‌دار (Docs/20)**: `AccountRole` + وضعیت دو-محوری `PanelUserStatus`/`VpnAccountStatus` (Docs/22 D12) + policyهای Manager/Admin، مدیریت کاربران، CRUD سرورها، تراکنش شفاف/تاریخچه کیف پول ادمین، غیرفعال‌سازی دووضعیتی — همه روی هاست واحد Portal.
+- **سوییچر اکانت + احیا (Docs/31)**: لاگین/`get-user`/`full-info`/`vpn/accounts` همهٔ اکانت‌ها را با یک کوئری overview برمی‌گردانند (`Deactivated` هم هست — هدف تمدید احیا) + پرچم مشتق `planExhausted`؛ بج وضعیت (چهار وضعیت + «اتمام پلن») در منوی هدر و ردیف/کارت اکانت مدیریت؛ تمدید اکانت `Deactivated` آن را احیا می‌کند (CAS + re-provision)؛ داشبورد برای انتخاب غیر-Active نمای محدود می‌گیرد.
 - **MSSQL schema + `TotalPlanState` view** (`Docs/09`).
 
 ## Stub / incomplete (نیمه‌کاره)
