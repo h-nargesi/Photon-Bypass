@@ -76,9 +76,29 @@ public class PricingPlanRepositoryTest : OutSourceLevelServiceInitializer
         // the list carries no script and honours the realm: the realm-bound
         // plan is offered on its realm only, the realm-less seed everywhere,
         // the inactive plan nowhere
-        (await plans.GetForPurchase(website.Id, home.Id)).Select(plan => plan.Name).Should().BeEquivalentTo(["website", "home-only"]);
+        var home_realm_plans = await plans.GetForPurchase(website.Id, home.Id);
+        home_realm_plans.Select(plan => plan.Name).Should().BeEquivalentTo(["website", "home-only"]);
         (await plans.GetForPurchase(website.Id, away.Id)).Select(plan => plan.Name).Should().BeEquivalentTo(["website"]);
         (await plans.GetForPurchase(website.Id, null)).Select(plan => plan.Name).Should().BeEquivalentTo(["website", "home-only"]);
+
+        // the list rides the axis bounds along (Docs/34 D2) so the form can
+        // build its menus: the seed constrains traffic and connections and
+        // leaves days open; the realm-bound plan constrains connections only
+        var seed_choice = home_realm_plans.Single(plan => plan.Name == PricingPlanEntity.WebsiteName);
+        seed_choice.TrafficBase.Should().Be(25L * PhotonBypass.StaticValues.BytesInGigLong);
+        seed_choice.TrafficCeiling.Should().Be(300L * PhotonBypass.StaticValues.BytesInGigLong);
+        seed_choice.ConnectionsBase.Should().Be(1);
+        seed_choice.ConnectionsCeiling.Should().Be(8);
+        seed_choice.DaysBase.Should().BeNull();
+        seed_choice.DaysCeiling.Should().BeNull();
+        seed_choice.BandwidthBase.Should().BeNull();
+        seed_choice.BandwidthCeiling.Should().BeNull();
+
+        var home_only_choice = home_realm_plans.Single(plan => plan.Name == "home-only");
+        home_only_choice.ConnectionsBase.Should().Be(1);
+        home_only_choice.ConnectionsCeiling.Should().Be(8);
+        home_only_choice.TrafficBase.Should().BeNull();
+        home_only_choice.TrafficCeiling.Should().BeNull();
 
         var quoted = (await plans.GetForQuote(home_only.Id))!;
 

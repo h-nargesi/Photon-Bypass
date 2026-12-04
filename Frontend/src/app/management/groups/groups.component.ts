@@ -15,7 +15,7 @@ import {
   ModalTitleDirective,
 } from '@coreui/angular';
 import { ResultStatus } from '../../@models';
-import { TranslationPipe } from '../../@services';
+import { TranslationPipe, printMoney } from '../../@services';
 import { GroupsService, SaveUserGroup, UserGroupRow } from './groups.service';
 
 @Component({
@@ -40,6 +40,9 @@ import { GroupsService, SaveUserGroup, UserGroupRow } from './groups.service';
 })
 export class GroupsComponent implements OnInit {
   private readonly service = inject(GroupsService);
+
+  /// the threshold is money: print it through the shared Toman formatter
+  readonly printMoney = printMoney;
 
   readonly columns = ['code', 'title', 'threshold', 'actions'];
 

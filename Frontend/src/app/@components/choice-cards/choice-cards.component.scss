@@ -1,0 +1,28 @@
+.choice-card {
+  min-width: 10rem;
+  max-width: 16rem;
+  flex: 1 1 10rem;
+  padding: 1rem 1.25rem;
+  border: 1px solid var(--cui-border-color);
+  border-radius: 0.5rem;
+  background-color: var(--cui-card-background-color, var(--cui-body-bg));
+  color: var(--cui-body-color);
+
+  h6 {
+    margin-bottom: 0;
+  }
+
+  &.selected {
+    border-color: var(--cui-primary);
+    box-shadow: 0 0 0 1px var(--cui-primary);
+  }
+
+  &:not(:disabled):hover {
+    border-color: var(--cui-primary-text-emphasis, var(--cui-primary));
+  }
+
+  &:disabled {
+    opacity: 0.55;
+    cursor: not-allowed;
+  }
+}

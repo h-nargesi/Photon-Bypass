@@ -2,9 +2,12 @@ namespace PhotonBypass.Domain.Plan;
 
 /// <summary>
 /// The website group's calculator. Days follow the old traffic formula.
-/// Price is the catalog formula that used to live on the default price row.
-/// A traffic axis the plan leaves open comes back null (unlimited), never a
-/// zero-byte quota. Mirrored verbatim in <c>Database/LocalDatabase/PricingPlan.sql</c>.
+/// Price is the catalog formula that used to live on the default price row,
+/// in Toman (Docs/35 money unit standard). A traffic axis the plan leaves
+/// open comes back null (unlimited), never a zero-byte quota. The plan row
+/// is created manually (the SQL seed is gone), and the one SQL copy — the
+/// guarded refresh in <c>Database/LocalDatabase/PricingPlan.sql</c> — is
+/// pinned to this source by <c>PriceCalculatorTest.WebsiteScript_SeedMirrorMatchesSource</c>.
 /// </summary>
 public static class WebsitePlanCalculator
 {
@@ -21,7 +24,7 @@ public static class WebsitePlanCalculator
 
                 return new PlanQuote
                 {
-                    Price = 60 + users * 10 + (int)packages * 50,
+                    Price = 60000 + users * 10000 + (int)packages * 50000,
                     Days = checked((short)(60 + (int)packages * 30 - 5 * Fine(users))),
                     TrafficBytes = traffic,
                     Connections = checked((byte)users),

@@ -13,6 +13,7 @@ using PhotonBypass.Domain.OutSource;
 using PhotonBypass.Domain.Plan;
 using PhotonBypass.Domain.Plan.Business;
 using PhotonBypass.Domain.Plan.Entity;
+using PhotonBypass.Domain.Plan.Model;
 using PhotonBypass.Domain.Static;
 using PhotonBypass.ErrorHandler;
 using PhotonBypass.Result;
@@ -138,25 +139,92 @@ class PlanApplication(
         });
     }
 
-    public async Task<ApiResult<EstimateResult>> Estimate(int account_id, byte? users, short? days, int? gigabytes,
-        int? bandwidth = null, int? plan_id = null)
+    public async Task<ApiResult<List<PlanChoiceModel>>> Plans(int? account_id, int? realm_id, string? target = null)
+    {
+        // Same actor/owner semantics as the purchase itself (Docs/29): the
+        // paying actor's group, except an admin prices the target's.
+        var actor = await SelfServiceGuard.Value.ResolvePayingActor();
+
+        VpnAccountEntity? account = null;
+
+        if (account_id is int id)
+        {
+            account = await GetVisiblePlanAccount(id);
+        }
+
+        var owner = account != null
+            ? await GetOwner(account)
+            : target is string username ? await GetOwnerUser(username) : actor;
+
+        // an account prices on its own realm unless the request re-picks one
+        // (a stale renewal); a first purchase always names its realm
+        var choices = await PlanPurchase.List(actor, owner, realm_id ?? account?.RealmId);
+
+        return ApiResult<List<PlanChoiceModel>>.Success([.. choices.Select(ChoiceOf)]);
+    }
+
+    private static PlanChoiceModel ChoiceOf(PricingPlanChoice plan) => new()
+    {
+        Id = plan.Id,
+        Title = plan.Title,
+        Description = plan.Description,
+        DaysBase = plan.DaysBase,
+        DaysCeiling = plan.DaysCeiling,
+        TrafficBaseBytes = plan.TrafficBase,
+        TrafficCeilingBytes = plan.TrafficCeiling,
+        ConnectionsBase = plan.ConnectionsBase,
+        ConnectionsCeiling = plan.ConnectionsCeiling,
+        BandwidthBase = plan.BandwidthBase,
+        BandwidthCeiling = plan.BandwidthCeiling,
+    };
+
+    public async Task<ApiResult<EstimateResult>> Estimate(int? account_id, int? realm_id = null, string? target = null, byte? users = null,
+        short? days = null, int? gigabytes = null, int? bandwidth = null, int? plan_id = null)
     {
         await SelfServiceGuard.Value.EnsureSelfService();
 
-        var account = await GetRenewableAccount(account_id);
-        var owner = await GetOwner(account);
         var payer = await SelfServiceGuard.Value.ResolvePayingActor();
-        var quote = await PlanPurchase.Quote(payer, owner, account.RealmId, plan_id,
+
+        if (account_id is int id)
+        {
+            // Renewal's quote, exactly (Docs/34 D3): the live plan state feeds
+            // the calculator and the realm follows the stale re-pick rule
+            var account = await GetRenewableAccount(id);
+            var owner = await GetOwner(account);
+            var (stale, _) = await LoadStaleness(account);
+
+            var quote = await PlanPurchase.Quote(payer, owner,
+                await EffectiveRenewalRealm(account, realm_id, stale), plan_id,
+                users, days, gigabytes, bandwidth, await PlanRepo.Value.GetPlanState(account.Id));
+
+            return EstimateOf(quote);
+        }
+
+        // first purchase (Docs/22 D9): NewAccount's quote path without the
+        // account — the realm is the picker's choice
+        if (realm_id is not int realm)
+        {
+            throw new UserException("انتخاب سرور الزامی است!",
+                $"Estimate without an account needs a realm: actor={payer.Username}, target={target}");
+        }
+
+        var owner_user = target is string username ? await GetOwnerUser(username) : payer;
+
+        await EnsureRealmSelectable(realm);
+
+        var new_quote = await PlanPurchase.Quote(payer, owner_user, realm, plan_id,
             users, days, gigabytes, bandwidth, state: null);
 
-        return ApiResult<EstimateResult>.Success(new EstimateResult
-        {
-            Days = quote.Days,
-            Gigabytes = quote.TrafficBytes / StaticValues.BytesInGigLong,
-            SimultaneousUserCount = quote.Connections,
-            Price = quote.Price,
-        });
+        return EstimateOf(new_quote);
     }
+
+    private static ApiResult<EstimateResult> EstimateOf(PlanQuote quote) => ApiResult<EstimateResult>.Success(new EstimateResult
+    {
+        Days = quote.Days,
+        Gigabytes = quote.TrafficBytes / StaticValues.BytesInGigLong,
+        SimultaneousUserCount = quote.Connections,
+        Price = quote.Price,
+    });
 
     public async Task<ApiResult<RenewalResult>> Renewal(int account_id, byte? count, short? days, int? gigabytes, int? realm_id,
         int? bandwidth = null, int? plan_id = null)
@@ -182,10 +250,10 @@ class PlanApplication(
         }
 
         var state = await PlanRepo.Value.GetPlanState(account.Id);
-        var quote = await PlanPurchase.Quote(actor, owner, realm_id ?? account.RealmId, plan_id,
+        var quote = await PlanPurchase.Quote(actor, owner, await EffectiveRenewalRealm(account, realm_id, stale), plan_id,
             count, days, gigabytes, bandwidth, state);
 
-        var action = PurchaseActionBuilder.Renewal(account.Username, realm_id);
+        var action = PurchaseActionBuilder.Renewal(account.Username, stale ? realm_id : null);
 
         var invoice_code = await BillingApp.Value.IssuePlanInvoice(quote.Price,
             action, TitleOf(quote), account.Id, quote, actor.Id);
@@ -851,6 +919,36 @@ class PlanApplication(
         }
 
         return username;
+    }
+
+    /// <summary>
+    /// Docs/34 D3: the realm a renewal/estimate prices on. A realm counts
+    /// only while the account is stale (the D6 re-pick) — on a fresh account
+    /// it is dropped, exactly like the settlement ignores it there, so a plan
+    /// is never priced for realm X and delivered on realm Y. A stale re-pick
+    /// must still be selectable at issue time, like every new account.
+    /// </summary>
+    private async Task<int> EffectiveRenewalRealm(VpnAccountEntity account, int? realm_id, bool stale)
+    {
+        if (!stale)
+        {
+            if (realm_id.HasValue)
+            {
+                Log.Information("[user: {0}] realm {1} dropped on a non-stale renewal: account-id={2}",
+                    JobContext.Value.Username, realm_id, account.Id);
+            }
+
+            return account.RealmId;
+        }
+
+        var realm = realm_id ?? account.RealmId;
+
+        if (realm_id.HasValue)
+        {
+            await EnsureRealmSelectable(realm);
+        }
+
+        return realm;
     }
 
     private async Task EnsureRealmSelectable(int realm_id)

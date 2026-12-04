@@ -46,83 +46,102 @@
                     <label>{{ 'renewal.labels.vpn-username' | translate }}</label>
                     <input class="ltr" cText [(ngModel)]="newAccount.username!" />
                 </div>
-                <div class="w-100 mx-5">
-                    <label>{{ 'renewal.labels.realm' | translate }}</label>
-                    <select cSelect [(ngModel)]="newAccount.realmId" (change)="selectRealm(newAccount.realmId!)">
-                        <option [value]="undefined">
-                            {{ 'renewal.labels.realm-choise' | translate }}
-                        </option>
-                        @for (realm of realms; track realm.id) {
-                        <option [value]="realm.id" [disabled]="!realm.isSelectable">
-                            {{ realm.title }}
-                        </option>
-                        }
-                    </select>
-                </div>
             </c-card-body>
-            } @else if (mode === 'renew' && requiresRealmChoice) {
+            }
+            @if (requiresRealmChoice) {
             <c-card-body>
                 <div class="w-100 mx-5">
                     <label>{{ 'renewal.labels.realm-repick' | translate }}</label>
-                    <select cSelect [(ngModel)]="renewal.realmId" (change)="selectRealm(renewal.realmId!)">
-                        <option [value]="undefined">
-                            {{ 'renewal.labels.realm-choise' | translate }}
-                        </option>
-                        @for (realm of realms; track realm.id) {
-                        <option [value]="realm.id" [disabled]="!realm.isSelectable">
-                            {{ realm.title }}
-                        </option>
-                        }
-                    </select>
+                    <app-choice-cards class="d-block mt-2" [items]="realmCards" [selectedId]="selectedRealmId"
+                        (selected)="selectRealm($event)" />
+                </div>
+            </c-card-body>
+            } @else if (mode === 'new-account') {
+            <c-card-body>
+                <div class="w-100 mx-5">
+                    <label>{{ 'renewal.labels.realm' | translate }}</label>
+                    <app-choice-cards class="d-block mt-2" [items]="realmCards" [selectedId]="selectedRealmId"
+                        (selected)="selectRealm($event)" />
                 </div>
             </c-card-body>
             }
             @if (mode !== 'unavailable') {
+            <c-card-body>
+                <div class="w-100 mx-5">
+                    <label>{{ 'renewal.labels.plan' | translate }}</label>
+                    @if (plans.length > 0) {
+                    <app-choice-cards class="d-block mt-2" [items]="planCards" [selectedId]="selectedPlan?.id"
+                        (selected)="selectPlan($event)" />
+                    } @else if (plansLoaded) {
+                    <small class="text-body-secondary">{{ 'renewal.labels.no-plans' | translate }}</small>
+                    } @else {
+                    <small class="text-body-secondary">{{ 'renewal.plan.wait-realm' | translate }}</small>
+                    }
+                </div>
+            </c-card-body>
             <c-card-body class="d-flex">
                 <div class="w-50">
                     <div class="m-auto p-3 px-5">
                         <label>{{ 'renewal.labels.traffic.title' | translate }}</label>
+                        @if (trafficConstrained) {
                         <select class="bg-warning" cSelect [(ngModel)]="selectedTraffic" (change)="setTraffic()">
                             <option [value]="0">
                                 {{ 'renewal.labels.traffic.choise' | translate }}
                             </option>
-                            @for (traffic of trafficChoises; track traffic; let i = $index) {
+                            @for (traffic of trafficOptions; track traffic; let i = $index) {
                             <option [value]="traffic" class="ltr-end">
                                 {{ traffic }} {{ trafficUnit }}
                             </option>
                             }
                         </select>
+                        } @else {
+                        <select cSelect disabled [ngModel]="trafficDisplay">
+                            <option [value]="trafficDisplay">{{ trafficDisplay }}</option>
+                        </select>
+                        }
                     </div>
                 </div>
                 <div class="w-50">
                     <div class="m-auto p-3 px-5">
                         <label>{{ 'renewal.labels.monthly.title' | translate }}</label>
+                        @if (daysConstrained) {
                         <select class="bg-info" cSelect [(ngModel)]="selectedTime" (change)="setTime()">
                             <option [value]="0">
                                 {{ 'renewal.labels.monthly.choise' | translate }}
                             </option>
-                            @for (month of timeChoises; track month; let i = $index) {
+                            @for (month of daysOptions; track month; let i = $index) {
                             <option [value]="month">
                                 {{ month }} {{ timeUnit }}
                             </option>
                             }
                         </select>
+                        } @else {
+                        <select cSelect disabled [ngModel]="timeDisplay">
+                            <option [value]="timeDisplay">{{ timeDisplay }}</option>
+                        </select>
+                        }
                     </div>
                 </div>
             </c-card-body>
             <c-card-body class="d-flex">
                 <div class="w-100 mx-5">
                     <label>{{ 'renewal.labels.simultaneousUsers.title' | translate }}</label>
+                    @if (usersConstrained) {
                     <select cSelect [(ngModel)]="selectedUserCount" (change)="setUserCount()">
                         <option [value]="0">
                             {{ 'renewal.labels.simultaneousUsers.choise' | translate }}
                         </option>
-                        @for (count of maxUserCounts; track count; let i = $index) {
+                        @for (count of usersOptions; track count; let i = $index) {
                         <option [value]="count" class="ltr-end">
                             {{ count }}
                         </option>
                         }
                     </select>
+                    } @else {
+                    <select cSelect disabled [ngModel]="usersDisplay">
+                        <option [value]="usersDisplay">{{ usersDisplay }}</option>
+                    </select>
+                    }
                 </div>
             </c-card-body>
             <c-card-footer class="d-flex">

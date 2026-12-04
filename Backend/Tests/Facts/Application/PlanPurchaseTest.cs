@@ -32,7 +32,7 @@ public class PlanPurchaseTest : UnitLevelServiceInitializer
         Assert.Equal((short?)90, quote.Days);
         Assert.Equal(40, quote.Bandwidth);
         Assert.Equal((byte?)1, quote.Connections);
-        Assert.Equal(70, quote.Price);
+        Assert.Equal(70_000, quote.Price);
     }
 
     [Fact]
@@ -49,7 +49,7 @@ public class PlanPurchaseTest : UnitLevelServiceInitializer
         Assert.Equal((byte?)2, quote.Connections);
         Assert.Equal(50L * StaticValues.BytesInGigLong, quote.TrafficBytes);
         Assert.Null(quote.Bandwidth);
-        Assert.Equal(180, quote.Price);
+        Assert.Equal(180_000, quote.Price);
     }
 
     public static TheoryData<short?, int?, string> AxisRejections => new()

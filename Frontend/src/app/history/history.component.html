@@ -62,7 +62,7 @@
                                 {{ "history.columns.value" | translate }}
                             </th>
                             <td mat-cell *matCellDef="let row" class="digits {{ 'bg-light-' + getColor(row.type) }}">
-                                {{ row.value }} {{ row.price }}
+                                {{ row.value }} {{ row.price == null ? "" : printMoney(row.price) }}
                             </td>
                         </ng-container>
 

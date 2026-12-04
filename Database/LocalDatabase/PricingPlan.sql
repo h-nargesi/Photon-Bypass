@@ -65,3 +65,44 @@ CREATE TABLE PricingPlanRealm (
 	CONSTRAINT PK_PricingPlanRealm PRIMARY KEY (PlanId, RealmId)
 )
 GO
+
+-- Money unit standard (Docs/35): the calculator emits Toman. A database
+-- seeded before the standard still carries the hezar-toman script on its
+-- 'website' row (the seed itself is gone — the plan is created manually,
+-- develop 0cdfb4d); the guard matches that old script text so the refresh
+-- runs once and never touches an operator-edited script. The literal is the
+-- Toman twin of WebsitePlanCalculator.Source — pinned by
+-- PriceCalculatorTest.WebsiteScript_SeedMirrorMatchesSource.
+IF EXISTS (SELECT 1 FROM PricingPlan
+           WHERE Name = 'website' AND CalculatorCode LIKE N'%Price = 60 + users * 10 + (int)packages * 50%')
+UPDATE PricingPlan SET CalculatorCode =
+N'using PhotonBypass.Domain.Plan;
+
+public class Calculator : IPlanCalculator
+{
+    public PlanQuote Compute(PlanCalcInput input)
+    {
+		var traffic = input.TrafficBytes;
+		var users = input.Users ?? 1;
+		var packages = traffic / 1073741824 / 25 ?? 0;
+
+		return new PlanQuote
+		{
+			Price = 60000 + users * 10000 + (int)packages * 50000,
+			Days = checked((short)(60 + (int)packages * 30 - 5 * Fine(users))),
+			TrafficBytes = traffic,
+			Connections = checked((byte)users),
+			Bandwidth = null,
+		};
+    }
+
+    static int Fine(int users)
+    {
+		if (users <= 1) return 0;
+		if (users >= 5) return users + 3;
+		return (int)(4.5 * users - 3 - users * users / 2.0);
+    }
+}
+'
+WHERE Name = 'website'
+GO

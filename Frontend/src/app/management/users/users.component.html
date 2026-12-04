@@ -18,6 +18,9 @@
         </button>
       </c-card-body>
       <c-card-body>
+        @if (isAdmin) {
+          <p class="text-body-secondary small mb-2">{{ "management.users.hint" | translate }}</p>
+        }
         <div class="mat-elevation-z8 users-table">
           <table mat-table [dataSource]="rows">
 

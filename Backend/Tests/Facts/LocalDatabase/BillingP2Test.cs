@@ -75,12 +75,19 @@ public class BillingP2Test : OutSourceLevelServiceInitializer
 
         Assert.Equal(1, first.Result + second.Result);
 
+        // the ordinary read carries existence only (Docs/15 D8): which text
+        // won is read through the queue, like the admin does
         var result = await repo_a.GetByCode(invoice.Code);
 
         Assert.NotNull(result);
         Assert.Equal(BalanceStatus.Verifying, result.Status);
-        Assert.NotNull(result.ReceiptText);
-        Assert.Contains(result.ReceiptText, new[] { "first receipt", "second receipt" });
+        Assert.True(result.HasReceipt);
+        Assert.Null(result.ReceiptText);
+
+        var (rows, _) = await repo_a.Search(new ReceiptSearchFilter(), 1, 20);
+
+        var row = Assert.Single(rows, r => r.Code == invoice.Code);
+        Assert.Contains(row.ReceiptText, new[] { "first receipt", "second receipt" });
     }
 
     [Fact]
@@ -273,14 +280,18 @@ public class BillingP2Test : OutSourceLevelServiceInitializer
 
         Assert.Equal(1, updated);
 
+        // the ordinary read keeps the blob out of the row (Docs/15 D8):
+        // existence only — the bytes are served by the image endpoint alone
         var result = await invoice_repo.GetByCode(invoice.Code);
 
         Assert.NotNull(result);
         Assert.Equal(BalanceStatus.Verifying, result.Status);
-        Assert.Equal(image, result.ReceiptImage);
-        Assert.Null(result.ReceiptText);
-        Assert.NotNull(result.ReceiptAt);
         Assert.True(result.HasReceipt);
+        Assert.NotNull(result.ReceiptAt);
+        Assert.Null(result.ReceiptImage);
+        Assert.Null(result.ReceiptText);
+
+        Assert.Equal(image, await invoice_repo.GetReceiptImage(invoice.Code));
     }
 
     [Fact]
@@ -339,14 +350,17 @@ public class BillingP2Test : OutSourceLevelServiceInitializer
         Assert.Equal(2, code.Code / 100);
         Assert.NotNull(code.Data);
 
+        // Docs/34 D5: charging the wallet must not kill a pending purchase —
+        // the plan invoice stays pending next to the new top-up
         var pending = await invoice_repo.GetPendingByUser(alpha_id);
 
-        var invoice = Assert.Single(pending);
+        Assert.Equal(2, pending.Count);
+        Assert.Contains(pending, i => i.Code == code.Data!.Value && i.Kind == InvoiceKind.TopUp);
+        Assert.Contains(pending, i => i.Kind == InvoiceKind.Plan);
 
-        Assert.Equal(code.Data.Value, invoice.Code);
-        Assert.Equal(InvoiceKind.TopUp, invoice.Kind);
-        Assert.Equal(500, invoice.TotalPrice);
-        Assert.Equal(500, invoice.Payable);
+        var top_up = pending.Single(i => i.Code == code.Data.Value);
+        Assert.Equal(500, top_up.TotalPrice);
+        Assert.Equal(500, top_up.Payable);
     }
 
     [Fact]

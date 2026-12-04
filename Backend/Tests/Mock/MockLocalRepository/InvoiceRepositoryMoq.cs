@@ -57,12 +57,14 @@ internal class InvoiceRepositoryMoq : Mock<IInvoiceRepository>, IUnitLevelServic
                 .Where(i => i.UserId == user_id && i.Status == BalanceStatus.Pending)
                 .ToList()));
 
-        Setup(x => x.CancelPreviousPending(It.IsAny<int>()))
-            .Returns<int>(user_id =>
+        Setup(x => x.CancelPreviousPending(It.IsAny<int>(), It.IsAny<InvoiceKind?>()))
+            .Returns<int, InvoiceKind?>((user_id, kind) =>
             {
                 var updated = 0;
 
-                var pending = Data.Where(i => i.UserId == user_id && i.Status == BalanceStatus.Pending).ToList();
+                var pending = Data.Where(i => i.UserId == user_id
+                                               && i.Status == BalanceStatus.Pending
+                                               && (kind == null || i.Kind == kind)).ToList();
 
                 foreach (var invoice in pending)
                 {

@@ -10,6 +10,7 @@ using PhotonBypass.Domain.Account.Entity;
 using PhotonBypass.Domain.Account.Model;
 using PhotonBypass.Domain.Servers.Entity;
 using PhotonBypass.Domain.Servers.Types;
+using PhotonBypass.Domain.Plan;
 using PhotonBypass.Domain.Plan.Entity;
 using PhotonBypass.Domain.Static;
 using PhotonBypass.ErrorHandler;
@@ -305,6 +306,293 @@ public class PlanApplicationTest : UnitLevelServiceInitializer
     }
 
     [Fact]
+    public async Task Plans_CarriesTheAxisBoundsForTheForm()
+    {
+        using var scope = App.Services.CreateScope();
+        var plan_app = scope.ServiceProvider.GetRequiredService<IPlanApplication>();
+        var job_context = scope.ServiceProvider.GetRequiredService<IJobContext>();
+
+        job_context.InjectJobContext(2, "User2", "User2");
+
+        var result = await plan_app.Plans(2, realm_id: null);
+
+        Assert.NotNull(result);
+        Assert.Equal(2, result.Code / 100);
+
+        var plan = Assert.Single(result.Data);
+        Assert.Equal(1, plan.Id);
+        // the seed website plan constrains traffic and connections; days stay
+        // open (Docs/34 D1): the form disables that menu
+        Assert.Null(plan.DaysBase);
+        Assert.Null(plan.DaysCeiling);
+        Assert.Equal(25 * StaticValues.BytesInGigLong, plan.TrafficBaseBytes);
+        Assert.Equal(300 * StaticValues.BytesInGigLong, plan.TrafficCeilingBytes);
+        Assert.Equal(1, plan.ConnectionsBase);
+        Assert.Equal(8, plan.ConnectionsCeiling);
+        Assert.Null(plan.BandwidthBase);
+        Assert.Null(plan.BandwidthCeiling);
+    }
+
+    [Fact]
+    public async Task Plans_TheAccountRealmFiltersRealmBoundPlans()
+    {
+        using var scope = App.Services.CreateScope();
+        var plan_app = scope.ServiceProvider.GetRequiredService<IPlanApplication>();
+        var job_context = scope.ServiceProvider.GetRequiredService<IJobContext>();
+        var plans_moq = scope.ServiceProvider.GetRequiredService<PricingPlanRepositoryMoq>();
+
+        plans_moq.Data.Add(new PricingPlanEntity
+        {
+            Id = 20,
+            GroupId = 1,
+            Name = "realm3-only",
+            Title = "سرور سه",
+            Description = "",
+            CalculatorCode = WebsitePlanCalculator.Source,
+            ConnectionsBase = 1,
+            ConnectionsCeiling = 4,
+        });
+        plans_moq.Realms[20] = [3];
+
+        job_context.InjectJobContext(2, "User2", "User2");
+
+        // account 2 lives on realm 1: the realm-bound plan is not offered
+        // there, with or without an explicit re-pick
+        Assert.Single((await plan_app.Plans(2, realm_id: null)).Data!);
+        Assert.Single((await plan_app.Plans(2, realm_id: 1)).Data!);
+
+        // a stale re-pick to realm 3 offers it next to the realm-less seed
+        Assert.Equal(2, (await plan_app.Plans(2, realm_id: 3)).Data!.Count);
+    }
+
+    [Fact]
+    public async Task Plans_WithoutAccount_UsesTheGivenRealmAndTargetOwner()
+    {
+        using var scope = App.Services.CreateScope();
+        var plan_app = scope.ServiceProvider.GetRequiredService<IPlanApplication>();
+        var job_context = scope.ServiceProvider.GetRequiredService<IJobContext>();
+
+        // first purchase for the acting user themself (Docs/22 D9)
+        job_context.InjectJobContext(10, "User10", "User10");
+
+        var self = await plan_app.Plans(account_id: null, realm_id: 1);
+
+        Assert.Equal(2, self.Code / 100);
+        Assert.Single(self.Data!);
+
+        // an admin prices the on-behalf owner's group (Docs/29)
+        job_context.InjectJobContext(99, "User99", "User3");
+
+        var on_behalf = await plan_app.Plans(account_id: null, realm_id: 3, target: "User3");
+
+        Assert.Equal(2, on_behalf.Code / 100);
+        Assert.Single(on_behalf.Data!);
+    }
+
+    [Fact]
+    public async Task Plans_DependentSelfUser_IsForbidden()
+    {
+        using var scope = App.Services.CreateScope();
+        var plan_app = scope.ServiceProvider.GetRequiredService<IPlanApplication>();
+        var job_context = scope.ServiceProvider.GetRequiredService<IJobContext>();
+
+        job_context.InjectJobContext(11, "DependentUser11", "DependentUser11");
+
+        // same self-service matrix as the purchase itself (Docs/20 D6)
+        var func = () => plan_app.Plans(account_id: null, realm_id: 1);
+
+        (await func.Should().ThrowAsync<UserException>())
+            .Which.HttpCode.Should().Be(403);
+    }
+
+    [Fact]
+    public async Task Estimate_StaleAccount_UsesTheRepickedRealm()
+    {
+        using var scope = App.Services.CreateScope();
+        var plan_app = scope.ServiceProvider.GetRequiredService<IPlanApplication>();
+        var job_context = scope.ServiceProvider.GetRequiredService<IJobContext>();
+
+        // User3 is stale on realm 3 (D6); the re-pick moves the quote to the
+        // chosen realm: its realm-bound plan is not offered there, the
+        // other realm's plan is (Docs/34 D3)
+        AddRealmBoundPlan(scope.ServiceProvider, 20, 3);
+        AddRealmBoundPlan(scope.ServiceProvider, 21, 1);
+
+        job_context.InjectJobContext(3, "User3", "User3");
+
+        var estimate = await plan_app.Estimate(account_id: 3, realm_id: 1, plan_id: 21, users: 2);
+
+        Assert.Equal(2, estimate.Code / 100);
+        Assert.NotNull(estimate.Data);
+        // website formula: no traffic sent (open axis), 2 users
+        Assert.Equal(80_000, estimate.Data.Price);
+
+        (await Assert.ThrowsAsync<UserException>(() =>
+                plan_app.Estimate(account_id: 3, realm_id: 1, plan_id: 20, users: 2)))
+            .UserMessage.Should().Contain("این پلن برای این خرید در دسترس نیست");
+    }
+
+    [Fact]
+    public async Task Estimate_NonStaleAccount_DropsTheSentRealm()
+    {
+        using var scope = App.Services.CreateScope();
+        var plan_app = scope.ServiceProvider.GetRequiredService<IPlanApplication>();
+        var job_context = scope.ServiceProvider.GetRequiredService<IJobContext>();
+
+        AddRealmBoundPlan(scope.ServiceProvider, 21, 1);
+
+        // account 2 is fresh on realm 1: the sent realm 3 is dropped — the
+        // settlement ignores it there too, so the quote must not use it
+        job_context.InjectJobContext(2, "User2", "User2");
+
+        var estimate = await plan_app.Estimate(account_id: 2, realm_id: 3, plan_id: 21, users: 2);
+
+        Assert.Equal(2, estimate.Code / 100);
+        Assert.NotNull(estimate.Data);
+    }
+
+    [Fact]
+    public async Task Estimate_WithoutAccount_QuotesTheNewAccountPath()
+    {
+        using var scope = App.Services.CreateScope();
+        var plan_app = scope.ServiceProvider.GetRequiredService<IPlanApplication>();
+        var job_context = scope.ServiceProvider.GetRequiredService<IJobContext>();
+
+        // first purchase (Docs/22 D9): realm + axes, no account yet
+        job_context.InjectJobContext(10, "User10", "User10");
+
+        var estimate = await plan_app.Estimate(account_id: null, realm_id: 1, users: 2, days: 30, gigabytes: 50);
+
+        Assert.Equal(2, estimate.Code / 100);
+        Assert.NotNull(estimate.Data);
+        // the website formula: 60 + 2*10 + 2*50, in Toman (Docs/35)
+        Assert.Equal(180_000, estimate.Data.Price);
+        Assert.Equal(2, estimate.Data.SimultaneousUserCount);
+        Assert.Equal(50, estimate.Data.Gigabytes);
+
+        // an account-less estimate without a realm is refused
+        (await Assert.ThrowsAsync<UserException>(() =>
+                plan_app.Estimate(account_id: null, realm_id: null, users: 2, days: 30, gigabytes: 50)))
+            .UserMessage.Should().Contain("انتخاب سرور");
+    }
+
+    [Fact]
+    public async Task Estimate_PassesTheCurrentPlanState()
+    {
+        using var scope = App.Services.CreateScope();
+        var plan_app = scope.ServiceProvider.GetRequiredService<IPlanApplication>();
+        var job_context = scope.ServiceProvider.GetRequiredService<IJobContext>();
+
+        // a calculator that prices from StateDays: only the live plan state
+        // of the account (the renewal's input, Docs/34 D3) produces its 120
+        AddStatePricedPlan(scope.ServiceProvider);
+
+        job_context.InjectJobContext(2, "User2", "User2");
+
+        var estimate = await plan_app.Estimate(account_id: 2, plan_id: StatePricedPlanId, days: 60);
+
+        Assert.Equal(2, estimate.Code / 100);
+        Assert.Equal(120, estimate.Data!.Price);
+        Assert.Equal(60, estimate.Data.Days);
+    }
+
+    [Fact]
+    public async Task Renewal_NonStaleAccount_DropsTheSentRealm()
+    {
+        using var scope = App.Services.CreateScope();
+        var plan_app = scope.ServiceProvider.GetRequiredService<IPlanApplication>();
+        var job_context = scope.ServiceProvider.GetRequiredService<IJobContext>();
+        var invoice_moq = scope.ServiceProvider.GetRequiredService<InvoiceRepositoryMoq>();
+
+        job_context.InjectJobContext(2, "User2", "User2");
+
+        var result = await plan_app.Renewal(2, 2, 120, 25, realm_id: 3);
+
+        Assert.Equal(2, result.Code / 100);
+
+        // the realm token is routing (Docs/29): a fresh account never moves,
+        // so the dropped realm never reaches the action either
+        var invoice = invoice_moq.Data.Single(i => i.Code == result.Data!.InvoiceCode);
+        Assert.Equal("User2t", invoice.Action);
+    }
+
+    [Fact]
+    public async Task Renewal_StaleRepickRealmNotSelectable_IsRefusedAtIssue()
+    {
+        using var scope = App.Services.CreateScope();
+        var plan_app = scope.ServiceProvider.GetRequiredService<IPlanApplication>();
+        var job_context = scope.ServiceProvider.GetRequiredService<IJobContext>();
+        var wallet_moq = scope.ServiceProvider.GetRequiredService<WalletRepositoryMoq>();
+        var invoice_moq = scope.ServiceProvider.GetRequiredService<InvoiceRepositoryMoq>();
+
+        // User3 is stale; realm 2 has no free capacity (only 1, 3, 4 are
+        // selectable). The refusal must happen at issue time — like
+        // NewAccount — not after the money arrived (Docs/34 D3)
+        wallet_moq.Data[3] = [];
+        job_context.InjectJobContext(3, "User3", "User3");
+
+        (await Assert.ThrowsAsync<UserException>(() =>
+                plan_app.Renewal(3, 2, 120, 25, realm_id: 2)))
+            .UserMessage.Should().Contain("قابل انتخاب نیست");
+
+        Assert.Empty(invoice_moq.Data);
+    }
+
+    /// <summary>A sibling of the seed plan bound to one realm (Docs/29 SQL realm filter).</summary>
+    private static void AddRealmBoundPlan(IServiceProvider provider, int id, int realm)
+    {
+        var plans_moq = provider.GetRequiredService<PricingPlanRepositoryMoq>();
+
+        plans_moq.Data.Add(new PricingPlanEntity
+        {
+            Id = id,
+            GroupId = 1,
+            Name = $"realm{realm}-only",
+            Title = $"سرور {realm}",
+            Description = "",
+            CalculatorCode = WebsitePlanCalculator.Source,
+            ConnectionsBase = 1,
+            ConnectionsCeiling = 8,
+        });
+        plans_moq.Realms[id] = [realm];
+    }
+
+    private const int StatePricedPlanId = 30;
+
+    /// <summary>A plan whose price is the account's current plan days — pins the State* input (Docs/34 D3).</summary>
+    private static void AddStatePricedPlan(IServiceProvider provider)
+    {
+        provider.GetRequiredService<PricingPlanRepositoryMoq>().Data.Add(new PricingPlanEntity
+        {
+            Id = StatePricedPlanId,
+            GroupId = 1,
+            Name = "state-priced",
+            Title = "روز مؤثر",
+            Description = "",
+            CalculatorCode = """
+                using PhotonBypass.Domain.Plan;
+
+                public class Calculator : IPlanCalculator
+                {
+                    public PlanQuote Compute(PlanCalcInput input)
+                    {
+                        return new PlanQuote
+                        {
+                            Price = input.StateDays ?? 0,
+                            Days = (short?)input.Days,
+                            TrafficBytes = input.TrafficBytes,
+                            Connections = (byte?)input.Users,
+                            Bandwidth = null,
+                        };
+                    }
+                }
+                """,
+            DaysBase = 30,
+            DaysCeiling = 360,
+        });
+    }
+
+    [Fact]
     public async Task Renewal_UnknownAccount()
     {
         using var scope = App.Services.CreateScope();
@@ -368,7 +656,7 @@ public class PlanApplicationTest : UnitLevelServiceInitializer
 
         job_context.InjectJobContext(2, "User2", "User2");
 
-        var estimate = await plan_app.Estimate(2, 2, 120, 25);
+        var estimate = await plan_app.Estimate(account_id: 2, users: 2, days: 120, gigabytes: 25);
 
         Assert.NotNull(estimate);
 
@@ -477,7 +765,7 @@ public class PlanApplicationTest : UnitLevelServiceInitializer
         // User3 is stale (D6): the realm re-pick travels with the invoice
         job_context.InjectJobContext(3, "User3", "User3");
 
-        var estimate = await plan_app.Estimate(3, 2, 120, 25);
+        var estimate = await plan_app.Estimate(account_id: 3, users: 2, days: 120, gigabytes: 25);
 
         Assert.NotNull(estimate);
 
@@ -514,7 +802,7 @@ public class PlanApplicationTest : UnitLevelServiceInitializer
 
         job_context.InjectJobContext(11, "DependentUser11", "DependentUser11");
 
-        var func = () => plan_app.Estimate(11, 2, 120, 25);
+        var func = () => plan_app.Estimate(account_id: 11, users: 2, days: 120, gigabytes: 25);
 
         (await func.Should().ThrowAsync<UserException>())
             .Which.HttpCode.Should().Be(403);
@@ -544,7 +832,7 @@ public class PlanApplicationTest : UnitLevelServiceInitializer
             },
         ];
 
-        var estimate = (await plan_app.Estimate(2, 2, 120, 25)).Data!;
+        var estimate = (await plan_app.Estimate(account_id: 2, users: 2, days: 120, gigabytes: 25)).Data!;
 
         var result = await plan_app.Renewal(2, 2, 120, 25, null);
 
@@ -873,21 +1161,22 @@ public class PlanApplicationTest : UnitLevelServiceInitializer
 
         job_context.InjectJobContext(99, "User99", "User2");
 
-        // replay path: account 99 pays for target User2
+        // replay path: account 99 pays for target User2 — a Toman-scale
+        // wallet that covers the website plan price (Docs/35)
         wallet_moq.Data[99] =
         [
             new WalletEntity
             {
                 Id = 902,
                 UserId = 99,
-                Amount = 1500,
+                Amount = 1_500_000,
                 Direction = BalanceDirection.Credit,
                 Status = BalanceStatus.Completed,
                 Description = "seed",
             },
         ];
 
-        var estimate = await plan_app.Estimate(2, 5, 120, 75);
+        var estimate = await plan_app.Estimate(account_id: 2, users: 5, days: 120, gigabytes: 75);
 
         Assert.NotNull(estimate);
 
@@ -900,7 +1189,7 @@ public class PlanApplicationTest : UnitLevelServiceInitializer
         Assert.NotNull(result);
         Assert.Equal(2, result.Code / 100);
         Assert.NotNull(result.Data);
-        Assert.Equal(1500 - estimate.Data?.Price, result.Data.CurrentPrice);
+        Assert.Equal(1_500_000 - estimate.Data!.Price, result.Data.CurrentPrice);
         Assert.Null(result.Data.InvoiceCode);
 
         // D4: the debit leaves the payer wallet, the renewal lands on the target
@@ -1186,7 +1475,7 @@ public class PlanApplicationTest : UnitLevelServiceInitializer
 
         // the estimate and the top-up are the way out of the debt
         job_context.InjectJobContext(3, "User3", "User3");
-        Assert.NotNull(await plan_app.Estimate(3, 2, 120, 25));
+        Assert.NotNull(await plan_app.Estimate(account_id: 3, users: 2, days: 120, gigabytes: 25));
         Assert.NotNull((await billing_app.IssueTopUp(800)).Data);
     }
 

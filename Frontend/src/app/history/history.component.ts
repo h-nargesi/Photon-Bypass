@@ -28,7 +28,7 @@ import {
   RowComponent,
 } from '@coreui/angular';
 import { EventCategory, EventType, HistoryRecord } from '../@models';
-import { TranslationPipe, TranslationService, UserService } from '../@services';
+import { TranslationPipe, TranslationService, UserService, printMoney } from '../@services';
 import { HistoryService } from './history.service';
 
 import { MatDatepickerModule } from '@angular/material/datepicker';
@@ -70,6 +70,8 @@ import { PaginatorInt } from './paginator-int';
 })
 export class HistoryComponent implements AfterViewInit {
   readonly icons = ICON_SUBSET;
+  /// the transaction price is money: the shared Toman formatter, never raw
+  readonly printMoney = printMoney;
   readonly displayedColumns: string[] = [
     'eventTimeTitle',
     'target',
