@@ -41,4 +41,20 @@ public class LimitationModel
     [JsonPropertyName("rate-limit-burst-tx")]
     [TikProperty("rate-limit-burst-tx")]
     public string? RateLimitBurstTx { get; set; }
+
+    [JsonPropertyName("rate-limit-burst-threshold-rx")]
+    [TikProperty("rate-limit-burst-threshold-rx")]
+    public string? RateLimitBurstThresholdRx { get; set; }
+
+    [JsonPropertyName("rate-limit-burst-threshold-tx")]
+    [TikProperty("rate-limit-burst-threshold-tx")]
+    public string? RateLimitBurstThresholdTx { get; set; }
+
+    [JsonPropertyName("rate-limit-burst-time-rx")]
+    [TikProperty("rate-limit-burst-time-rx")]
+    public string? RateLimitBurstTimeRx { get; set; }
+
+    [JsonPropertyName("rate-limit-burst-time-tx")]
+    [TikProperty("rate-limit-burst-time-tx")]
+    public string? RateLimitBurstTimeTx { get; set; }
 }

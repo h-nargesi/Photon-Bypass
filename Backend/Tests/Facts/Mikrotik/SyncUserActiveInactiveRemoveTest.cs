@@ -73,7 +73,7 @@ public class SyncUserActiveInactiveRemoveTest : OutSourceLevelServiceInitializer
         // Check Speed
         if (renewal.RateLimitInMeg.HasValue)
         {
-            result = connection.GetRateLimit(renewal.RateLimitInMeg.Value, out var limitation);
+            result = connection.GetRateLimit(renewal.RateLimitInMeg.Value, renewal.RateLimitBurstInMeg, out var limitation);
             Assert.True(result);
             Assert.NotNull(limitation);
 
@@ -91,7 +91,7 @@ public class SyncUserActiveInactiveRemoveTest : OutSourceLevelServiceInitializer
         }
 
         result = connection.GetProfile(renewal.TimeLimitInDays, renewal.TrafficLimit, renewal.RateLimitInMeg,
-            out var profile);
+            renewal.RateLimitBurstInMeg, out var profile);
         Assert.True(result);
         Assert.NotNull(profile);
 
@@ -163,7 +163,7 @@ public class SyncUserActiveInactiveRemoveTest : OutSourceLevelServiceInitializer
         // Check Speed
         if (renewal.RateLimitInMeg.HasValue)
         {
-            result = connection.GetRateLimit(renewal.RateLimitInMeg.Value, out var limitation);
+            result = connection.GetRateLimit(renewal.RateLimitInMeg.Value, renewal.RateLimitBurstInMeg, out var limitation);
             Assert.True(result);
             Assert.NotNull(limitation);
 
@@ -181,7 +181,7 @@ public class SyncUserActiveInactiveRemoveTest : OutSourceLevelServiceInitializer
         }
 
         result = connection.GetProfile(renewal.TimeLimitInDays, renewal.TrafficLimit, renewal.RateLimitInMeg,
-            out var profile);
+            renewal.RateLimitBurstInMeg, out var profile);
         Assert.True(result);
         Assert.NotNull(profile);
 
@@ -297,7 +297,7 @@ public class SyncUserActiveInactiveRemoveTest : OutSourceLevelServiceInitializer
         // the speed limitation carries the requested rate, not the old "2M"
         // hardcode (Docs/36 bug 2) — RouterOS prints it back in its own
         // canonical unit, so the value is compared, not the raw string
-        Assert.True(connection.GetRateLimit(renewal.RateLimitInMeg.Value, out var speed_limitation));
+        Assert.True(connection.GetRateLimit(renewal.RateLimitInMeg.Value, renewal.RateLimitBurstInMeg, out var speed_limitation));
         Assert.NotNull(speed_limitation);
         Assert.Equal(16_000_000, RateBytes(speed_limitation.RateLimitRx));
         Assert.Equal(16_000_000, RateBytes(speed_limitation.RateLimitTx));
@@ -312,12 +312,73 @@ public class SyncUserActiveInactiveRemoveTest : OutSourceLevelServiceInitializer
         // the profile is byte-named too and both limitations are assigned
         var limitation_names = new HashSet<string> { speed_limitation.Name, traffic_limitation.Name };
 
-        Assert.True(connection.GetProfile(renewal.TimeLimitInDays, renewal.TrafficLimit, renewal.RateLimitInMeg, out var profile));
+        Assert.True(connection.GetProfile(renewal.TimeLimitInDays, renewal.TrafficLimit, renewal.RateLimitInMeg, renewal.RateLimitBurstInMeg, out var profile));
         Assert.NotNull(profile);
 
         connection.GetLimitationAssignment(profile.Name, limitation_names, out var adding_list, out var removing_list);
         Assert.Empty(adding_list);
         Assert.Empty(removing_list);
+    }
+
+    [Fact]
+    public async Task BurstRate_CreatesTheCombinedLimitation_AndAssignsItToTheProfile()
+    {
+        using var scope = App.Services.CreateScope();
+        await scope.Register<MikrotikInitializer>(TestPackage1, this);
+
+        var account = new VpnAccountEntity
+        {
+            RealmId = 1,
+            Username = "User01",
+            VpnPassword = "User01",
+        };
+
+        // base 4 / burst 8: the shape of the operator's limit-speed-open-8to4
+        // row in Architecture/limitation-14050913-example.rsc (Docs/36 D6)
+        var renewal = new RenewalEntity
+        {
+            SimultaneousUser = 1,
+            TimeLimitInDays = 30,
+            RateLimitInMeg = 4,
+            RateLimitBurstInMeg = 8,
+        };
+
+        var service = scope.ServiceProvider
+            .GetRequiredKeyedService<IInfraAccountRadiusSyncService>(RadiusType.UserManager);
+        var handler = scope.ServiceProvider.GetRequiredService<ITik4NetHandler>();
+        await service.SyncUserAndActive(Server, account, renewal);
+
+        using var connection = await handler.ConnectTo(Server);
+
+        Assert.True(connection.GetRateLimit(renewal.RateLimitInMeg.Value, renewal.RateLimitBurstInMeg, out var limitation));
+        Assert.NotNull(limitation);
+        Assert.Equal("limit-speed-4M-8M", limitation.Name);
+
+        // symmetric rx/tx: rate = base, burst = 8M, threshold = base, time = 20s
+        Assert.Equal(4_000_000, RateBytes(limitation.RateLimitRx));
+        Assert.Equal(4_000_000, RateBytes(limitation.RateLimitTx));
+        Assert.Equal(8_000_000, RateBytes(limitation.RateLimitBurstRx));
+        Assert.Equal(8_000_000, RateBytes(limitation.RateLimitBurstTx));
+        Assert.Equal(4_000_000, RateBytes(limitation.RateLimitBurstThresholdRx));
+        Assert.Equal(4_000_000, RateBytes(limitation.RateLimitBurstThresholdTx));
+        Assert.Equal("20s", limitation.RateLimitBurstTimeRx);
+        Assert.Equal("20s", limitation.RateLimitBurstTimeTx);
+
+        // the profile carries the burst suffix and the limitation is assigned
+        Assert.True(connection.GetProfile(renewal.TimeLimitInDays, renewal.TrafficLimit,
+            renewal.RateLimitInMeg, renewal.RateLimitBurstInMeg, out var profile));
+        Assert.NotNull(profile);
+        Assert.Equal("profile-30d-4M-8M", profile.Name);
+
+        connection.GetLimitationAssignment(profile.Name, [limitation.Name], out var adding_list, out var removing_list);
+        Assert.Empty(adding_list);
+        Assert.Empty(removing_list);
+
+        // and the user rides the profile
+        var assign = connection.LoadList<UserProfileModel>(
+            TikParam.Equal<UserProfileModel>(nameof(UserProfileModel.Username), account.Username),
+            TikParam.Equal<UserProfileModel>(nameof(UserProfileModel.Profile), profile.Name));
+        Assert.NotNull(assign);
     }
 
     /// <summary>

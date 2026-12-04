@@ -10,7 +10,8 @@ using tik4net.Objects;
 
 namespace PhotonBypass.Mikrotik.Radius.Application;
 
-public class AccountRadiusSyncUserManagerService(ITik4NetHandler handler) : IInfraAccountRadiusSyncService
+public class AccountRadiusSyncUserManagerService(ITik4NetHandler handler, ResourceSynchronization synchronization)
+    : IInfraAccountRadiusSyncService
 {
     public async Task RemoveUsers(ServerEntity radius, IEnumerable<string> usernames)
     {
@@ -135,15 +136,26 @@ public class AccountRadiusSyncUserManagerService(ITik4NetHandler handler) : IInf
     {
         using var connection = await handler.ConnectTo(radius);
 
-        // check limitation (just by name)
-        var limitation_names = connection.CheckLimitations(renewal);
+        string profile_name;
 
-        // check profile (just by name)
-        var profile_name =
-            connection.CheckProfile(renewal.TimeLimitInDays, renewal.TrafficLimit, renewal.RateLimitInMeg);
+        // D5 (Docs/36): the limitation/profile/assignment rows are shared by
+        // every account of the server, and each step is a check-then-save —
+        // the per-server token keeps two concurrent settlements from
+        // interleaving their pairs. In-process only, uncapped wait, and a
+        // key of its own: the session-sync read token (radius.Name) is never
+        // taken here, so the hourly traffic read never queues behind writes.
+        using (var token = await synchronization.GetToken($"user-manager-config:{radius.Id}"))
+        {
+            // check limitation (just by name)
+            var limitation_names = connection.CheckLimitations(renewal);
 
-        // check profile-limitation assignment (just by name)
-        connection.CheckLimitationAssignment(profile_name, limitation_names);
+            // check profile (just by name)
+            profile_name = connection.CheckProfile(renewal.TimeLimitInDays, renewal.TrafficLimit,
+                renewal.RateLimitInMeg, renewal.RateLimitBurstInMeg);
+
+            // check profile-limitation assignment (just by name)
+            connection.CheckLimitationAssignment(profile_name, limitation_names);
+        }
 
         // check user
         connection.CheckUser(account, renewal.SimultaneousUser ?? 0);

@@ -9,6 +9,13 @@ namespace PhotonBypass.Mikrotik.Radius.Application;
 
 public static class UserManagerHelper
 {
+    /// <summary>
+    /// D6 (Docs/36): the burst window, mirroring the operator's
+    /// <c>limit-speed-open-8to4</c> row in
+    /// <c>Architecture/limitation-14050913-example.rsc</c>.
+    /// </summary>
+    private const string BurstTime = "20s";
+
     public static HashSet<string> CheckLimitations(this ITikConnection connection, RenewalEntity renewal)
     {
         var limitations = new HashSet<string>();
@@ -16,7 +23,7 @@ public static class UserManagerHelper
         // Check Speed
         if (renewal.RateLimitInMeg.HasValue)
         {
-            limitations.Add(connection.CheckRateLimit(renewal.RateLimitInMeg.Value));
+            limitations.Add(connection.CheckRateLimit(renewal.RateLimitInMeg.Value, renewal.RateLimitBurstInMeg));
         }
 
         // Check Traffic
@@ -28,7 +35,7 @@ public static class UserManagerHelper
         return limitations;
     }
 
-    public static bool GetProfile(this ITikConnection connection, int? days, long? traffic, int? rate, out ProfileModel profile)
+    public static bool GetProfile(this ITikConnection connection, int? days, long? traffic, int? rate, int? burst, out ProfileModel profile)
     {
         // D3 (Docs/36): names come from the decisive byte value — no whole-GB
         // or 25-multiple requirement, no two byte values on one name
@@ -47,6 +54,12 @@ public static class UserManagerHelper
         if (rate.HasValue)
         {
             profile_name += $"-{rate.Value}M";
+
+            // D1 (Docs/36): the burst rides the profile name after its base
+            if (burst.HasValue)
+            {
+                profile_name += $"-{burst.Value}M";
+            }
         }
 
         profile = connection.LoadList<ProfileModel>(
@@ -62,16 +75,16 @@ public static class UserManagerHelper
         {
             Name = profile_name,
             Validity = days.HasValue ? $"{days}d 00:00:00" : "unlimited",
-            NameForUsers = GetNameForUser(days, traffic, rate),
+            NameForUsers = GetNameForUser(days, traffic, rate, burst),
             StartsWhen = ProfileModel.StartsWhenType.Assigned,
         };
 
         return false;
     }
 
-    public static string CheckProfile(this ITikConnection connection, int? days, long? traffic, int? rate)
+    public static string CheckProfile(this ITikConnection connection, int? days, long? traffic, int? rate, int? burst)
     {
-        if (connection.GetProfile(days, traffic, rate, out var profile)) return profile.Name;
+        if (connection.GetProfile(days, traffic, rate, burst, out var profile)) return profile.Name;
 
         connection.Save(profile);
 
@@ -169,9 +182,12 @@ public static class UserManagerHelper
         });
     }
 
-    public static bool GetRateLimit(this ITikConnection connection, int rate, out LimitationModel limitation)
+    public static bool GetRateLimit(this ITikConnection connection, int rate, int? burst, out LimitationModel limitation)
     {
-        var limitation_name = $"limit-speed-{rate}M";
+        // D2/D6 (Docs/36): the burst never changes the base — same rate
+        // fields, plus burst = rate, threshold = base, time = 20s; the
+        // symmetric rx/tx of the operator's open-8to4 row
+        var limitation_name = $"limit-speed-{rate}M" + (burst.HasValue ? $"-{burst.Value}M" : string.Empty);
         limitation = connection.LoadList<LimitationModel>(
                 TikParam.Equal<LimitationModel>(nameof(LimitationModel.Name),
                     limitation_name))?
@@ -189,12 +205,22 @@ public static class UserManagerHelper
             RateLimitRx = $"{rate}M",
         };
 
+        if (burst.HasValue)
+        {
+            limitation.RateLimitBurstTx = $"{burst}M";
+            limitation.RateLimitBurstRx = $"{burst}M";
+            limitation.RateLimitBurstThresholdTx = $"{rate}M";
+            limitation.RateLimitBurstThresholdRx = $"{rate}M";
+            limitation.RateLimitBurstTimeTx = BurstTime;
+            limitation.RateLimitBurstTimeRx = BurstTime;
+        }
+
         return false;
     }
 
-    private static string CheckRateLimit(this ITikConnection connection, int rate)
+    private static string CheckRateLimit(this ITikConnection connection, int rate, int? burst)
     {
-        if (connection.GetRateLimit(rate, out var limitation)) return limitation.Name;
+        if (connection.GetRateLimit(rate, burst, out var limitation)) return limitation.Name;
 
         connection.Save(limitation);
 
@@ -232,7 +258,7 @@ public static class UserManagerHelper
         return limitation.Name;
     }
 
-    private static string GetNameForUser(int? days, long? bytes, int? speed)
+    private static string GetNameForUser(int? days, long? bytes, int? speed, int? burst)
     {
         var profile_name = string.Empty;
 
@@ -249,6 +275,11 @@ public static class UserManagerHelper
         if (speed.HasValue)
         {
             profile_name += $" {speed} M";
+
+            if (burst.HasValue)
+            {
+                profile_name += $" ({burst} M burst)";
+            }
         }
 
         return profile_name.Length == 0 ? "Unlimited" : profile_name.Remove(0, 1);
