@@ -50,7 +50,7 @@ public class PriceCalculatorTest : UnitLevelServiceInitializer
 
                 public PlanQuote Compute(PlanCalcInput input)
                 {
-                    return new PlanQuote { Price = instances, Days = 30, Connections = null, TrafficBytes = null, Bandwidth = null };
+                    return new PlanQuote { Price = instances, Days = 30, Connections = null, TrafficBytes = null, Bandwidth = null, BandwidthBurst = null };
                 }
             }
             """;
@@ -210,7 +210,7 @@ public class PriceCalculatorTest : UnitLevelServiceInitializer
     {
         using var scope = App.Services.CreateScope();
         var calculator = scope.ServiceProvider.GetRequiredService<IPriceCalculator>();
-        var negative = Script("Price = -1, Days = null, Connections = null, TrafficBytes = null, Bandwidth = null");
+        var negative = Script("Price = -1, Days = null, Connections = null, TrafficBytes = null, Bandwidth = null, BandwidthBurst = null");
 
         var error = await Assert.ThrowsAsync<UserException>(() =>
             calculator.CalculatePackage(BrokenPlan, negative, Input(1, 25L * 1073741824)));
@@ -222,12 +222,16 @@ public class PriceCalculatorTest : UnitLevelServiceInitializer
     {
         // a set axis is a real limit: 0 would be an account that expires at
         // once, a zero-byte quota, or "unlimited" in disguise (limitIp 0)
-        "Price = 1, Days = 0, Connections = null, TrafficBytes = null, Bandwidth = null",
-        "Price = 1, Days = -5, Connections = null, TrafficBytes = null, Bandwidth = null",
-        "Price = 1, Days = null, Connections = 0, TrafficBytes = null, Bandwidth = null",
-        "Price = 1, Days = null, Connections = null, TrafficBytes = 0, Bandwidth = null",
+        "Price = 1, Days = 0, Connections = null, TrafficBytes = null, Bandwidth = null, BandwidthBurst = null",
+        "Price = 1, Days = -5, Connections = null, TrafficBytes = null, Bandwidth = null, BandwidthBurst = null",
+        "Price = 1, Days = null, Connections = 0, TrafficBytes = null, Bandwidth = null, BandwidthBurst = null",
+        "Price = 1, Days = null, Connections = null, TrafficBytes = 0, Bandwidth = null, BandwidthBurst = null",
         // Renewal.RateLimitInMeg is TINYINT
-        "Price = 1, Days = null, Connections = null, TrafficBytes = null, Bandwidth = 256",
+        "Price = 1, Days = null, Connections = null, TrafficBytes = null, Bandwidth = 256, BandwidthBurst = null",
+        // a burst only exists on top of a base and never below or beyond it (Docs/36 D2)
+        "Price = 1, Days = null, Connections = null, TrafficBytes = null, Bandwidth = null, BandwidthBurst = 8",
+        "Price = 1, Days = null, Connections = null, TrafficBytes = null, Bandwidth = 8, BandwidthBurst = 4",
+        "Price = 1, Days = null, Connections = null, TrafficBytes = null, Bandwidth = 4, BandwidthBurst = 256",
     };
 
     [Theory]
@@ -250,12 +254,26 @@ public class PriceCalculatorTest : UnitLevelServiceInitializer
         var calculator = scope.ServiceProvider.GetRequiredService<IPriceCalculator>();
 
         var quote = await calculator.CalculatePackage(WebsitePlan,
-            Script("Price = 1, Days = 1, Connections = 1, TrafficBytes = 1, Bandwidth = 255"), Input(1, 25L * 1073741824));
+            Script("Price = 1, Days = 1, Connections = 1, TrafficBytes = 1, Bandwidth = 255, BandwidthBurst = 255"), Input(1, 25L * 1073741824));
 
         Assert.Equal((short)1, quote.Days);
         Assert.Equal((byte?)1, quote.Connections);
         Assert.Equal(1, quote.TrafficBytes);
         Assert.Equal(255, quote.Bandwidth);
+        Assert.Equal(255, quote.BandwidthBurst);
+    }
+
+    [Fact]
+    public async Task CalculatePackage_BurstAboveItsBase_IsAccepted()
+    {
+        using var scope = App.Services.CreateScope();
+        var calculator = scope.ServiceProvider.GetRequiredService<IPriceCalculator>();
+
+        var quote = await calculator.CalculatePackage(WebsitePlan,
+            Script("Price = 1, Days = null, Connections = null, TrafficBytes = null, Bandwidth = 4, BandwidthBurst = 8"), Input(1, 25L * 1073741824));
+
+        Assert.Equal(4, quote.Bandwidth);
+        Assert.Equal(8, quote.BandwidthBurst);
     }
 
     [Fact]
@@ -290,7 +308,7 @@ public class PriceCalculatorTest : UnitLevelServiceInitializer
         // keeps its first script until restart) nor report a script change
         var live = calculator.GetCalculator(WebsitePlan, WebsitePlanCalculator.Source);
 
-        calculator.ValidateScript(Script("Price = 7, Days = null, Connections = null, TrafficBytes = null, Bandwidth = null"));
+        calculator.ValidateScript(Script("Price = 7, Days = null, Connections = null, TrafficBytes = null, Bandwidth = null, BandwidthBurst = null"));
 
         Assert.Same(live, calculator.GetCalculator(WebsitePlan, WebsitePlanCalculator.Source));
     }
@@ -310,6 +328,7 @@ public class PriceCalculatorTest : UnitLevelServiceInitializer
                     Connections = (byte?)(input.Users ?? 1),
                     TrafficBytes = input.TrafficBytes,
                     Bandwidth = input.Bandwidth,
+                    BandwidthBurst = input.StateBandwidthBurst,
                 };
             }
         }
@@ -330,6 +349,7 @@ public class PriceCalculatorTest : UnitLevelServiceInitializer
             TrafficBytes = 25L * 1073741824,
             Bandwidth = 10,
             StateUsers = 2,
+            StateBandwidthBurst = 12,
         });
 
         Assert.Equal(532, quote.Price);
@@ -337,6 +357,8 @@ public class PriceCalculatorTest : UnitLevelServiceInitializer
         Assert.Equal((byte)3, quote.Connections);
         Assert.Equal(25L * 1073741824, quote.TrafficBytes);
         Assert.Equal(10, quote.Bandwidth);
+        // the state burst axis reaches the script (Docs/36 D8)
+        Assert.Equal(12, quote.BandwidthBurst);
         // the host stamps the plan id, never the script
         Assert.Equal(77, quote.PlanId);
     }
@@ -348,7 +370,7 @@ public class PriceCalculatorTest : UnitLevelServiceInitializer
         var calculator = scope.ServiceProvider.GetRequiredService<IPriceCalculator>();
 
         var error = await Assert.ThrowsAsync<UserException>(() =>
-            calculator.TestScript(Script("Price = 1, Days = 0, Connections = null, TrafficBytes = null, Bandwidth = null"),
+            calculator.TestScript(Script("Price = 1, Days = 0, Connections = null, TrafficBytes = null, Bandwidth = null, BandwidthBurst = null"),
                 Input(1, 25L * 1073741824)));
 
         Assert.Equal("خروجی محاسبه‌گر پلن نامعتبر است!", error.UserMessage);
@@ -379,7 +401,7 @@ public class PriceCalculatorTest : UnitLevelServiceInitializer
         var live = calculator.GetCalculator(WebsitePlan, WebsitePlanCalculator.Source);
 
         var quote = await calculator.TestScript(
-            Script("Price = 7, Days = null, Connections = null, TrafficBytes = null, Bandwidth = null"),
+            Script("Price = 7, Days = null, Connections = null, TrafficBytes = null, Bandwidth = null, BandwidthBurst = null"),
             Input(1, 25L * 1073741824));
 
         Assert.Equal(7, quote.Price);

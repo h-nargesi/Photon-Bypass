@@ -66,15 +66,20 @@ CREATE TABLE PricingPlanRealm (
 )
 GO
 
--- Money unit standard (Docs/35): the calculator emits Toman. A database
--- seeded before the standard still carries the hezar-toman script on its
--- 'website' row (the seed itself is gone — the plan is created manually,
--- develop 0cdfb4d); the guard matches that old script text so the refresh
--- runs once and never touches an operator-edited script. The literal is the
--- Toman twin of WebsitePlanCalculator.Source — pinned by
+-- Money unit standard (Docs/35) + burst axis (Docs/36): the calculator emits
+-- Toman and carries the burst axis. A database seeded before either change
+-- still carries an older script on its 'website' row (the seed itself is
+-- gone — the plan is created manually, develop 0cdfb4d); the guard matches
+-- every pre-burst script text so the refresh runs once and never touches an
+-- operator-edited script: the hezar-toman fragment of Docs/35, or the Toman
+-- fragment without the burst axis (the NOT LIKE arm). The literal is the
+-- burst twin of WebsitePlanCalculator.Source — pinned by
 -- PriceCalculatorTest.WebsiteScript_SeedMirrorMatchesSource.
 IF EXISTS (SELECT 1 FROM PricingPlan
-           WHERE Name = 'website' AND CalculatorCode LIKE N'%Price = 60 + users * 10 + (int)packages * 50%')
+           WHERE Name = 'website'
+             AND (CalculatorCode LIKE N'%Price = 60 + users * 10 + (int)packages * 50%'
+                  OR (CalculatorCode LIKE N'%Price = 60000 + users * 10000 + (int)packages * 50000%'
+                      AND CalculatorCode NOT LIKE N'%BandwidthBurst%')))
 UPDATE PricingPlan SET CalculatorCode =
 N'using PhotonBypass.Domain.Plan;
 
@@ -93,6 +98,7 @@ public class Calculator : IPlanCalculator
 			TrafficBytes = traffic,
 			Connections = checked((byte)users),
 			Bandwidth = null,
+			BandwidthBurst = null,
 		};
     }
 

@@ -583,6 +583,7 @@ public class PlanApplicationTest : UnitLevelServiceInitializer
                             TrafficBytes = input.TrafficBytes,
                             Connections = (byte?)input.Users,
                             Bandwidth = null,
+                            BandwidthBurst = null,
                         };
                     }
                 }
@@ -949,7 +950,7 @@ public class PlanApplicationTest : UnitLevelServiceInitializer
                 {
                     public PlanQuote Compute(PlanCalcInput input)
                     {
-                        return new PlanQuote { Price = 100, Days = 30, Connections = null, TrafficBytes = input.TrafficBytes, Bandwidth = null };
+                        return new PlanQuote { Price = 100, Days = 30, Connections = null, TrafficBytes = input.TrafficBytes, Bandwidth = null, BandwidthBurst = null };
                     }
                 }
                 """,

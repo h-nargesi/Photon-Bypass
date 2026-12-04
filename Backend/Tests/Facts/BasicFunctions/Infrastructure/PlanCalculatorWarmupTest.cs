@@ -84,7 +84,7 @@ public class PlanCalculatorWarmupTest : UnitLevelServiceInitializer
         {
             public PlanQuote Compute(PlanCalcInput input)
             {
-                return new PlanQuote { Price = {{price}}, Days = 30, Connections = null, TrafficBytes = null, Bandwidth = null };
+                return new PlanQuote { Price = {{price}}, Days = 30, Connections = null, TrafficBytes = null, Bandwidth = null, BandwidthBurst = null };
             }
         }
         """;

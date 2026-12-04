@@ -75,7 +75,8 @@ class PriceCalculator : IPriceCalculator
 
     /// <summary>
     /// The contract of a calculator's output: a null axis is unlimited, a set
-    /// one is a real limit within what the renewal columns can hold.
+    /// one is a real limit within what the renewal columns can hold. A burst
+    /// only exists on top of a base (Docs/36 D2).
     /// </summary>
     private static void EnsureValid(PlanQuote quote)
     {
@@ -88,6 +89,15 @@ class PriceCalculator : IPriceCalculator
         if (quote.Connections is <= 0) Invalid("Connections", quote.Connections);
         if (quote.TrafficBytes is <= 0) Invalid("TrafficBytes", quote.TrafficBytes);
         if (quote.Bandwidth is < 1 or > MaxBandwidthMeg) Invalid("Bandwidth", quote.Bandwidth);
+
+        // the burst is checked only when set: a null burst is the ordinary
+        // no-burst plan and needs no base
+        if (quote.BandwidthBurst is int burst
+            && (quote.Bandwidth is not int baseline || burst < baseline || burst > MaxBandwidthMeg))
+        {
+            throw new UserException("خروجی محاسبه‌گر پلن نامعتبر است!",
+                $"The calculator returned BandwidthBurst = {burst}; null means no burst, and a set burst needs its base and never exceeds it (Docs/36 D2).");
+        }
 
         static void Invalid(string axis, object? value) =>
             throw new UserException("خروجی محاسبه‌گر پلن نامعتبر است!",

@@ -418,6 +418,7 @@ public class PricingPlanApplicationTest : UnitLevelServiceInitializer
                     Connections = (byte?)(input.Users ?? 1),
                     TrafficBytes = input.TrafficBytes,
                     Bandwidth = null,
+                    BandwidthBurst = null,
                 };
             }
         }

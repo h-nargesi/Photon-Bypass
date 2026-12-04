@@ -42,6 +42,22 @@ public class PricingPlanRepositoryTest : OutSourceLevelServiceInitializer
 
         await realms.Save([home, away]);
 
+        // The release script no longer seeds the 'website' row (removed with
+        // 0cdfb4d — the plan is created manually, Docs/35), so this test owns
+        // its row: the claims the seed used to satisfy moved here
+        var website_plan = new PricingPlanEntity
+        {
+            GroupId = website.Id,
+            Name = PricingPlanEntity.WebsiteName,
+            Title = "ترافیکی",
+            Description = "بسته ترافیک وب‌سایت",
+            CalculatorCode = WebsitePlanCalculator.Source,
+            TrafficBase = 25L * PhotonBypass.StaticValues.BytesInGigLong,
+            TrafficCeiling = 300L * PhotonBypass.StaticValues.BytesInGigLong,
+            ConnectionsBase = 1,
+            ConnectionsCeiling = 8,
+        };
+
         // Unicode survives the round trip: a Persian comment inside a script
         var home_only = new PricingPlanEntity
         {
@@ -66,7 +82,7 @@ public class PricingPlanRepositoryTest : OutSourceLevelServiceInitializer
             Active = false,
         };
 
-        await plans.Save([home_only, retired]);
+        await plans.Save([website_plan, home_only, retired]);
 
         var connection = scope.ServiceProvider.GetRequiredService<LocalDbContext>().Connection;
 
@@ -74,7 +90,7 @@ public class PricingPlanRepositoryTest : OutSourceLevelServiceInitializer
             new { plan = home_only.Id, realm = home.Id });
 
         // the list carries no script and honours the realm: the realm-bound
-        // plan is offered on its realm only, the realm-less seed everywhere,
+        // plan is offered on its realm only, the realm-less row everywhere,
         // the inactive plan nowhere
         var home_realm_plans = await plans.GetForPurchase(website.Id, home.Id);
         home_realm_plans.Select(plan => plan.Name).Should().BeEquivalentTo(["website", "home-only"]);
@@ -82,17 +98,18 @@ public class PricingPlanRepositoryTest : OutSourceLevelServiceInitializer
         (await plans.GetForPurchase(website.Id, null)).Select(plan => plan.Name).Should().BeEquivalentTo(["website", "home-only"]);
 
         // the list rides the axis bounds along (Docs/34 D2) so the form can
-        // build its menus: the seed constrains traffic and connections and
-        // leaves days open; the realm-bound plan constrains connections only
-        var seed_choice = home_realm_plans.Single(plan => plan.Name == PricingPlanEntity.WebsiteName);
-        seed_choice.TrafficBase.Should().Be(25L * PhotonBypass.StaticValues.BytesInGigLong);
-        seed_choice.TrafficCeiling.Should().Be(300L * PhotonBypass.StaticValues.BytesInGigLong);
-        seed_choice.ConnectionsBase.Should().Be(1);
-        seed_choice.ConnectionsCeiling.Should().Be(8);
-        seed_choice.DaysBase.Should().BeNull();
-        seed_choice.DaysCeiling.Should().BeNull();
-        seed_choice.BandwidthBase.Should().BeNull();
-        seed_choice.BandwidthCeiling.Should().BeNull();
+        // build its menus: the realm-less row constrains traffic and
+        // connections and leaves days open; the realm-bound plan constrains
+        // connections only
+        var website_choice = home_realm_plans.Single(plan => plan.Name == PricingPlanEntity.WebsiteName);
+        website_choice.TrafficBase.Should().Be(25L * PhotonBypass.StaticValues.BytesInGigLong);
+        website_choice.TrafficCeiling.Should().Be(300L * PhotonBypass.StaticValues.BytesInGigLong);
+        website_choice.ConnectionsBase.Should().Be(1);
+        website_choice.ConnectionsCeiling.Should().Be(8);
+        website_choice.DaysBase.Should().BeNull();
+        website_choice.DaysCeiling.Should().BeNull();
+        website_choice.BandwidthBase.Should().BeNull();
+        website_choice.BandwidthCeiling.Should().BeNull();
 
         var home_only_choice = home_realm_plans.Single(plan => plan.Name == "home-only");
         home_only_choice.ConnectionsBase.Should().Be(1);
@@ -106,14 +123,14 @@ public class PricingPlanRepositoryTest : OutSourceLevelServiceInitializer
         quoted.GroupCode.Should().Be(UserGroupEntity.WebsiteCode);
         Normalize(quoted.CalculatorCode).Should().Be(Normalize(WebsitePlanCalculator.Source) + "\n// توضیح فارسی");
 
-        var seed_id = (await plans.GetForPurchase(website.Id, null)).Single(plan => plan.Name == PricingPlanEntity.WebsiteName).Id;
-        var seed = (await plans.GetForQuote(seed_id))!;
+        var website_id = (await plans.GetForPurchase(website.Id, null)).Single(plan => plan.Name == PricingPlanEntity.WebsiteName).Id;
+        var website_quoted = (await plans.GetForQuote(website_id))!;
 
-        seed.Name.Should().Be(PricingPlanEntity.WebsiteName);
-        seed.GroupCode.Should().Be(UserGroupEntity.WebsiteCode);
-        // the seed literal carries the indentation of the SQL file
-        Normalize(seed.CalculatorCode).Should().Be(Normalize(WebsitePlanCalculator.Source));
-        seed.ConnectionsCeiling.Should().Be(8);
+        website_quoted.Name.Should().Be(PricingPlanEntity.WebsiteName);
+        website_quoted.GroupCode.Should().Be(UserGroupEntity.WebsiteCode);
+        // the script text survives the repository round trip unchanged
+        Normalize(website_quoted.CalculatorCode).Should().Be(Normalize(WebsitePlanCalculator.Source));
+        website_quoted.ConnectionsCeiling.Should().Be(8);
 
         (await plans.GetForQuote(retired.Id)).Should().BeNull();
         (await plans.GetForQuote(99001)).Should().BeNull();
