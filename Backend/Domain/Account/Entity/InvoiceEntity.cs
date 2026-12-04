@@ -56,6 +56,12 @@ public class InvoiceEntity : IBaseEntity
 
     public DateTime Created { get; init; } = DateTime.Now;
 
+    /// <summary>
+    /// Whether a receipt is registered. Derived from <see cref="ReceiptAt"/>:
+    /// ordinary invoice reads keep the receipt blob and text out of the row
+    /// (Docs/15 D8), so the columns themselves are not a reliable signal —
+    /// only <c>GetReceiptImage</c> loads them.
+    /// </summary>
     [NotMapped]
-    public bool HasReceipt => ReceiptImage != null || ReceiptText != null;
+    public bool HasReceipt => ReceiptAt != null;
 }

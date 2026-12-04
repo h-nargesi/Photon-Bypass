@@ -14,8 +14,8 @@ namespace PhotonBypass.Test.Facts.LocalDatabase;
 /// <summary>
 /// Real-database coverage of the receipt-review SQL (Docs/15 review phase):
 /// the counted-row rule of the balance aggregate, the conditional status
-/// updates of the cascade, the purchase join, the receipt queue and
-/// <c>SetStatusFrom</c>.
+/// updates of the cascade, the purchase join, the receipt queue,
+/// <c>SetStatusFrom</c> and the blob-free shape of the invoice reads.
 /// </summary>
 [Trait(TestPrerequisite.Key, TestPrerequisite.Mssql)]
 public class ReceiptReviewRepositoryTest : OutSourceLevelServiceInitializer
@@ -373,6 +373,33 @@ public class ReceiptReviewRepositoryTest : OutSourceLevelServiceInitializer
         Assert.Null(await invoice_repo.GetReceiptImage(second.Code));
         Assert.Null(await invoice_repo.GetReceiptImage(pending.Code));
         Assert.Null(await invoice_repo.GetReceiptImage(999_999));
+
+        // the ordinary reads keep the blob out of the row too (Docs/15 D8,
+        // 2026-12-04): HasReceipt derives from ReceiptAt and the receipt
+        // columns stay null — only the image endpoint above serves bytes
+        var by_owner = await invoice_repo.GetByCodeOwner(seed.Username, first.Code);
+
+        Assert.NotNull(by_owner);
+        Assert.True(by_owner.HasReceipt);
+        Assert.Null(by_owner.ReceiptImage);
+        Assert.Null(by_owner.ReceiptText);
+        Assert.Equal(BalanceStatus.Verifying, by_owner.Status);
+        Assert.Equal(500, by_owner.Payable);
+
+        var by_code = await invoice_repo.GetByCode(first.Code);
+
+        Assert.NotNull(by_code);
+        Assert.True(by_code.HasReceipt);
+        Assert.Null(by_code.ReceiptImage);
+        Assert.Null(by_code.ReceiptText);
+
+        // the pending list reads the same blob-free shape
+        var pending_row = (await invoice_repo.GetPendingByUser(seed.UserId))
+            .Single(i => i.Code == pending.Code);
+
+        Assert.False(pending_row.HasReceipt);
+        Assert.Null(pending_row.ReceiptImage);
+        Assert.Null(pending_row.ReceiptText);
     }
 
     private static async Task<InvoiceEntity> InsertReceiptInvoiceAsync(IServiceProvider provider, int user_id, int amount)

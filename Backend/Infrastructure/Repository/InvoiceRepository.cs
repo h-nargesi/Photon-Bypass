@@ -52,11 +52,42 @@ class InvoiceRepository(LocalDbContext context) : DapperRepository<InvoiceEntity
         });
     }
 
+    /// <summary>
+    /// The column list of every ordinary invoice read, qualified with the
+    /// row alias: the receipt blob and text (VARBINARY(MAX)/NVARCHAR —
+    /// Docs/15 D8) stay out — existence is <see cref="InvoiceEntity.ReceiptAt"/>
+    /// and the bytes are served by <see cref="GetReceiptImage"/> alone.
+    /// </summary>
+    private static readonly string ReadColumns = $"""
+                                                 i.{nameof(InvoiceEntity.Code)}
+                                               , i.{nameof(InvoiceEntity.UserId)}
+                                               , i.{nameof(InvoiceEntity.VpnAccountId)}
+                                               , i.{nameof(InvoiceEntity.Kind)}
+                                               , i.{nameof(InvoiceEntity.Title)}
+                                               , i.{nameof(InvoiceEntity.TotalPrice)}
+                                               , i.{nameof(InvoiceEntity.WalletDeduction)}
+                                               , i.{nameof(InvoiceEntity.Payable)}
+                                               , i.{nameof(InvoiceEntity.Action)}
+                                               , i.{nameof(InvoiceEntity.PlanId)}
+                                               , i.{nameof(InvoiceEntity.QuoteUsers)}
+                                               , i.{nameof(InvoiceEntity.QuoteDays)}
+                                               , i.{nameof(InvoiceEntity.QuoteTraffic)}
+                                               , i.{nameof(InvoiceEntity.QuoteBandwidth)}
+                                               , i.{nameof(InvoiceEntity.ActorId)}
+                                               , i.{nameof(InvoiceEntity.Status)}
+                                               , i.{nameof(InvoiceEntity.ReceiptAt)}
+                                               , i.{nameof(InvoiceEntity.Created)}
+                                               """;
+
     public async Task<InvoiceEntity?> GetByCode(int code)
     {
-        var result = await FindAsync(statement => statement
-            .Where($"{nameof(InvoiceEntity.Code)} = @code")
-            .WithParameters(new { code }));
+        var sql = $"""
+                   select {ReadColumns}
+                   from {TableName} i
+                   where i.{nameof(InvoiceEntity.Code)} = @code
+                   """;
+
+        var result = await QueryAsync<InvoiceEntity>(sql, new { code });
 
         return result.FirstOrDefault();
     }
@@ -64,7 +95,7 @@ class InvoiceRepository(LocalDbContext context) : DapperRepository<InvoiceEntity
     public async Task<InvoiceEntity?> GetByCodeOwner(string target, int code)
     {
         var sql = $"""
-                   select i.*
+                   select {ReadColumns}
                    from {TableName} i
                    join {PanelUserRepository.TableName} a on i.{nameof(InvoiceEntity.UserId)} = a.{nameof(PanelUserEntity.Id)}
                    where i.{nameof(InvoiceEntity.Code)} = @code
@@ -78,9 +109,14 @@ class InvoiceRepository(LocalDbContext context) : DapperRepository<InvoiceEntity
 
     public async Task<List<InvoiceEntity>> GetPendingByUser(int user_id)
     {
-        var result = await FindAsync(statement => statement
-            .Where($"{nameof(InvoiceEntity.UserId)} = @user_id and {nameof(InvoiceEntity.Status)} = @status")
-            .WithParameters(new { user_id, status = BalanceStatus.Pending }));
+        var sql = $"""
+                   select {ReadColumns}
+                   from {TableName} i
+                   where i.{nameof(InvoiceEntity.UserId)} = @user_id
+                     and i.{nameof(InvoiceEntity.Status)} = @status
+                   """;
+
+        var result = await QueryAsync<InvoiceEntity>(sql, new { user_id, status = (byte)BalanceStatus.Pending });
 
         return [.. result];
     }

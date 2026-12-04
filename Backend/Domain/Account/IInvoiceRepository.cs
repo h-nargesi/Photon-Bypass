@@ -12,10 +12,17 @@ public interface IInvoiceRepository
 
     Task<int> Insert(InvoiceEntity invoice);
 
+    /// <summary>
+    /// One invoice by code. Like every ordinary read it keeps the receipt
+    /// blob and text out of the row (Docs/15 D8): <see cref="InvoiceEntity.HasReceipt"/>
+    /// derives from <c>ReceiptAt</c> and the bytes come from <see cref="GetReceiptImage"/>.
+    /// </summary>
     Task<InvoiceEntity?> GetByCode(int code);
 
+    /// <inheritdoc cref="GetByCode" /> — scoped to the invoice owner's username.
     Task<InvoiceEntity?> GetByCodeOwner(string target, int code);
 
+    /// <inheritdoc cref="GetByCode" /> — the owner's pending invoices.
     Task<List<InvoiceEntity>> GetPendingByUser(int user_id);
 
     /// <summary>
