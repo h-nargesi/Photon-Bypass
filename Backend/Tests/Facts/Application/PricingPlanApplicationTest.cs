@@ -14,7 +14,7 @@ using PhotonBypass.Test.Mock.MockLocalRepository;
 namespace PhotonBypass.Test.Facts.Application;
 
 /// <summary>
-/// The admin plan catalog (Docs/32): the save-time contract — axis pairs,
+/// The admin plan catalog (Docs/33): the save-time contract — axis pairs,
 /// script compile, realm set — and the delete guards (the website plan, the
 /// invoiced plan, the realm rows cleared with the plan). Several active
 /// plans per group are deliberately allowed: the purchase picker that makes
@@ -79,7 +79,7 @@ public class PricingPlanApplicationTest : UnitLevelServiceInitializer
     [Fact]
     public async Task Save_SecondActivePlanOfTheSameGroup_IsAllowed()
     {
-        // no single-active guard (Docs/32): the picker session builds on
+        // no single-active guard (Docs/33): the picker session builds on
         // multiple active plans; until it lands such a group refuses
         // purchases with the existing «پلن خرید مشخص نشده است!»
         using var scope = App.Services.CreateScope();

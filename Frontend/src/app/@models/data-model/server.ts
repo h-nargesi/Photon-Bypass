@@ -63,8 +63,7 @@ export interface ServerConnectionReport {
 }
 
 /// Connection-test payload: the unsaved form (its config wins) or only an id, which tests the stored config.
-/// A mask in the config means the stored secret (Docs/20 D3); an uploaded private key
-/// goes in `sshKey` beside the config, never inside it (D5).
+/// A mask in the config means the stored secret (Docs/20 D3); the stored key is used.
 export interface ServerConnectionTest {
   id: number;
   ipAddress?: string;
@@ -72,7 +71,6 @@ export interface ServerConnectionTest {
   features?: ServerFeature;
   osType?: OperatingSystem;
   config?: unknown;
-  sshKey?: string;
 }
 
 /// The mask the config modal shows in place of a stored secret (backend `ServerConfigMask.Secret`, Docs/20 D3).
@@ -114,9 +112,11 @@ export interface ServerRow {
 }
 
 /// Admin server create/update payload (backend `SaveServerModel`, Docs/20 phase 5).
-/// Id = 0 means create; a null config on update keeps the stored config. A mask in
-/// the config keeps the stored secret (Docs/20 D3); the SSH private key never travels
-/// inside the config — it goes in `sshKey` beside it (D5).
+/// Id = 0 means create. The main modal carries scalars only: a server is created
+/// without a config, and the config modal writes it later through `set-config`;
+/// the SSH private key travels only through `set-ssh-key`, never inside a
+/// config (D5). The backend still accepts `config`/`sshKey` on create/update,
+/// but this UI never sends them.
 export interface SaveServer {
   id: number;
   realmId: number;
@@ -129,7 +129,4 @@ export interface SaveServer {
   maxClients?: number | null;
   osType: OperatingSystem;
   features: ServerFeature;
-  config?: unknown;
-  /// The private key read from the uploaded file: set, it replaces the stored key (the edit modal never sends one).
-  sshKey?: string;
 }

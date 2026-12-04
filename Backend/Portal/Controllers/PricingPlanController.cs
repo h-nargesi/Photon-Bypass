@@ -11,7 +11,7 @@ using PhotonBypass.Result;
 namespace PhotonBypass.Portal.Controllers;
 
 /// <summary>
-/// Admin pricing-plan catalog (Docs/32). The customer purchase list stays
+/// Admin pricing-plan catalog (Docs/33). The customer purchase list stays
 /// <c>GET /api/plan/realms</c> and the quote flow of <c>PlanController</c>.
 /// </summary>
 [ApiController]

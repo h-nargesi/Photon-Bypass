@@ -3,7 +3,7 @@ import { Observable } from 'rxjs';
 import { ApiResult, RealmRow } from '../../@models';
 import { ApiBaseService, PRICING_PLAN_API_URL, REALM_API_URL } from '../../@services';
 
-/// Admin pricing-plan row (`PricingPlanRowModel`, Docs/32). Traffic is bytes
+/// Admin pricing-plan row (`PricingPlanRowModel`, Docs/33). Traffic is bytes
 /// on the wire; the form converts to/from GB (Docs/24 D8).
 export interface PricingPlanRow {
   id: number;
@@ -28,7 +28,7 @@ export interface PricingPlanRow {
   createdTitle: string;
 }
 
-/// Save payload (`SavePricingPlanModel`, Docs/32). `name` and `groupId` are
+/// Save payload (`SavePricingPlanModel`, Docs/33). `name` and `groupId` are
 /// create-only; traffic axes are bytes; null and empty `realmIds` are the same.
 export interface SavePricingPlan {
   id?: number;
@@ -49,7 +49,7 @@ export interface SavePricingPlan {
   realmIds?: number[] | null;
 }
 
-/// Admin pricing-plan CRUD API (Docs/32) plus the realm picker of its form.
+/// Admin pricing-plan CRUD API (Docs/33) plus the realm picker of its form.
 @Injectable({ providedIn: 'root' })
 export class PlansService extends ApiBaseService {
   list(): Observable<PricingPlanRow[]> {

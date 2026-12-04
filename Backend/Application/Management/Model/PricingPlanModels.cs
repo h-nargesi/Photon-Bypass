@@ -1,6 +1,6 @@
 namespace PhotonBypass.Application.Management.Model;
 
-/// <summary>API row of the admin plan catalog (Docs/32). Traffic is bytes on the wire.</summary>
+/// <summary>API row of the admin plan catalog (Docs/33). Traffic is bytes on the wire.</summary>
 public class PricingPlanRowModel
 {
     public int Id { get; set; }
@@ -49,7 +49,7 @@ public class PricingPlanRowModel
 }
 
 /// <summary>
-/// Save payload of the admin plan form (Docs/32). <see cref="Name"/> and
+/// Save payload of the admin plan form (Docs/33). <see cref="Name"/> and
 /// <see cref="GroupId"/> are create-only, like the code of a user group; the
 /// traffic axes are bytes.
 /// </summary>

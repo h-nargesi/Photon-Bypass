@@ -14,7 +14,7 @@ using PhotonBypass.Tools;
 
 namespace PhotonBypass.Application.Management;
 
-/// <summary>Admin-only pricing-plan catalog (Docs/32). Managers and users never see it.</summary>
+/// <summary>Admin-only pricing-plan catalog (Docs/33). Managers and users never see it.</summary>
 public interface IPricingPlanApplication
 {
     Task<ApiResult<List<PricingPlanRowModel>>> GetList();
@@ -25,7 +25,7 @@ public interface IPricingPlanApplication
 }
 
 /// <summary>
-/// The admin editor of <see cref="PricingPlanEntity"/> (Docs/32). The name
+/// The admin editor of <see cref="PricingPlanEntity"/> (Docs/33). The name
 /// and the group are create-only like the code of a user group; several
 /// active plans per group are storable — the purchase picker that makes
 /// them selectable is a separate open item (Docs/12).
@@ -144,7 +144,7 @@ class PricingPlanApplication(
             plan = await Plans.GetById(id)
                   ?? throw new UserException("پلن پیدا نشد!", $"Pricing plan not found: id={id}");
 
-            // name and group are create-only (Docs/32): the request fields are ignored
+            // name and group are create-only (Docs/33): the request fields are ignored
             plan.Title = title;
             plan.Description = description;
             plan.CalculatorCode = code;
@@ -233,11 +233,11 @@ class PricingPlanApplication(
         if (plan.Name == PricingPlanEntity.WebsiteName)
         {
             throw new UserException("پلن وب‌سایت قابل حذف نیست!",
-                "The seeded website plan cannot be deleted (Docs/32).");
+                "The seeded website plan cannot be deleted (Docs/33).");
         }
 
         // Invoice.PlanId has no FK: without this check the quoted plan id of
-        // settled invoices would dangle (Docs/32)
+        // settled invoices would dangle (Docs/33)
         if (await Plans.AnyInvoice(id))
         {
             throw new UserException("این پلن در فاکتورها استفاده شده و قابل حذف نیست! به‌جای حذف، آن را غیرفعال کنید.",
@@ -294,7 +294,7 @@ class PricingPlanApplication(
             || ceiling > max_ceiling)
         {
             throw new UserException($"محدودهٔ {axis_title} پلن نامعتبر است!",
-                $"Invalid axis pair {axis_title}: base={@base}, ceiling={ceiling}, max ceiling={max_ceiling} (Docs/32).");
+                $"Invalid axis pair {axis_title}: base={@base}, ceiling={ceiling}, max ceiling={max_ceiling} (Docs/33).");
         }
     }
 
@@ -308,7 +308,7 @@ class PricingPlanApplication(
             || ceiling > max_ceiling)
         {
             throw new UserException($"محدودهٔ {axis_title} پلن نامعتبر است!",
-                $"Invalid axis pair {axis_title}: base={@base}, ceiling={ceiling} (Docs/32).");
+                $"Invalid axis pair {axis_title}: base={@base}, ceiling={ceiling} (Docs/33).");
         }
     }
 

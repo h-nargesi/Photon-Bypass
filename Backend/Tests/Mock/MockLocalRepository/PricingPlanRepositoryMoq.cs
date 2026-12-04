@@ -34,7 +34,7 @@ internal class PricingPlanRepositoryMoq : Mock<IPricingPlanRepository>, IUnitLev
     /// <summary>Realm ids per plan; a plan with no entry is offered in every realm.</summary>
     public Dictionary<int, List<int>> Realms { get; } = [];
 
-    /// <summary>Plan ids quoted by an invoice — drives the delete guard of the admin catalog (Docs/32).</summary>
+    /// <summary>Plan ids quoted by an invoice — drives the delete guard of the admin catalog (Docs/33).</summary>
     public HashSet<int> Invoiced { get; } = [];
 
     public PricingPlanRepositoryMoq(UserGroupRepositoryMoq groups)
