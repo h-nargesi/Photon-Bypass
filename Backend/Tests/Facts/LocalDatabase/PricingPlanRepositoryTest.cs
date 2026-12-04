@@ -19,6 +19,7 @@ namespace PhotonBypass.Test.Facts.LocalDatabase;
 /// realm filter in SQL, the script only on the quoted plan, and the CHECK
 /// constraints that keep a plan payable.
 /// </summary>
+[Trait(TestPrerequisite.Key, TestPrerequisite.Mssql)]
 public class PricingPlanRepositoryTest : OutSourceLevelServiceInitializer
 {
     private const string TestPackage = "PlanCatalog";

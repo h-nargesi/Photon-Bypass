@@ -44,7 +44,7 @@ dotnet reportgenerator \
 
   - کوتیشن تکی بگذارید (در bash تعاملی `!` history expansion است) و scope همان `Tests.csproj` بماند. `!=` تست‌های بی‌تگ را هم نگه می‌دارد — بررسی‌شده روی Microsoft.NET.Test.Sdk 17.10.0 + xunit.runner.visualstudio 2.8.2.
   - shellی که `&` را در دستور مجاز نمی‌کند (قانون دسترسی برخی agentها) همان عبارت را از یک `.runsettings` موقت می‌گیرد: `<RunConfiguration><TestCaseFilter>Prerequisite!=Vm&amp;Prerequisite!=Mssql</TestCaseFilter></RunConfiguration>` با `--settings` — بررسی‌شده.
-  - **مبنای پوشش (§۳) و اجرای کاملِ پیش از merge همیشه بدون فیلتر است**؛ عدد یک اجرای فیلترشده با مبنا قابل مقایسه نیست. نگهبان نگاشت: `PrerequisiteTagTest` (ردیف §۴). ترکیب در زمان ثبت روی develop: ۱۲۰ کلاس — ۷۹ بدون تگ، ۱۲ `Mssql`، ۲۹ `Vm`.
+  - **مبنای پوشش (§۳) و اجرای کاملِ پیش از merge همیشه بدون فیلتر است**؛ عدد یک اجرای فیلترشده با مبنا قابل مقایسه نیست. نگهبان نگاشت: `PrerequisiteTagTest` (ردیف §۴). ترکیب در زمان ثبت روی develop: ۱۲۰ کلاس — ۷۹ بدون تگ، ۱۲ `Mssql`، ۲۹ `Vm`. پس از merge به `pricing-policy` و تگ‌گذاری کلاس‌های تازه‌ی همین شاخه (۲۰۲۶-۱۲-۰۴): ۱۲۷ کلاس — ۸۵ بدون تگ، ۱۳ `Mssql` (سیزدهمین: `PricingPlanRepositoryTest`)، ۲۹ `Vm`.
 - متریک‌ها: cobertura هر دو متریک **line + branch** را دارد؛ برای هر دو ستون از `line-rate`/`branch-rate` پکیج‌ها در `coverage.cobertura.xml` استفاده کنید (منبع یکسان). ارقام کلیِ TextSummary اندکی متفاوت است (روش شمارش reportgenerator) — در §۳ هر دو ثبت شده‌اند.
 
 ### فرانتند (karma-coverage)
