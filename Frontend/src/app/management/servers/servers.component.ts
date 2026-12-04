@@ -36,6 +36,7 @@ import {
   ServerFeature,
   ServerRow,
   ServerTransport,
+  ServerTransportName,
 } from '../../@models';
 import {
   MessageService,
@@ -101,6 +102,10 @@ export class ServersComponent implements OnInit {
   // the list row the edit modal was opened from, re-resolved after every load
   edit_row?: ServerRow;
   busy = false;
+  // a create that keeps the modal open adopts the row it just created from the
+  // next list read: the modal switches to that row's edit state
+  private adopt_name?: string;
+  private adopt_ip?: string;
 
   // form state
   name = '';
@@ -111,10 +116,9 @@ export class ServersComponent implements OnInit {
   max_clients?: number;
   os_type: OperatingSystem = OperatingSystem.Mikrotik;
   feature_state: Record<number, boolean> = {};
-  // The config box belongs to whichever box-bearing modal is open — the create
-  // modal or the config modal; never both (Docs/20 D4). Docs/25 D3: the
-  // transport lives inside the config JSON — the selector fills it in,
-  // the box decides whenever it names one
+  // The config box belongs to the config modal only (Docs/20 §8 D13 amendment):
+  // the main modal carries scalars. Docs/25 D3: the transport lives inside the
+  // config JSON — the selector fills it in, the box decides whenever it names one
   config_text = '';
   readonly transports = [ServerTransport.Direct, ServerTransport.SshTunnel];
   transport = ServerTransport.Direct;
@@ -125,10 +129,6 @@ export class ServersComponent implements OnInit {
   config_loading = false;
   config_unreadable = false;
   stored_has_key = false;
-
-  // the create modal holds the chosen key file until «ثبت»; only its name is shown (Docs/20 D14)
-  key_file_name?: string;
-  key_text?: string;
 
   // realm editor (idea 8) — same page as the servers
   realm_edit_visible = false;
@@ -144,7 +144,7 @@ export class ServersComponent implements OnInit {
   testing = false;
   test_state: 'running' | 'passed' | 'failed' | 'error' = 'running';
   test_report?: ServerConnectionReport;
-  // a report of a form with a config box may write a discovered host key back into that box
+  // a report of a config-modal test may write a discovered host key back into that box
   test_has_box = false;
 
   constructor(
@@ -184,8 +184,12 @@ export class ServersComponent implements OnInit {
         this.loading = false;
         this.rows = rows ?? [];
         this.edit_row = this.rows.find((row) => row.id === this.edit_id);
+        this.adoptCreatedRow();
       },
-      error: () => (this.loading = false),
+      error: () => {
+        this.loading = false;
+        this.clearAdoption();
+      },
     });
     this.service.realms().subscribe({
       next: (realms) => (this.realms = realms ?? []),
@@ -193,7 +197,38 @@ export class ServersComponent implements OnInit {
     });
   }
 
-  // --- create / update modal (scalars only on update: the config has its own modal) ---
+  /**
+   * «ثبت و ادامه» of a create adopts the row it just wrote: the modal becomes
+   * that row's edit state, so a second ثبت updates it instead of creating a
+   * duplicate. The trimmed name + IP pair is unique (the server answers 409 on
+   * a conflict), so it identifies the row; if the list read does not carry it,
+   * the modal closes rather than risking a second create.
+   */
+  private adoptCreatedRow(): void {
+    if (this.adopt_name === undefined || this.adopt_ip === undefined) return;
+
+    const name = this.adopt_name;
+    const ip = this.adopt_ip;
+
+    this.clearAdoption();
+
+    const created = this.rows.find((row) => row.name === name && row.ipAddress === ip);
+
+    if (!created) {
+      this.edit_visible = false;
+      return;
+    }
+
+    this.edit_id = created.id;
+    this.edit_row = created;
+  }
+
+  private clearAdoption(): void {
+    this.adopt_name = undefined;
+    this.adopt_ip = undefined;
+  }
+
+  // --- create / update modal (scalars only: the config, its transport and the key have their own modal) ---
 
   openCreate(): void {
     this.edit_id = 0;
@@ -221,23 +256,33 @@ export class ServersComponent implements OnInit {
     this.edit_visible = true;
   }
 
-  submit(): void {
+  /**
+   * Saves the scalars of the main modal. `keep_open` is «ثبت و ادامه»: the list
+   * reloads and the modal stays open — after a create it switches to the edit
+   * state of the created row (Docs/20 §8 D13 amendment). The default «ثبت»
+   * closes the modal, as before.
+   */
+  submit(keep_open = false): void {
     if (this.busy) return;
-
-    // the create modal sends the box; the edit modal never sends a config
-    const parsed = this.edit_id === 0 ? this.parseConfig() : { ok: true, config: undefined };
-    if (!parsed.ok) return;
 
     this.busy = true;
     const job = this.edit_id === 0
-      ? this.service.create(this.buildModel(parsed.config))
+      ? this.service.create(this.buildModel())
       : this.service.update(this.buildModel());
 
     job.subscribe((result) => {
       this.busy = false;
       if (result.status() !== ResultStatus.success) return;
 
-      this.edit_visible = false;
+      if (keep_open) {
+        if (this.edit_id === 0) {
+          this.adopt_name = this.name.trim();
+          this.adopt_ip = this.ip_address.trim();
+        }
+      } else {
+        this.edit_visible = false;
+      }
+
       this.load();
     });
   }
@@ -319,12 +364,12 @@ export class ServersComponent implements OnInit {
   }
 
   /**
-   * Reads the chosen key file in the browser (Docs/20 D14): the OpenSSH header
-   * and the size are checked here, the text stays in component state and only
-   * the file name is ever shown. Create modal (`immediate = false`): held until
-   * «ثبت» and sent as `sshKey` beside the config. Config modal: uploaded at once.
+   * Reads the chosen key file in the browser (Docs/20 D14) and stores it at
+   * once through `set-ssh-key` — the key's only channel, never the config
+   * modal's box. The OpenSSH header and the size are checked here, the text
+   * never enters the box or the DOM, and only the file name is shown.
    */
-  async onKeyFile(event: Event, immediate: boolean): Promise<void> {
+  async onKeyFile(event: Event): Promise<void> {
     const input = event.target as HTMLInputElement;
     const file = input.files?.[0];
 
@@ -341,12 +386,6 @@ export class ServersComponent implements OnInit {
         this.boxTitle(),
         this.translation.translate('management.servers.messages.invalid-key'),
       );
-      return;
-    }
-
-    if (!immediate) {
-      this.key_file_name = file.name;
-      this.key_text = text;
       return;
     }
 
@@ -374,16 +413,11 @@ export class ServersComponent implements OnInit {
 
   // --- connection test (Docs/25 D8–D9) ---
 
-  /** Tests the unsaved form; nothing is saved. The edit modal has no box: its scalars are tested against the stored config. */
+  /** Tests the unsaved scalars of the edit modal against the stored config; nothing is saved. */
   testForm(): void {
     if (this.testing) return;
 
-    const parsed = this.parseConfig();
-    if (!parsed.ok) return;
-
-    const has_box = this.edit_id === 0;
-
-    this.runTest(this.buildModel(has_box ? parsed.config : undefined), has_box);
+    this.runTest(this.buildModel(), false);
   }
 
   /** Row action: only the id goes, so the stored configuration is tested. */
@@ -406,15 +440,16 @@ export class ServersComponent implements OnInit {
     return this.translation.translate('management.servers.transport.' + (row?.transport ?? 'Direct'));
   }
 
-  keyStatusTitle(immediate: boolean): string {
-    const key = immediate
-      ? this.stored_has_key ? 'management.servers.modals.key-stored' : 'management.servers.modals.key-none'
-      : this.key_file_name ? 'management.servers.modals.key-selected' : 'management.servers.modals.key-none';
+  /** The chip color of a stored transport: the tunnel asks for a key and a pin, so it draws attention. */
+  transportColor(name: ServerTransportName): string {
+    return name === 'SshTunnel' ? 'warning' : 'secondary';
+  }
 
-    return this.translation.translate(
-      key,
-      immediate ? [String(this.config_id)] : this.key_file_name ? [this.key_file_name] : undefined,
-    );
+  /** The key status of the open config modal: the stored key is reported, never returned (Docs/20 D5). */
+  keyStatusTitle(): string {
+    const key = this.stored_has_key ? 'management.servers.modals.key-stored' : 'management.servers.modals.key-none';
+
+    return this.translation.translate(key, [String(this.config_id)]);
   }
 
   /** The selector writes the transport into the box; an empty box gets the tunnel template. */
@@ -450,7 +485,7 @@ export class ServersComponent implements OnInit {
 
   /** Writes the discovered host key into the config box (Docs/25 D8: the pin is learned by the test). */
   applyHostKey(): void {
-    // only a box-bearing modal has a box to write into (Docs/20 D4: the edit modal never reads the config)
+    // only the config modal has a box to write into
     if (!this.can_apply_host_key) return;
 
     // an empty box starts a new tunnel config; an invalid one is reported and left alone
@@ -624,13 +659,9 @@ export class ServersComponent implements OnInit {
     return printCapacity(row.capacityBytes);
   }
 
-  /** The title of whichever modal owns the config box right now. */
+  /** The title of the config modal, the only box owner. */
   private boxTitle(): string {
-    const key = this.config_visible
-      ? 'management.servers.modals.config-title'
-      : this.edit_id === 0 ? 'management.servers.modals.create-title' : 'management.servers.modals.edit-title';
-
-    return this.translation.translate(key);
+    return this.translation.translate('management.servers.modals.config-title');
   }
 
   /**
@@ -678,8 +709,8 @@ export class ServersComponent implements OnInit {
     return { ok: true, config };
   }
 
-  private buildModel(config?: Record<string, unknown>): SaveServer {
-    const model: SaveServer = {
+  private buildModel(): SaveServer {
+    return {
       id: this.edit_id,
       realmId: this.realm_id ?? 0,
       ipAddress: this.ip_address.trim(),
@@ -690,13 +721,6 @@ export class ServersComponent implements OnInit {
       osType: this.os_type,
       features: this.selectedFeatures(),
     };
-
-    if (config !== undefined) model.config = config;
-
-    // the key travels beside the config, never inside it (Docs/20 D5)
-    if (this.key_text !== undefined) model.sshKey = this.key_text;
-
-    return model;
   }
 
   private realmOverrideBytes(): number | null {
@@ -716,11 +740,8 @@ export class ServersComponent implements OnInit {
     this.max_clients = undefined;
     this.os_type = OperatingSystem.Mikrotik;
     this.feature_state = {};
-    this.config_text = '';
-    this.transport = ServerTransport.Direct;
     this.edit_row = undefined;
-    this.key_file_name = undefined;
-    this.key_text = undefined;
+    this.clearAdoption();
   }
 }
 
