@@ -254,6 +254,39 @@ describe('UserService', () => {
     expect(LocalStorageService.get(['user', 'targetAccount']).sub1).toBe(sub_other.id);
   });
 
+  it('the default selection prefers an operable account over a deactivated one (Docs/31 D1)', async () => {
+    await loadUser({ ...main_user, accounts: [own_account] });
+
+    service.setTraget('sub1');
+    flushAccounts(
+      { code: 200, data: [{ ...sub_other, status: 2 }, sub_account] },
+      'sub1',
+    );
+    await Promise.resolve();
+
+    expect(service.accountId).toBe(sub_account.id);
+    expect(service.hasOperableAccount).toBeTrue();
+
+    // an Active account with a spent plan stays operable (Docs/31 D5):
+    // its badge is a display state, not a service state
+    service.setAccount(sub_other.id);
+    expect(service.hasOperableAccount).toBeFalse();
+  });
+
+  it('a deactivated-only list still selects the account — the revival entry point', async () => {
+    await loadUser({ ...main_user, accounts: [] });
+
+    service.setTraget('sub1');
+    flushAccounts(
+      { code: 200, data: [{ ...sub_account, status: 2, planExhausted: true }] },
+      'sub1',
+    );
+    await Promise.resolve();
+
+    expect(service.accountId).toBe(sub_account.id);
+    expect(service.hasOperableAccount).toBeFalse();
+  });
+
   it('restores the acting user accounts when the target returns to self', async () => {
     await loadUser({ ...main_user, accounts: [own_account] });
 
