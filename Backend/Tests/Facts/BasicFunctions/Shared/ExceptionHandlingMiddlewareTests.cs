@@ -2,6 +2,7 @@
 using System.Text.Json;
 using FluentAssertions;
 using Microsoft.AspNetCore.Http;
+using Microsoft.AspNetCore.Mvc;
 using Moq;
 using PhotonBypass.Domain;
 using PhotonBypass.ErrorHandler;
@@ -14,6 +15,7 @@ public class ExceptionHandlingMiddlewareTests
 {
     private const string ErrorPr = "خطا";
     private const string ErrorEn = "Error Detail";
+    private static readonly JsonSerializerOptions SerializerOptions = new(JsonSerializerDefaults.Web);
     private readonly Mock<IServiceProvider> serviceProvider;
 
     public ExceptionHandlingMiddlewareTests()
@@ -154,6 +156,35 @@ public class ExceptionHandlingMiddlewareTests
             throw new UserException(ErrorPr, ErrorEn, StatusCodes.Status403Forbidden);
     }
 
+    [Fact]
+    public async Task Invoke_RegisteredJsonOptions_IsHonored()
+    {
+        PrepareResponse(out var http, out var response, out var stream);
+
+        var json_options = new JsonOptions
+        {
+            JsonSerializerOptions = { PropertyNamingPolicy = new UpperCaseNamingPolicy() },
+        };
+        serviceProvider.Setup(x => x.GetService(typeof(JsonOptions))).Returns(json_options);
+
+        var middle_ware = new ExceptionHandlingMiddleware(Request);
+        await middle_ware.Invoke(http);
+
+        AssertHttpResponse(response, StatusCodes.Status400BadRequest);
+        stream.Seek(0, SeekOrigin.Begin);
+        var result_text = await new StreamReader(stream).ReadToEndAsync();
+        result_text.Should().Contain("\"CODE\":400");
+        result_text.Should().Contain("\"MESSAGE\":");
+        return;
+
+        static Task Request(HttpContext http) => throw new UserException(ErrorPr);
+    }
+
+    private sealed class UpperCaseNamingPolicy : JsonNamingPolicy
+    {
+        public override string ConvertName(string name) => name.ToUpperInvariant();
+    }
+
     private static void AssertHttpResponse(HttpResponse response, int http_code)
     {
         response.StatusCode.Should().Be(http_code);
@@ -166,7 +197,7 @@ public class ExceptionHandlingMiddlewareTests
         var reader = new StreamReader(stream);
         var result_text = await reader.ReadToEndAsync();
 
-        result_text.Should().Be(JsonSerializer.Serialize(api));
+        result_text.Should().Be(JsonSerializer.Serialize(api, SerializerOptions));
     }
 
     private void PrepareResponse(out HttpContext http, out HttpResponse response, out MemoryStream stream)

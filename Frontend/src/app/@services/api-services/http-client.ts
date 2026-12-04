@@ -138,7 +138,7 @@ export class HttpClientHandler {
       message:
         error?.error?.message ??
         TranslationService.translate(
-          transport_failure ? 'api.error-transport' : 'api.error'
+          HttpClientHandler.fallbackMessageKey(error, transport_failure)
         ),
       developer: error,
       method: MessageMethod.toaster,
@@ -146,6 +146,12 @@ export class HttpClientHandler {
 
     if (error_object.code < 400) error_object.code = 600;
     return of(error_object);
+  }
+
+  private static fallbackMessageKey(error: any, transport_failure: boolean): string {
+    if (transport_failure) return 'api.error-transport';
+    if (error?.status === 429) return 'api.error-rate-limit';
+    return 'api.error';
   }
 
   private processResponse(response: HttpResponse<ApiResult>): ApiResult {
