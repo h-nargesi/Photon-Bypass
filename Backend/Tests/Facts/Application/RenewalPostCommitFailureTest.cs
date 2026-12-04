@@ -49,10 +49,11 @@ public class RenewalPostCommitFailureTest : UnitLevelServiceInitializer
 
         var result = await billing_app.SettleWallet(code);
 
-        // the committed settlement is a success, not a reverted invoice
+        // the committed settlement is a success, not a reverted invoice; the
+        // invoice records Completed (Docs/34 D4), close failure or not
         Assert.Equal(2, result.Code / 100);
 
-        Assert.Equal(BalanceStatus.Canceled, invoice_moq.Data.Single(i => i.Code == code).Status);
+        Assert.Equal(BalanceStatus.Completed, invoice_moq.Data.Single(i => i.Code == code).Status);
 
         var debit = (await wallet_repo.GetTransactions(2)).Single(w => w.InvoiceCode == code && w.Direction == BalanceDirection.Debit);
 

@@ -85,23 +85,26 @@ class InvoiceRepository(LocalDbContext context) : DapperRepository<InvoiceEntity
         return [.. result];
     }
 
-    public Task<int> CancelPreviousPending(int user_id)
+    public Task<int> CancelPreviousPending(int user_id, InvoiceKind? kind = null)
     {
+        // Only invoice rows are touched: wallet rows never carry Pending
+        // (credits are Verifying, debits Completed), so the old wallet sweep
+        // here was dead code (Docs/34 D5).
         var sql = $"""
-                   update {WalletRepository.TableName}
-                   set {nameof(WalletEntity.Status)} = @canceled
-                   where {nameof(WalletEntity.Status)} = @pending
-                     and {nameof(WalletEntity.InvoiceCode)} in (select {nameof(InvoiceEntity.Code)} from {TableName}
-                                                                where {nameof(InvoiceEntity.UserId)} = @user_id
-                                                                  and {nameof(InvoiceEntity.Status)} = @pending);
-
                    update {TableName}
                    set {nameof(InvoiceEntity.Status)} = @canceled
                    where {nameof(InvoiceEntity.UserId)} = @user_id
-                     and {nameof(InvoiceEntity.Status)} = @pending;
+                      and {nameof(InvoiceEntity.Status)} = @pending
+                      and (@kind is null or {nameof(InvoiceEntity.Kind)} = @kind);
                    """;
 
-        return ExecuteAsync(sql, new { user_id, pending = BalanceStatus.Pending, canceled = BalanceStatus.Canceled });
+        return ExecuteAsync(sql, new
+        {
+            user_id,
+            pending = (byte)BalanceStatus.Pending,
+            canceled = (byte)BalanceStatus.Canceled,
+            kind = (byte?)kind,
+        });
     }
 
     public Task<int> TransitionStatus(int code, BalanceStatus from, BalanceStatus to)

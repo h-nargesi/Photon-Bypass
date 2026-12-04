@@ -18,7 +18,13 @@ public interface IInvoiceRepository
 
     Task<List<InvoiceEntity>> GetPendingByUser(int user_id);
 
-    Task<int> CancelPreviousPending(int user_id);
+    /// <summary>
+    /// Cancels the user's pending invoices. <paramref name="kind"/> narrows
+    /// the sweep: a top-up cancels only pending top-ups, so charging the
+    /// wallet never kills a pending purchase (Docs/34 D5); null cancels every
+    /// pending invoice — the latest purchase intent wins.
+    /// </summary>
+    Task<int> CancelPreviousPending(int user_id, InvoiceKind? kind = null);
 
     Task<int> TransitionStatus(int code, BalanceStatus from, BalanceStatus to);
 

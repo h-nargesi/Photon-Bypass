@@ -339,14 +339,17 @@ public class BillingP2Test : OutSourceLevelServiceInitializer
         Assert.Equal(2, code.Code / 100);
         Assert.NotNull(code.Data);
 
+        // Docs/34 D5: charging the wallet must not kill a pending purchase —
+        // the plan invoice stays pending next to the new top-up
         var pending = await invoice_repo.GetPendingByUser(alpha_id);
 
-        var invoice = Assert.Single(pending);
+        Assert.Equal(2, pending.Count);
+        Assert.Contains(pending, i => i.Code == code.Data!.Value && i.Kind == InvoiceKind.TopUp);
+        Assert.Contains(pending, i => i.Kind == InvoiceKind.Plan);
 
-        Assert.Equal(code.Data.Value, invoice.Code);
-        Assert.Equal(InvoiceKind.TopUp, invoice.Kind);
-        Assert.Equal(500, invoice.TotalPrice);
-        Assert.Equal(500, invoice.Payable);
+        var top_up = pending.Single(i => i.Code == code.Data.Value);
+        Assert.Equal(500, top_up.TotalPrice);
+        Assert.Equal(500, top_up.Payable);
     }
 
     [Fact]

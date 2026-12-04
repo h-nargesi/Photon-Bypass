@@ -31,6 +31,9 @@ class BillingApplication(
 {
     private const string WalletDeductionItemTitle = "کسر کیف پول";
 
+    /// <summary>The debt part embedded in a payable above the total (Docs/34 D6).</summary>
+    private const string DebtSettlementItemTitle = "تسویه بدهی قبلی";
+
     private static readonly string[] ReceiptImageContentTypes = ["image/jpeg", "image/png", "image/webp"];
 
     private static readonly string[] ReceiptImageExtensions = [".jpg", ".jpeg", ".png", ".webp"];
@@ -61,7 +64,9 @@ class BillingApplication(
 
         try
         {
-            await InvoiceRepo.CancelPreviousPending(user_id);
+            // a top-up cancels only pending top-ups: charging the wallet must
+            // not kill a pending purchase (Docs/34 D5)
+            await InvoiceRepo.CancelPreviousPending(user_id, InvoiceKind.TopUp);
 
             await InvoiceRepo.Insert(new InvoiceEntity
             {
@@ -163,6 +168,14 @@ class BillingApplication(
         if (invoice.WalletDeduction > 0)
         {
             items.Add(new InvoiceItemModel { Title = WalletDeductionItemTitle, Value = -invoice.WalletDeduction });
+        }
+
+        // a payable above the total means the issue-time balance was negative:
+        // the receipt repays the debt with the purchase — show it as its own
+        // line instead of an unexplained bump (Docs/34 D6)
+        if (invoice.Payable > invoice.TotalPrice)
+        {
+            items.Add(new InvoiceItemModel { Title = DebtSettlementItemTitle, Value = invoice.Payable - invoice.TotalPrice });
         }
 
         var result = new InvoiceModel
@@ -338,6 +351,22 @@ class BillingApplication(
 
             throw new UserException("تسویه از کیف پول با خطا مواجه شد؛ لطفاً دوباره تلاش کنید!",
                 $"Settlement renewal failed: code={invoice.Code}");
+        }
+
+        // The money and the plan are delivered: closing the invoice is
+        // bookkeeping — the receipt path ends on Completed too, and a wallet
+        // settlement must not stay recorded as canceled (Docs/34 D4). A
+        // failure here never reaches the user.
+        try
+        {
+            if (await InvoiceRepo.TransitionStatus(invoice.Code, BalanceStatus.Canceled, BalanceStatus.Completed) < 1)
+            {
+                Log.Error("Marking the wallet-settled invoice completed failed: code={0}", invoice.Code);
+            }
+        }
+        catch (Exception status_error)
+        {
+            Log.Error(status_error, "Marking the wallet-settled invoice completed failed: code={0}", invoice.Code);
         }
 
         await WalletThresholdSrv.Value.Evaluate(invoice.UserId);

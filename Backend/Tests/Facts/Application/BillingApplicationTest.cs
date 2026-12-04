@@ -70,6 +70,49 @@ public class BillingApplicationTest : UnitLevelServiceInitializer
     }
 
     [Fact]
+    public async Task IssueTopUp_DoesNotCancelAPendingPlanInvoice()
+    {
+        using var scope = App.Services.CreateScope();
+        var job_context = scope.ServiceProvider.GetRequiredService<IJobContext>();
+        var billing_app = scope.ServiceProvider.GetRequiredService<IBillingApplication>();
+        var invoice_moq = scope.ServiceProvider.GetRequiredService<InvoiceRepositoryMoq>();
+
+        job_context.InjectJobContext(2, "User2", "User2");
+
+        // the user is mid-payment of a renewal and charges the wallet from
+        // the header chip: the pending purchase must survive (Docs/34 D5)
+        var plan_code = (await billing_app.IssuePlanInvoice(180, "User2t|2u|120d|50g", "پلن تست")).Data!.Value;
+
+        var top_up_code = (await billing_app.IssueTopUp(500)).Data!.Value;
+
+        Assert.Equal(BalanceStatus.Pending, invoice_moq.Data.Single(i => i.Code == plan_code).Status);
+        Assert.Equal(BalanceStatus.Pending, invoice_moq.Data.Single(i => i.Code == top_up_code).Status);
+    }
+
+    [Fact]
+    public async Task GetInvoice_NegativeBalance_ShowsTheDebtLine()
+    {
+        using var scope = App.Services.CreateScope();
+        var job_context = scope.ServiceProvider.GetRequiredService<IJobContext>();
+        var billing_app = scope.ServiceProvider.GetRequiredService<IBillingApplication>();
+
+        job_context.InjectJobContext(3, "User3", "User3");
+
+        // User3 owes 800: the payable carries the debt next to the price
+        // (IssuePlanInvoice_Netting), and the page explains it as its own
+        // line instead of an unexplained bump (Docs/34 D6)
+        var code = (await billing_app.IssuePlanInvoice(500, "User3t|2u|120d|50g", "پلن تست")).Data!.Value;
+
+        var invoice = (await billing_app.GetInvoice(code)).Data!;
+
+        Assert.Equal(1300, invoice.Payable);
+        Assert.Equal(0, invoice.WalletDeduction);
+
+        var debt_item = invoice.Items.Single(item => item.Title == "تسویه بدهی قبلی");
+        Assert.Equal(800, debt_item.Value);
+    }
+
+    [Fact]
     public async Task IssuePlanInvoice_Netting()
     {
         using var scope = App.Services.CreateScope();
@@ -264,7 +307,9 @@ public class BillingApplicationTest : UnitLevelServiceInitializer
 
         Assert.Equal(2, result.Code / 100);
 
-        Assert.Equal(BalanceStatus.Canceled, invoice_moq.Data.Single(i => i.Code == code).Status);
+        // delivered and paid: the invoice records Completed, like the receipt
+        // path — never left as canceled (Docs/34 D4)
+        Assert.Equal(BalanceStatus.Completed, invoice_moq.Data.Single(i => i.Code == code).Status);
 
         var debit = (await wallet_repo.GetTransactions(2)).Single(w => w.Direction == BalanceDirection.Debit && w.Amount == 180);
 
@@ -425,7 +470,8 @@ public class BillingApplicationTest : UnitLevelServiceInitializer
 
         var codes = new[] { first, second }.ToHashSet();
 
-        Assert.Single(invoice_moq.Data.Where(i => codes.Contains(i.Code) && i.Status == BalanceStatus.Canceled));
+        // the winner completed (Docs/34 D4), the loser reverted to pending
+        Assert.Single(invoice_moq.Data.Where(i => codes.Contains(i.Code) && i.Status == BalanceStatus.Completed));
         Assert.Single(invoice_moq.Data.Where(i => codes.Contains(i.Code) && i.Status == BalanceStatus.Pending));
     }
 
