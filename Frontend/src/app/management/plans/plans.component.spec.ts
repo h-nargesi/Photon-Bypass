@@ -250,6 +250,28 @@ describe('PlansComponent', () => {
     request.flush({ code: 200, data: { price: 120, days: 30 } }, ok);
   });
 
+  it('a typed number reaches the payload — the number inputs deliver numbers, not strings', () => {
+    fixture.detectChanges();
+    flush_init([]);
+    fixture.detectChanges();
+
+    component.openCreate();
+    component.group = '1';
+    component.calculator_code = 'script';
+    component.tester_open = true;
+    // the real input[type=number] writes through Angular's NumberValueAccessor,
+    // so after typing the model holds a number — axis() must accept both shapes
+    component.test_users = 2 as unknown as string;
+    component.test_traffic = 25 as unknown as string;
+
+    component.run_test();
+
+    const request = http.expectOne((req) => req.method === 'POST' && req.url === '/api/pricing-plan/test');
+    expect(request.request.body.users).toBe(2);
+    expect(request.request.body.trafficBytes).toBe(25 * 2 ** 30);
+    request.flush({ code: 200, data: { price: 120 } }, ok);
+  });
+
   it('the test of an edited plan carries the row id and its group', () => {
     fixture.detectChanges();
     flush_init([plan_row()]);

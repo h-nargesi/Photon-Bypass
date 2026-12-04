@@ -308,9 +308,11 @@ export class PlansComponent implements OnInit {
   }
 }
 
-/// empty input = unset axis; a filled one is parsed to a number
-function axis(field: string): number | null {
-  const trimmed = field.trim();
+/// Empty input = unset axis; a filled one is parsed to a number. The
+/// number inputs deliver numbers through Angular's NumberValueAccessor
+/// while program logic pre-fills strings — both shapes are accepted.
+function axis(field: string | number | null | undefined): number | null {
+  const trimmed = String(field ?? '').trim();
   if (trimmed === '') return null;
 
   const value = Number(trimmed);
@@ -318,7 +320,7 @@ function axis(field: string): number | null {
 }
 
 /// the traffic twin: GB in the form, bytes on the wire (Docs/24 D8)
-function gigabytes_axis(field: string): number | null {
+function gigabytes_axis(field: string | number | null | undefined): number | null {
   const gigabytes = axis(field);
   if (gigabytes == null) return null;
 
