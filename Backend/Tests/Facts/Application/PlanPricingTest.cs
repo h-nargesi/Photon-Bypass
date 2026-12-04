@@ -22,7 +22,7 @@ public class PlanPricingTest : UnitLevelServiceInitializer
         Assert.NotNull(estimate);
         Assert.Equal(100, estimate.Days);
         Assert.Equal(50, estimate.Gigabytes);
-        Assert.Equal(180, estimate.Price);
+        Assert.Equal(180_000, estimate.Price);
     }
 
     [Theory]
@@ -40,7 +40,7 @@ public class PlanPricingTest : UnitLevelServiceInitializer
 
         Assert.NotNull(estimate);
         Assert.Equal(expected_days, estimate.Days);
-        Assert.Equal(60 + users * 10 + 2 * 50, estimate.Price);
+        Assert.Equal(60_000 + users * 10_000 + 2 * 50_000, estimate.Price);
     }
 
     [Fact]
@@ -87,7 +87,8 @@ public class PlanPricingTest : UnitLevelServiceInitializer
             {
                 Id = 950,
                 UserId = 10,
-                Amount = 1000,
+                // Toman scale (Docs/35): the website plan prices at 180_000
+                Amount = 1_000_000,
                 Direction = PhotonBypass.Domain.Account.Model.BalanceDirection.Credit,
                 Status = PhotonBypass.Domain.Account.Model.BalanceStatus.Completed,
                 Description = "seed",
@@ -98,7 +99,7 @@ public class PlanPricingTest : UnitLevelServiceInitializer
         var code = (await plan_app.Renewal(10, 2, 30, 50, 1)).Data!.InvoiceCode!.Value;
 
         var invoice = invoice_moq.Data.Single(i => i.Code == code);
-        Assert.Equal(180, invoice.TotalPrice);
+        Assert.Equal(180_000, invoice.TotalPrice);
 
         var settle_result = await billing_app.SettleWallet(code);
 
@@ -112,6 +113,6 @@ public class PlanPricingTest : UnitLevelServiceInitializer
 
         var wallet_repo = scope.ServiceProvider.GetRequiredService<PhotonBypass.Domain.Account.IWalletRepository>();
 
-        Assert.Equal(1000 - 180, await wallet_repo.GetBalance(10));
+        Assert.Equal(1_000_000 - invoice.TotalPrice, await wallet_repo.GetBalance(10));
     }
 }

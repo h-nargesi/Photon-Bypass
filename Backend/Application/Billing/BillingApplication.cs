@@ -51,7 +51,9 @@ class BillingApplication(
 
     public async Task<ApiResult<int?>> IssueTopUp(int value)
     {
-        if (value is < 1 or > 100_000)
+        // amounts are Toman (Docs/35); the 5M cap keeps an int wallet column
+        // and its balance sums far from the INT ceiling for monthly traffic
+        if (value is < 1 or > 5_000_000)
         {
             throw new UserException("مبلغ وارد شده معتبر نیست!", $"Invalid pay amount: {value}");
         }

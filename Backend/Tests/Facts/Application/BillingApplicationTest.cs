@@ -34,11 +34,12 @@ public class BillingApplicationTest : UnitLevelServiceInitializer
 
         job_context.InjectJobContext(99, "User99", "User99");
 
+        // Toman bounds (Docs/35): positive values up to the 5M cap
         await Assert.ThrowsAsync<UserException>(() => billing_app.IssueTopUp(0));
         await Assert.ThrowsAsync<UserException>(() => billing_app.IssueTopUp(-5));
-        await Assert.ThrowsAsync<UserException>(() => billing_app.IssueTopUp(100001));
+        await Assert.ThrowsAsync<UserException>(() => billing_app.IssueTopUp(5_000_001));
 
-        var result = await billing_app.IssueTopUp(500);
+        var result = await billing_app.IssueTopUp(500_000);
 
         Assert.Equal(2, result.Code / 100);
         Assert.Equal(InvoiceRepositoryMoq.StartCode + 1, result.Data);
@@ -727,7 +728,8 @@ public class BillingApplicationTest : UnitLevelServiceInitializer
         var vpn_account_moq = scope.ServiceProvider.GetRequiredService<VpnAccountRepositoryMoq>();
         var history_moq = scope.ServiceProvider.GetRequiredService<HistoryRepositoryMoq>();
 
-        // User99 (manager) renews User2's plan from its own wallet
+        // User99 (manager) renews User2's plan from its own wallet — a
+        // Toman-scale wallet that covers the website plan price (Docs/35)
         job_context.InjectJobContext(99, "User99", "User2");
 
         wallet_moq.Data[99] =
@@ -736,7 +738,7 @@ public class BillingApplicationTest : UnitLevelServiceInitializer
             {
                 Id = 901,
                 UserId = 99,
-                Amount = 1500,
+                Amount = 1_500_000,
                 Direction = BalanceDirection.Credit,
                 Status = BalanceStatus.Completed,
                 Description = "seed",
@@ -761,7 +763,7 @@ public class BillingApplicationTest : UnitLevelServiceInitializer
         Assert.Equal(code, debit.InvoiceCode);
 
         Assert.Empty(wallet_moq.Data[2].Where(w => w.Direction == BalanceDirection.Debit));
-        Assert.Equal(1500 - debit.Amount, await wallet_repo.GetBalance(99));
+        Assert.Equal(1_500_000 - debit.Amount, await wallet_repo.GetBalance(99));
         Assert.Equal(1500, await wallet_repo.GetBalance(2));
 
         // renewal + plan application stay on the target

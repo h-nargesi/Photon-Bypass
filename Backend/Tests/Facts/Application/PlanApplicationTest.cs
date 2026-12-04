@@ -425,7 +425,7 @@ public class PlanApplicationTest : UnitLevelServiceInitializer
         Assert.Equal(2, estimate.Code / 100);
         Assert.NotNull(estimate.Data);
         // website formula: no traffic sent (open axis), 2 users
-        Assert.Equal(80, estimate.Data.Price);
+        Assert.Equal(80_000, estimate.Data.Price);
 
         (await Assert.ThrowsAsync<UserException>(() =>
                 plan_app.Estimate(account_id: 3, realm_id: 1, plan_id: 20, users: 2)))
@@ -465,8 +465,8 @@ public class PlanApplicationTest : UnitLevelServiceInitializer
 
         Assert.Equal(2, estimate.Code / 100);
         Assert.NotNull(estimate.Data);
-        // the website formula: 60 + 2*10 + 2*50
-        Assert.Equal(180, estimate.Data.Price);
+        // the website formula: 60 + 2*10 + 2*50, in Toman (Docs/35)
+        Assert.Equal(180_000, estimate.Data.Price);
         Assert.Equal(2, estimate.Data.SimultaneousUserCount);
         Assert.Equal(50, estimate.Data.Gigabytes);
 
@@ -1161,14 +1161,15 @@ public class PlanApplicationTest : UnitLevelServiceInitializer
 
         job_context.InjectJobContext(99, "User99", "User2");
 
-        // replay path: account 99 pays for target User2
+        // replay path: account 99 pays for target User2 — a Toman-scale
+        // wallet that covers the website plan price (Docs/35)
         wallet_moq.Data[99] =
         [
             new WalletEntity
             {
                 Id = 902,
                 UserId = 99,
-                Amount = 1500,
+                Amount = 1_500_000,
                 Direction = BalanceDirection.Credit,
                 Status = BalanceStatus.Completed,
                 Description = "seed",
@@ -1188,7 +1189,7 @@ public class PlanApplicationTest : UnitLevelServiceInitializer
         Assert.NotNull(result);
         Assert.Equal(2, result.Code / 100);
         Assert.NotNull(result.Data);
-        Assert.Equal(1500 - estimate.Data?.Price, result.Data.CurrentPrice);
+        Assert.Equal(1_500_000 - estimate.Data!.Price, result.Data.CurrentPrice);
         Assert.Null(result.Data.InvoiceCode);
 
         // D4: the debit leaves the payer wallet, the renewal lands on the target
