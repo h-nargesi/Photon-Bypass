@@ -40,6 +40,7 @@
 | 29 | [Docs/29-pricing-plans.md](29-pricing-plans.md) | پلن خرید، نقل‌قول فاکتور، و پرداخت ادمین از کیف کاربر هدف. |
 | 30 | [Docs/30-idea-1-execution.md](30-idea-1-execution.md) | طرح اجرای ایده ۱: تصمیم‌های بسته، چهار بخش، و وضعیت پیاده‌سازی روی شاخهٔ `pricing-policy`. |
 | 31 | [Docs/31-account-switcher-statuses-revival.md](31-account-switcher-statuses-revival.md) | سوییچر اکانت: فهرست همهٔ اکانت‌ها (D1)، وضعیت مشتق «اتمام پلن» (D2)، احیا با تمدید برای `Deactivated` و اصلاح Docs/22 D12 (D3)، ناحیهٔ دسترسی (D4) و نمای محدود داشبورد (D5). |
+| 32 | [Docs/34-renewal-plan-picker.md](32-renewal-plan-picker.md) | بستن شکاف بخش ۲ ایده ۱: endpoint فهرست پلن‌ها، کارت‌شدن قلمرو/پلن، منوی محورها از کرانه‌های پلن، برابری کامل estimate با خرید، و اصلاحات جریان فاکتور/پرداخت (وضعیت فاکتور تسویهٔ کیف، لغو نشدن خرید معلق با شارژ، سطر بدهی). |
 
 ## Read this file when…
 
@@ -70,6 +71,7 @@
 | Set a server capacity, show a realm name to a customer, or seed a server through raw SQL | [24-server-capacity-realm-title](24-server-capacity-realm-title.md) |
 | Review the implemented SSH key + tunnel channel to the x-ui hosts and MikroTik (User Manager) — what is in code, what is still open (VM-tier tests, first publish) — or check what a server needs before it can be onboarded | [25-server-channel](25-server-channel.md) |
 | Debug the slowness of `current-con-state` or of the hourly `UpdateTrafficData` on a User Manager realm, filter sessions by date (API vs console literal), clean up sessions on the router without touching usage counters, seed User Manager sessions without a PPP client (fake NAS), measure the session table on the test VM, or check whether a second API connection stalls a bulk read over the tunnel | [27-user-manager-session-sync](27-user-manager-session-sync.md) |
+| List the pricing group's plans for the purchase flow, render the realm/plan card picker, drive the axis menus from a plan's bounds, or check the estimate/invoice/payment flow fixes (wallet-settled invoice status, top-up no longer killing a pending purchase, the debt line) | [32-renewal-plan-picker](32-renewal-plan-picker.md) |
 
 ## Related legacy docs
 
