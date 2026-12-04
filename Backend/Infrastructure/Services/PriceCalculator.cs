@@ -36,12 +36,31 @@ class PriceCalculator : IPriceCalculator
 
     public Task<PlanQuote> CalculatePackage(int plan_id, string code, PlanCalcInput input)
     {
-        var quote = GetCalculator(plan_id, code).Compute(input)
+        return Task.FromResult(Run(GetCalculator(plan_id, code), plan_id, input));
+    }
+
+    /// <summary>
+    /// The calculator tester of the plan editor (Docs/33 D10): a one-off
+    /// compile with no cache entry, so testing the textarea's draft neither
+    /// replaces the plan's live calculator nor reports a script change.
+    /// </summary>
+    public Task<PlanQuote> TestScript(string code, PlanCalcInput input)
+    {
+        return Task.FromResult(Run(Compile(code), input.PlanId, input));
+    }
+
+    /// <summary>
+    /// One calculator run: the output is checked against the contract and
+    /// stamped with the plan id of the host, never of the script.
+    /// </summary>
+    private static PlanQuote Run(IPlanCalculator calculator, int plan_id, PlanCalcInput input)
+    {
+        var quote = calculator.Compute(input)
                     ?? throw new UserException("خروجی محاسبه‌گر پلن نامعتبر است!");
 
         EnsureValid(quote);
 
-        return Task.FromResult(quote with { PlanId = plan_id });
+        return quote with { PlanId = plan_id };
     }
 
     /// <summary>

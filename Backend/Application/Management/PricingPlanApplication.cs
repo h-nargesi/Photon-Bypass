@@ -22,6 +22,12 @@ public interface IPricingPlanApplication
     Task<ApiResult> Save(SavePricingPlanModel model);
 
     Task<ApiResult> Delete(int id);
+
+    /// <summary>
+    /// The calculator tester of the plan editor (Docs/33 D10): runs the
+    /// textarea's draft script, uncached, with the admin's input.
+    /// </summary>
+    Task<ApiResult<PlanQuote>> Test(TestPricingPlanModel model);
 }
 
 /// <summary>
@@ -262,6 +268,46 @@ class PricingPlanApplication(
         }
 
         return ApiResult.Success("پلن حذف شد.");
+    }
+
+    public async Task<ApiResult<PlanQuote>> Test(TestPricingPlanModel model)
+    {
+        await RequireAdmin();
+
+        var code = model.CalculatorCode ?? string.Empty;
+
+        if (string.IsNullOrWhiteSpace(code))
+        {
+            throw new UserException("کد محاسبه‌گر پلن خالی است!",
+                "A pricing plan must carry a calculator script (Docs/29).");
+        }
+
+        // the group is resolved like on save, so the script reads the code
+        // of the group the form selected — a new plan has no row yet
+        var group = model.GroupId is int group_id
+            ? await Groups.Value.GetById(group_id)
+              ?? throw new UserException("گروه قیمت پیدا نشد!", $"User group not found: id={group_id}")
+            : throw new UserException("گروه قیمت پیدا نشد!",
+                "The calculator test needs the id of an existing user group.");
+
+        // the tested script is the draft of the editor's textarea, not the
+        // plan's live calculator (Docs/33 D10): the one-off compile of
+        // TestScript never touches the per-plan cache
+        var quote = await Calculator.Value.TestScript(code, new PlanCalcInput
+        {
+            PlanId = model.PlanId ?? 0,
+            GroupCode = group.Code,
+            Users = model.Users,
+            Days = model.Days,
+            TrafficBytes = model.TrafficBytes,
+            Bandwidth = model.Bandwidth,
+            StateUsers = model.StateUsers,
+            StateDays = model.StateDays,
+            StateTrafficBytes = model.StateTrafficBytes,
+            StateBandwidth = model.StateBandwidth,
+        });
+
+        return ApiResult<PlanQuote>.Success(quote);
     }
 
     /// <summary>

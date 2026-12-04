@@ -5,6 +5,7 @@ import {
 } from '@angular/common/http/testing';
 import { ComponentFixture, TestBed } from '@angular/core/testing';
 import { provideNoopAnimations } from '@angular/platform-browser/animations';
+import { By } from '@angular/platform-browser';
 import { API_BASE_URL } from '../../@services';
 import { PlansComponent } from './plans.component';
 import { PricingPlanRow } from './plans.service';
@@ -215,5 +216,151 @@ describe('PlansComponent', () => {
     component.askRemove(component.rows[0]);
 
     expect(component.confirm_visible).toBeFalse();
+  });
+
+  it('runs the calculator test on the draft script with GB converted to bytes', () => {
+    fixture.detectChanges();
+    flush_init([]);
+    fixture.detectChanges();
+
+    component.openCreate();
+    component.group = '1';
+    component.calculator_code = 'script';
+    component.tester_open = true;
+    component.test_users = '2';
+    component.test_traffic = '25';
+    component.test_state_days = '30';
+
+    component.run_test();
+
+    const request = http.expectOne((req) => req.method === 'POST' && req.url === '/api/pricing-plan/test');
+    // empty tester fields mean unset axes, the traffic form is GB (Docs/24 D8)
+    expect(request.request.body).toEqual({
+      calculatorCode: 'script',
+      groupId: 1,
+      planId: 0,
+      users: 2,
+      days: null,
+      trafficBytes: 25 * 2 ** 30,
+      bandwidth: null,
+      stateUsers: null,
+      stateDays: 30,
+      stateTrafficBytes: null,
+      stateBandwidth: null,
+    });
+    request.flush({ code: 200, data: { price: 120, days: 30 } }, ok);
+  });
+
+  it('a typed number reaches the payload — the number inputs deliver numbers, not strings', () => {
+    fixture.detectChanges();
+    flush_init([]);
+    fixture.detectChanges();
+
+    component.openCreate();
+    component.group = '1';
+    component.calculator_code = 'script';
+    component.tester_open = true;
+    // the real input[type=number] writes through Angular's NumberValueAccessor,
+    // so after typing the model holds a number — axis() must accept both shapes
+    component.test_users = 2 as unknown as string;
+    component.test_traffic = 25 as unknown as string;
+
+    component.run_test();
+
+    const request = http.expectOne((req) => req.method === 'POST' && req.url === '/api/pricing-plan/test');
+    expect(request.request.body.users).toBe(2);
+    expect(request.request.body.trafficBytes).toBe(25 * 2 ** 30);
+    request.flush({ code: 200, data: { price: 120 } }, ok);
+  });
+
+  it('typing into the number input flows through the value accessor into the payload', () => {
+    fixture.detectChanges();
+    flush_init([]);
+    fixture.detectChanges();
+
+    component.openCreate();
+    component.group = '1';
+    component.calculator_code = 'script';
+    component.tester_open = true;
+    fixture.detectChanges();
+
+    // the real DOM path: the typed text is parsed by Angular's
+    // NumberValueAccessor before it reaches the model
+    const users_input = fixture.debugElement.query(By.css('#test-users'))!.nativeElement as HTMLInputElement;
+    users_input.value = '2';
+    users_input.dispatchEvent(new Event('input'));
+
+    component.run_test();
+
+    const request = http.expectOne((req) => req.method === 'POST' && req.url === '/api/pricing-plan/test');
+    expect(request.request.body.users).toBe(2);
+    request.flush({ code: 200, data: { price: 120 } }, ok);
+  });
+
+  it('the test of an edited plan carries the row id and its group', () => {
+    fixture.detectChanges();
+    flush_init([plan_row()]);
+    fixture.detectChanges();
+
+    component.openEdit(component.rows[0]);
+    component.tester_open = true;
+
+    component.run_test();
+
+    const request = http.expectOne((req) => req.method === 'POST' && req.url === '/api/pricing-plan/test');
+    expect(request.request.body.planId).toBe(5);
+    expect(request.request.body.groupId).toBe(1);
+    expect(request.request.body.calculatorCode).toBe('script');
+    request.flush({ code: 200, data: { price: 120 } }, ok);
+  });
+
+  it('a successful probe renders every axis with null meaning unlimited', () => {
+    fixture.detectChanges();
+    flush_init([plan_row()]);
+    fixture.detectChanges();
+
+    component.openEdit(component.rows[0]);
+    component.tester_open = true;
+
+    component.run_test();
+
+    const request = http.expectOne((req) => req.method === 'POST' && req.url === '/api/pricing-plan/test');
+    request.flush(
+      { code: 200, data: { price: 120, days: 45, connections: null, trafficBytes: null, bandwidth: null } },
+      ok,
+    );
+    fixture.detectChanges();
+
+    expect(component.quote?.price).toBe(120);
+    expect(component.testing).toBeFalse();
+    // a null axis prints «نامحدود», never a raw number; a set one keeps
+    // Persian digits like the money and traffic rows
+    expect(fixture.nativeElement.textContent).toContain('نامحدود');
+    expect(fixture.nativeElement.textContent).toContain('۴۵');
+    expect(fixture.nativeElement.textContent).not.toContain('45');
+  });
+
+  it('a failed probe clears the result panel through the global toast', () => {
+    fixture.detectChanges();
+    flush_init([plan_row()]);
+    fixture.detectChanges();
+
+    component.openEdit(component.rows[0]);
+    component.tester_open = true;
+
+    component.run_test();
+    const request = http.expectOne((req) => req.method === 'POST' && req.url === '/api/pricing-plan/test');
+    request.flush({ code: 200, data: { price: 120, days: 30 } }, ok);
+
+    // a broken draft script: the business error of Docs/32 on the exception path
+    component.run_test();
+    const failed = http.expectOne((req) => req.method === 'POST' && req.url === '/api/pricing-plan/test');
+    failed.flush(
+      { code: 400, message: 'کد محاسبه‌گر پلن کامپایل نشد!', developer: null },
+      { status: 400, statusText: 'Bad Request' },
+    );
+
+    expect(component.quote).toBeUndefined();
+    expect(component.testing).toBeFalse();
   });
 });
