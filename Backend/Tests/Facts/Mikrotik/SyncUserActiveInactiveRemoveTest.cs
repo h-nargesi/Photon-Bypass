@@ -265,7 +265,7 @@ public class SyncUserActiveInactiveRemoveTest : OutSourceLevelServiceInitializer
     }
 
     [Fact]
-    public async Task LimitationError()
+    public async Task NonMultipleTraffic_AndRealRate_CreateExactLimitations()
     {
         using var scope = App.Services.CreateScope();
         await scope.Register<MikrotikInitializer>(TestPackage1, this);
@@ -277,17 +277,64 @@ public class SyncUserActiveInactiveRemoveTest : OutSourceLevelServiceInitializer
             VpnPassword = "User01",
         };
 
+        // 40G is not a multiple of 25 — the removed adapter checks used to
+        // break this settlement right after the wallet CAS (Docs/36 bug 1)
         var renewal = new RenewalEntity
         {
             SimultaneousUser = 1,
-            TrafficLimit = 30 * StaticValues.BytesInGigLong,
+            TrafficLimit = 40 * StaticValues.BytesInGigLong,
             TimeLimitInDays = 10,
+            RateLimitInMeg = 16,
         };
 
-        var service =
-            scope.ServiceProvider.GetRequiredKeyedService<IInfraAccountRadiusSyncService>(RadiusType.UserManager);
-        var func = () => service.SyncUserAndActive(Server, account, renewal);
+        var service = scope.ServiceProvider
+            .GetRequiredKeyedService<IInfraAccountRadiusSyncService>(RadiusType.UserManager);
+        var handler = scope.ServiceProvider.GetRequiredService<ITik4NetHandler>();
+        await service.SyncUserAndActive(Server, account, renewal);
 
-        await func.Should().ThrowAsync<Exception>("Traffic limit must be a multiple of 25 gigabytes.");
+        using var connection = await handler.ConnectTo(Server);
+
+        // the speed limitation carries the requested rate, not the old "2M"
+        // hardcode (Docs/36 bug 2) — RouterOS prints it back in its own
+        // canonical unit, so the value is compared, not the raw string
+        Assert.True(connection.GetRateLimit(renewal.RateLimitInMeg.Value, out var speed_limitation));
+        Assert.NotNull(speed_limitation);
+        Assert.Equal(16_000_000, RateBytes(speed_limitation.RateLimitRx));
+        Assert.Equal(16_000_000, RateBytes(speed_limitation.RateLimitTx));
+
+        // the traffic limitation is named after the exact byte value and
+        // keeps it as the transfer limit
+        Assert.True(connection.GetTrafficLimit(renewal.TrafficLimit.Value, out var traffic_limitation));
+        Assert.NotNull(traffic_limitation);
+        Assert.Equal($"limit-traffic-{renewal.TrafficLimit.Value}B", traffic_limitation.Name);
+        Assert.Equal(renewal.TrafficLimit.Value, traffic_limitation.TransferLimit);
+
+        // the profile is byte-named too and both limitations are assigned
+        var limitation_names = new HashSet<string> { speed_limitation.Name, traffic_limitation.Name };
+
+        Assert.True(connection.GetProfile(renewal.TimeLimitInDays, renewal.TrafficLimit, renewal.RateLimitInMeg, out var profile));
+        Assert.NotNull(profile);
+
+        connection.GetLimitationAssignment(profile.Name, limitation_names, out var adding_list, out var removing_list);
+        Assert.Empty(adding_list);
+        Assert.Empty(removing_list);
+    }
+
+    /// <summary>
+    /// RouterOS prints a rate back in its canonical unit (16000000, 16000000B
+    /// or 16M for the same value), so the test parses whichever form it gets.
+    /// </summary>
+    private static long RateBytes(string? raw)
+    {
+        raw.Should().NotBeNullOrEmpty();
+
+        var digits = new string(raw!.TakeWhile(char.IsDigit).ToArray());
+        var value = long.Parse(digits);
+
+        if (raw.Contains('M')) return value * 1_000_000;
+        if (raw.Contains('K')) return value * 1_000;
+        if (raw.Contains('G')) return value * 1_000_000_000;
+
+        return value;
     }
 }

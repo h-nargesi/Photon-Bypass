@@ -10,9 +10,11 @@ using PhotonBypass.Domain.Account;
 using PhotonBypass.Domain.Account.Entity;
 using PhotonBypass.Domain.Account.Model;
 using PhotonBypass.Domain.Plan;
+using PhotonBypass.Domain.Plan.Entity;
 using PhotonBypass.ErrorHandler;
 using PhotonBypass.Test.Initializer;
 using PhotonBypass.Test.Mock.MockLocalRepository;
+using PhotonBypass.Tools;
 
 namespace PhotonBypass.Test.Facts.Application;
 
@@ -20,9 +22,21 @@ public class BillingApplicationTest : UnitLevelServiceInitializer
 {
     private readonly Mock<IWalletThresholdService> _walletThresholdMoq = new();
 
+    // The settlement-failure trigger of the revert test: the renewal fails
+    // inside the radius sync, after the wallet CAS. The old trigger — the
+    // User Manager 25-multiple check — was removed with its bug (Docs/36).
+    private readonly Mock<IAccountRadiusSyncService> radius_moq = new();
+
     protected override void AddClassTestServices(IHostApplicationBuilder builder)
     {
         builder.Services.AddTransient(_ => _walletThresholdMoq.Object);
+
+        radius_moq
+            .Setup(x => x.SyncUserAndActive(It.IsAny<VpnAccountEntity>(),
+                It.Is<RenewalEntity>(r => r.TrafficLimit == 30 * StaticValues.BytesInGigLong)))
+            .ThrowsAsync(new Exception("radius sync down"));
+
+        builder.Services.AddLazyTransient(_ => radius_moq.Object);
     }
 
     [Fact]
@@ -353,7 +367,9 @@ public class BillingApplicationTest : UnitLevelServiceInitializer
 
         job_context.InjectJobContext(2, "User2", "User2");
 
-        // 30 gigabytes is not a multiple of 25 → executor validation fails (throws) after the CAS.
+        // the failing renewal's sync throws after the wallet CAS (the class
+        // radius mock): the invoice must revert to pending, the debit must
+        // roll back — and a valid invoice must still settle afterwards
         var code = (await billing_app.IssuePlanInvoice(140, "User2t|2u|120d|30g", "پلن تست")).Data!.Value;
 
         await Assert.ThrowsAsync<UserException>(() => billing_app.SettleWallet(code));
@@ -366,7 +382,7 @@ public class BillingApplicationTest : UnitLevelServiceInitializer
 
         Assert.Equal(1500, await wallet_repo.GetBalance(2));
 
-        // After revert the user can fix the request: a valid invoice settles fine.
+        // After the revert the wallet is untouched: a fresh invoice settles fine.
         var valid_code = (await billing_app.IssuePlanInvoice(180, "User2t|2u|120d|50g", "پلن تست")).Data!.Value;
 
         var result = await billing_app.SettleWallet(valid_code);

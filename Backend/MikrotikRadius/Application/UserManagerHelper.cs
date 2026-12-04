@@ -30,23 +30,13 @@ public static class UserManagerHelper
 
     public static bool GetProfile(this ITikConnection connection, int? days, long? traffic, int? rate, out ProfileModel profile)
     {
+        // D3 (Docs/36): names come from the decisive byte value — no whole-GB
+        // or 25-multiple requirement, no two byte values on one name
         var profile_name = "profile";
 
-        int? gigabytes = null;
         if (traffic.HasValue)
         {
-            if (traffic.Value % StaticValues.BytesInGigLong != 0)
-            {
-                throw new Exception("Traffic limit is exceeding gigabytes");
-            }
-
-            gigabytes = (int)(traffic.Value / StaticValues.BytesInGigLong);
-            if (gigabytes % 25 != 0)
-            {
-                throw new Exception("Traffic limit must be a multiple of 25 gigabytes.");
-            }
-
-            profile_name += $"-{gigabytes}G";
+            profile_name += $"-{traffic.Value}B";
         }
 
         if (days.HasValue)
@@ -72,7 +62,7 @@ public static class UserManagerHelper
         {
             Name = profile_name,
             Validity = days.HasValue ? $"{days}d 00:00:00" : "unlimited",
-            NameForUsers = GetNameForUser(days, gigabytes, rate),
+            NameForUsers = GetNameForUser(days, traffic, rate),
             StartsWhen = ProfileModel.StartsWhenType.Assigned,
         };
 
@@ -195,8 +185,8 @@ public static class UserManagerHelper
         limitation = new LimitationModel
         {
             Name = limitation_name,
-            RateLimitTx = "2M",
-            RateLimitRx = "2M",
+            RateLimitTx = $"{rate}M",
+            RateLimitRx = $"{rate}M",
         };
 
         return false;
@@ -213,18 +203,7 @@ public static class UserManagerHelper
 
     public static bool GetTrafficLimit(this ITikConnection connection, long bytes, out LimitationModel limitation)
     {
-        if (bytes % StaticValues.BytesInGigLong != 0)
-        {
-            throw new Exception("Traffic limit is exceeding gigabytes");
-        }
-
-        var gigabytes = bytes / StaticValues.BytesInGigLong;
-        if (gigabytes % 25 != 0)
-        {
-            throw new Exception("Traffic limit must be a multiple of 25 gigabytes.");
-        }
-
-        var limitation_name = $"limit-traffic-{gigabytes}G";
+        var limitation_name = $"limit-traffic-{bytes}B";
         limitation = connection.LoadList<LimitationModel>(
                 TikParam.Equal<LimitationModel>(nameof(LimitationModel.Name),
                     limitation_name))?
@@ -253,18 +232,13 @@ public static class UserManagerHelper
         return limitation.Name;
     }
 
-    private static string GetNameForUser(int? days, int? gigabytes, int? speed)
+    private static string GetNameForUser(int? days, long? bytes, int? speed)
     {
         var profile_name = string.Empty;
 
-        if (gigabytes.HasValue)
+        if (bytes.HasValue)
         {
-            if (gigabytes % 25 != 0)
-            {
-                throw new Exception("Traffic limit must be a multiple of 25 gigabytes.");
-            }
-
-            profile_name += $" {gigabytes} Gigabytes";
+            profile_name += $" {bytes.Value / (double)StaticValues.BytesInGigLong:0.##} Gigabytes";
         }
 
         if (days.HasValue)
