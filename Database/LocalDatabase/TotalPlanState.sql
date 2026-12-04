@@ -22,6 +22,7 @@ SELECT va.Id
     , pl.TrafficLimit
     , pl.TimeLimitInDays
     , pl.RateLimitInMeg
+    , pl.RateLimitBurstInMeg
     -- Last Usage Info
     , pl.LastConnectTime
     , pl.TrafficUsed
@@ -39,6 +40,7 @@ LEFT JOIN (
         , rn.TrafficLimit
         , rn.TimeLimitInDays
         , rn.RateLimitInMeg
+        , rn.RateLimitBurstInMeg
         -- Last Usage Info
         , td.LastConnectTime
         , td.TotalTrafficUsed AS TrafficUsed
@@ -54,6 +56,7 @@ LEFT JOIN (
             , rn.TrafficLimit
             , rn.TimeLimitInDays
             , rn.RateLimitInMeg
+            , rn.RateLimitBurstInMeg
             , rn.TrafficLimitRangeStart
             , rn.TrafficLimit + rn.TrafficLimitRangeStart AS TrafficLimitRangeEnd
             , rn.ExpirationDate
@@ -67,6 +70,7 @@ LEFT JOIN (
                 , rn.TrafficLimit
                 , rn.TimeLimitInDays
                 , rn.RateLimitInMeg
+                , rn.RateLimitBurstInMeg
                 , ISNULL(SUM(TrafficLimit) OVER(PARTITION BY rn.VpnAccountId ORDER BY rn.Id 
                                                 ROWS BETWEEN UNBOUNDED PRECEDING AND 1 PRECEDING), 0) AS TrafficLimitRangeStart
                 -- D16: stacked expiry, frozen once at purchase by PlanApplication —

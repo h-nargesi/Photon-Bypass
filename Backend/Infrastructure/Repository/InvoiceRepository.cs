@@ -26,9 +26,9 @@ class InvoiceRepository(LocalDbContext context) : DapperRepository<InvoiceEntity
                                               {nameof(InvoiceEntity.Title)}, {nameof(InvoiceEntity.TotalPrice)}, {nameof(InvoiceEntity.WalletDeduction)},
                                               {nameof(InvoiceEntity.Payable)}, {nameof(InvoiceEntity.Action)}, {nameof(InvoiceEntity.Status)},
                                               {nameof(InvoiceEntity.PlanId)}, {nameof(InvoiceEntity.QuoteUsers)}, {nameof(InvoiceEntity.QuoteDays)},
-                                              {nameof(InvoiceEntity.QuoteTraffic)}, {nameof(InvoiceEntity.QuoteBandwidth)}, {nameof(InvoiceEntity.ActorId)})
+                                              {nameof(InvoiceEntity.QuoteTraffic)}, {nameof(InvoiceEntity.QuoteBandwidth)}, {nameof(InvoiceEntity.QuoteBandwidthBurst)}, {nameof(InvoiceEntity.ActorId)})
                    values (@code, @user_id, @vpn_account_id, @kind, @title, @total_price, @wallet_deduction, @payable, @action, @status,
-                           @plan_id, @quote_users, @quote_days, @quote_traffic, @quote_bandwidth, @actor_id)
+                           @plan_id, @quote_users, @quote_days, @quote_traffic, @quote_bandwidth, @quote_bandwidth_burst, @actor_id)
                    """;
 
         return ExecuteAsync(sql, new
@@ -48,6 +48,7 @@ class InvoiceRepository(LocalDbContext context) : DapperRepository<InvoiceEntity
             quote_days = invoice.QuoteDays,
             quote_traffic = invoice.QuoteTraffic,
             quote_bandwidth = invoice.QuoteBandwidth,
+            quote_bandwidth_burst = invoice.QuoteBandwidthBurst,
             actor_id = invoice.ActorId,
         });
     }
@@ -72,8 +73,9 @@ class InvoiceRepository(LocalDbContext context) : DapperRepository<InvoiceEntity
                                                , i.{nameof(InvoiceEntity.QuoteUsers)}
                                                , i.{nameof(InvoiceEntity.QuoteDays)}
                                                , i.{nameof(InvoiceEntity.QuoteTraffic)}
-                                               , i.{nameof(InvoiceEntity.QuoteBandwidth)}
-                                               , i.{nameof(InvoiceEntity.ActorId)}
+                                                , i.{nameof(InvoiceEntity.QuoteBandwidth)}
+                                                , i.{nameof(InvoiceEntity.QuoteBandwidthBurst)}
+                                                , i.{nameof(InvoiceEntity.ActorId)}
                                                , i.{nameof(InvoiceEntity.Status)}
                                                , i.{nameof(InvoiceEntity.ReceiptAt)}
                                                , i.{nameof(InvoiceEntity.Created)}

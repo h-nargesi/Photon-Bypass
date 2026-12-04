@@ -156,7 +156,9 @@ public class BillingP2Test : OutSourceLevelServiceInitializer
         var code = await invoice_repo.GenerateNewInvoiceCode();
 
         // Docs/29: the quote is written once at issue time; NULL axes are
-        // unlimited and must come back as NULL, never as 0
+        // unlimited and must come back as NULL, never as 0. The burst twin
+        // rides the same snapshot (Docs/36) — an ordinary read must return
+        // it (ReadColumns), never null it out
         Assert.Equal(1, await invoice_repo.Insert(new InvoiceEntity
         {
             Code = code,
@@ -172,6 +174,7 @@ public class BillingP2Test : OutSourceLevelServiceInitializer
             QuoteDays = 100,
             QuoteTraffic = 50L * 1024 * 1024 * 1024,
             QuoteBandwidth = 40,
+            QuoteBandwidthBurst = 80,
             ActorId = 99,
         }));
 
@@ -183,6 +186,7 @@ public class BillingP2Test : OutSourceLevelServiceInitializer
         stored.QuoteDays.Should().Be((short?)100);
         stored.QuoteTraffic.Should().Be(50L * 1024 * 1024 * 1024);
         stored.QuoteBandwidth.Should().Be(40);
+        stored.QuoteBandwidthBurst.Should().Be(80);
         stored.ActorId.Should().Be(99);
     }
 

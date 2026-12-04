@@ -153,6 +153,7 @@ internal class VpnAccountRepositoryMoq : Mock<IVpnAccountRepository>, IUnitLevel
                             TrafficUsed = state?.TrafficUsed ?? 0,
                             TimeLimitInDays = state?.TimeLimitInDays,
                             RateLimitInMeg = state?.RateLimitInMeg,
+                            RateLimitBurstInMeg = state?.RateLimitBurstInMeg,
                             LastConnectTime = state?.LastConnectTime,
                         };
                     })

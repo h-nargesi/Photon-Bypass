@@ -481,6 +481,50 @@ public class AccountRepositoryTest : OutSourceLevelServiceInitializer
         Assert.Equal(25, row.TrafficLeft); // 60G stacked limit - 35G used
     }
 
+    [Fact]
+    public async Task PlanState_BurstRate_RoundTripsThroughTheViewAndTheOverview()
+    {
+        using var scope = App.Services.CreateScope();
+        await scope.Register<LocalDatabaseInitializer>(TestPackage2, this);
+
+        var provider = scope.ServiceProvider;
+
+        var owner = new PanelUserEntity
+        {
+            Username = "BurstOwner",
+            Password = PasswordHasher.Hash("password"),
+        };
+        await provider.GetRequiredService<IPanelUserRepository>().Save(owner);
+
+        var seeded = await SeedPlanAsync(scope, owner, "Burst");
+
+        await provider.GetRequiredService<IRenewalRepository>().Save(new RenewalEntity
+        {
+            VpnAccountId = seeded.Account.Id,
+            SimultaneousUser = 2,
+            TimeLimitInDays = 30,
+            ExpirationDate = DateTime.Now.AddDays(30),
+            RateLimitInMeg = 4,
+            RateLimitBurstInMeg = 8,
+            WalletDebit = seeded.Debit.Id,
+        });
+
+        // TotalPlanState repeats the burst column at every nesting level;
+        // PlanState and both overview reads must carry it (Docs/36)
+        var state = await provider.GetRequiredService<IPlanStateRepository>().GetPlanState(seeded.Account.Id);
+
+        Assert.NotNull(state);
+        Assert.Equal(4, state.RateLimitInMeg);
+        Assert.Equal(8, state.RateLimitBurstInMeg);
+
+        var overview = await provider.GetRequiredService<IVpnAccountRepository>()
+            .GetAccountsOverview([owner.Username]);
+
+        var row = Assert.Single(overview, row => row.AccountId == seeded.Account.Id);
+        Assert.Equal(4, row.RateLimitInMeg);
+        Assert.Equal(8, row.RateLimitBurstInMeg);
+    }
+
     private sealed record PlanSeed(RealmEntity Realm, ServerEntity Nas, WalletEntity Debit, VpnAccountEntity Account);
 
     private sealed record StackedPlan(PanelUserEntity Owner, PlanSeed Plan, VpnAccountEntity UnrenewedAccount,

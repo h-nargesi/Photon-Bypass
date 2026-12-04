@@ -404,6 +404,7 @@ class PlanApplication(
             TimeLimitInDays = limits.Days,
             TrafficLimit = limits.TrafficBytes,
             RateLimitInMeg = limits.Bandwidth,
+            RateLimitBurstInMeg = limits.Burst,
             SimultaneousUser = limits.Users,
             WalletCredit = payment_id,
         };
@@ -537,6 +538,7 @@ class PlanApplication(
             TimeLimitInDays = limits.Days,
             TrafficLimit = limits.TrafficBytes,
             RateLimitInMeg = limits.Bandwidth,
+            RateLimitBurstInMeg = limits.Burst,
             SimultaneousUser = limits.Users,
             WalletCredit = payment_id,
         };

@@ -94,6 +94,9 @@ public class UserAccountRowModel
 
     public int? RateLimitInMeg { get; set; }
 
+    /// <summary>Burst twin of <see cref="RateLimitInMeg"/> (Docs/36); null = no burst. Not rendered yet.</summary>
+    public int? RateLimitBurstInMeg { get; set; }
+
     [JsonConverter(typeof(UnixTimestampConverter))]
     public DateTime? LastConnectTime { get; set; }
 }

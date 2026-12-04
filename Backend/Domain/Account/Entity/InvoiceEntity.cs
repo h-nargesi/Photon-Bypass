@@ -43,6 +43,9 @@ public class InvoiceEntity : IBaseEntity
 
     public int? QuoteBandwidth { get; set; }
 
+    /// <summary>Burst twin of <see cref="QuoteBandwidth"/> (Docs/36): null = no burst.</summary>
+    public int? QuoteBandwidthBurst { get; set; }
+
     /// <summary>The logged-in user who issued the invoice. Differs from <see cref="UserId"/> when an admin pays for someone.</summary>
     public int? ActorId { get; set; }
 

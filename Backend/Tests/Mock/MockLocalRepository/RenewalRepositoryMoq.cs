@@ -168,6 +168,7 @@ internal class RenewalRepositoryMoq : Mock<IRenewalRepository>, IUnitLevelServic
             TrafficLimit = renewal.TrafficLimit,
             TimeLimitInDays = renewal.TimeLimitInDays,
             RateLimitInMeg = renewal.RateLimitInMeg,
+            RateLimitBurstInMeg = renewal.RateLimitBurstInMeg,
             WalletDebit = renewal.WalletDebit,
             WalletCredit = renewal.WalletCredit,
             Comment = renewal.Comment,

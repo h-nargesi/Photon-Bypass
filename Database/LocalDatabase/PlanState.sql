@@ -17,6 +17,7 @@ SELECT Id
     , TrafficLimit
     , TimeLimitInDays
     , RateLimitInMeg
+    , RateLimitBurstInMeg
     -- Last Usage Info
     , LastConnectTime
     , TrafficUsed

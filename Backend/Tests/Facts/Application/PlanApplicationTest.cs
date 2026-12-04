@@ -593,6 +593,100 @@ public class PlanApplicationTest : UnitLevelServiceInitializer
         });
     }
 
+    private const int BurstPlanId = 31;
+
+    /// <summary>
+    /// A burst plan (Docs/36 D2): the picker takes the base (4 or 8), the
+    /// burst is decided by the calculator alone — never a form input.
+    /// </summary>
+    private static void AddBurstPlan(IServiceProvider provider)
+    {
+        provider.GetRequiredService<PricingPlanRepositoryMoq>().Data.Add(new PricingPlanEntity
+        {
+            Id = BurstPlanId,
+            GroupId = 1,
+            Name = "burst-4to8",
+            Title = "باندی burst",
+            Description = "",
+            CalculatorCode = """
+                using PhotonBypass.Domain.Plan;
+
+                public class Calculator : IPlanCalculator
+                {
+                    public PlanQuote Compute(PlanCalcInput input)
+                    {
+                        return new PlanQuote
+                        {
+                            Price = 120_000,
+                            Days = 30,
+                            TrafficBytes = null,
+                            Connections = (byte?)input.Users,
+                            Bandwidth = input.Bandwidth,
+                            BandwidthBurst = 8,
+                        };
+                    }
+                }
+                """,
+            BandwidthBase = 4,
+            BandwidthCeiling = 8,
+        });
+    }
+
+    [Fact]
+    public async Task Renewal_BurstPlan_CarriesTheBurstThroughTheQuoteToTheRenewal()
+    {
+        using var scope = App.Services.CreateScope();
+        var provider = scope.ServiceProvider;
+        var job_context = provider.GetRequiredService<IJobContext>();
+        var plan_app = provider.GetRequiredService<IPlanApplication>();
+        var billing_app = provider.GetRequiredService<IBillingApplication>();
+        var wallet_moq = provider.GetRequiredService<WalletRepositoryMoq>();
+        var invoice_moq = provider.GetRequiredService<InvoiceRepositoryMoq>();
+        var renewal_moq = provider.GetRequiredService<RenewalRepositoryMoq>();
+
+        AddBurstPlan(provider);
+
+        job_context.InjectJobContext(2, "User2", "User2");
+
+        // a Toman-scale wallet covering the burst plan price (Docs/35)
+        wallet_moq.Data[2] =
+        [
+            new WalletEntity
+            {
+                Id = 904,
+                UserId = 2,
+                Amount = 1_500_000,
+                Direction = BalanceDirection.Credit,
+                Status = BalanceStatus.Completed,
+                Description = "seed",
+            },
+        ];
+
+        // the picker chose the 4M base; the calculator alone decides the 8M
+        // burst (D2) — the form never sent one
+        var result = await plan_app.Renewal(2, users: 1, days: 30, gigabytes: null, realm_id: null,
+            bandwidth: 4, plan_id: BurstPlanId);
+
+        Assert.Equal(2, result.Code / 100);
+
+        var invoice = invoice_moq.Data.Single(i => i.Code == result.Data!.InvoiceCode);
+        Assert.Equal(BurstPlanId, invoice.PlanId);
+        Assert.Equal(4, invoice.QuoteBandwidth);
+        Assert.Equal(8, invoice.QuoteBandwidthBurst);
+
+        // the wallet settlement reads the invoice as its owner (the renewal
+        // had pointed the context at the VPN account)
+        job_context.InjectJobContext(2, "User2", "User2");
+
+        await billing_app.SettleWallet(invoice.Code);
+
+        // the settlement writes the frozen quote, never a fresh one
+        var renewal = renewal_moq.Data.MaxBy(r => r.Id)!;
+
+        Assert.Equal(4, renewal.RateLimitInMeg);
+        Assert.Equal(8, renewal.RateLimitBurstInMeg);
+    }
+
     [Fact]
     public async Task Renewal_UnknownAccount()
     {
@@ -1078,6 +1172,7 @@ public class PlanApplicationTest : UnitLevelServiceInitializer
             QuoteDays = 100,
             QuoteTraffic = 50 * StaticValues.BytesInGigLong,
             QuoteBandwidth = 40,
+            QuoteBandwidthBurst = 80,
             ActorId = 99,
         });
 
@@ -1086,13 +1181,14 @@ public class PlanApplicationTest : UnitLevelServiceInitializer
         Assert.Equal(2, result.Code / 100);
 
         // the quote fixed at issue time: null means unlimited, the bandwidth
-        // axis travels too, and nothing is computed again
+        // axes travel too, and nothing is computed again
         var renewal = renewal_moq.Data.MaxBy(r => r.Id)!;
 
         Assert.Null(renewal.SimultaneousUser);
         Assert.Equal((short?)100, renewal.TimeLimitInDays);
         Assert.Equal(50 * StaticValues.BytesInGigLong, renewal.TrafficLimit);
         Assert.Equal(40, renewal.RateLimitInMeg);
+        Assert.Equal(80, renewal.RateLimitBurstInMeg);
 
         var debit = (await provider.GetRequiredService<IWalletRepository>().GetTransactions(2))
             .Single(w => w.InvoiceCode == 7001 && w.Direction == BalanceDirection.Debit);
@@ -1148,6 +1244,9 @@ public class PlanApplicationTest : UnitLevelServiceInitializer
         Assert.Equal((short?)30, renewal.TimeLimitInDays);
         Assert.Equal(50 * StaticValues.BytesInGigLong, renewal.TrafficLimit);
         Assert.Null(renewal.RateLimitInMeg);
+        // the legacy action has no burst token (Docs/36 D1): pre-quote
+        // invoices settle without one
+        Assert.Null(renewal.RateLimitBurstInMeg);
         Assert.Contains(wallet_moq.Data[99], w => w.InvoiceCode == 7002 && w.Direction == BalanceDirection.Debit && w.Amount == 300);
     }
 
@@ -1353,7 +1452,8 @@ public class PlanApplicationTest : UnitLevelServiceInitializer
         var before = vpn_account_moq.Data.Count;
 
         // the invoice NewAccount issued carries the quote (Docs/29): 25GB/1u
-        // prices as 60 + 30 - 0 = 90 days on the website formula
+        // prices as 60 + 30 - 0 = 90 days on the website formula, and the
+        // burst axis travels with its base (Docs/36)
         scope.ServiceProvider.GetRequiredService<InvoiceRepositoryMoq>().Data.Add(new InvoiceEntity
         {
             Code = 555,
@@ -1367,6 +1467,8 @@ public class PlanApplicationTest : UnitLevelServiceInitializer
             QuoteUsers = 1,
             QuoteDays = 90,
             QuoteTraffic = 25 * StaticValues.BytesInGigLong,
+            QuoteBandwidth = 4,
+            QuoteBandwidthBurst = 8,
             ActorId = 6,
         });
 
@@ -1390,6 +1492,8 @@ public class PlanApplicationTest : UnitLevelServiceInitializer
         Assert.Equal((short)90, renewal.TimeLimitInDays);
         Assert.NotNull(renewal.ExpirationDate);
         Assert.Equal(25, renewal.CumulativeTrafficLeft / StaticValues.BytesInGigLong);
+        Assert.Equal(4, renewal.RateLimitInMeg);
+        Assert.Equal(8, renewal.RateLimitBurstInMeg);
 
         // the wallet debit happened on the payer (the radius push itself is
         // covered by RenewalStackingTest/SettleRenewal below)

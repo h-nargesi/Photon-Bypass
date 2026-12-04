@@ -126,6 +126,7 @@ class UserManagementApplication(
                     TrafficUsed = account.TrafficUsed,
                     TimeLimitInDays = account.TimeLimitInDays,
                     RateLimitInMeg = account.RateLimitInMeg,
+                    RateLimitBurstInMeg = account.RateLimitBurstInMeg,
                     LastConnectTime = account.LastConnectTime,
                 })
                 .ToList(),

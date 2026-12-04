@@ -20,6 +20,7 @@ CREATE TABLE Invoice (
 	QuoteDays			SMALLINT			NULL,
 	QuoteTraffic		BIGINT				NULL,
 	QuoteBandwidth		INT					NULL,
+	QuoteBandwidthBurst	INT					NULL,
 	ActorId				INT					NULL,
 	Status				TINYINT			NOT NULL	CONSTRAINT DF_Invoice_Status DEFAULT 0,
 	ReceiptImage		VARBINARY(MAX)		NULL,
@@ -42,4 +43,10 @@ ALTER TABLE Invoice ADD
 	QuoteTraffic		BIGINT				NULL,
 	QuoteBandwidth		INT					NULL,
 	ActorId				INT					NULL
+GO
+
+-- Burst axis of the quote snapshot (Docs/36): same type as QuoteBandwidth.
+IF COL_LENGTH('Invoice', 'QuoteBandwidthBurst') IS NULL
+ALTER TABLE Invoice ADD
+	QuoteBandwidthBurst	INT					NULL
 GO

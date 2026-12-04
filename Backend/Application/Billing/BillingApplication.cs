@@ -129,6 +129,7 @@ class BillingApplication(
                 QuoteDays = quote?.Days,
                 QuoteTraffic = quote?.TrafficBytes,
                 QuoteBandwidth = quote?.Bandwidth,
+                QuoteBandwidthBurst = quote?.BandwidthBurst,
                 ActorId = actor_id,
                 Status = BalanceStatus.Pending,
             });

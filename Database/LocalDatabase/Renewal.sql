@@ -12,6 +12,8 @@ CREATE TABLE Renewal (
 	TrafficLimit		BIGINT				NULL,
 	TimeLimitInDays		SMALLINT			NULL,
 	RateLimitInMeg		TINYINT				NULL,
+	-- Burst rate above RateLimitInMeg (Docs/36 D1): NULL = no burst.
+	RateLimitBurstInMeg TINYINT				NULL,
 	WalletDebit			INT				NOT NULL	CONSTRAINT FK_Renewal_WalletDebit FOREIGN KEY REFERENCES Wallet (Id),
 	WalletCredit		INT					NULL	CONSTRAINT FK_Renewal_WalletCredit FOREIGN KEY REFERENCES Wallet (Id),
 	Comment				NVARCHAR(255)		NULL,
@@ -31,3 +33,10 @@ GO
 IF EXISTS (SELECT * FROM sys.columns c WHERE c.object_id = OBJECT_ID('Renewal') AND c.name = 'SimultaneousUser' AND c.is_nullable = 0) BEGIN
 	ALTER TABLE Renewal ALTER COLUMN SimultaneousUser TINYINT NULL
 END
+GO
+
+-- Burst axis (Docs/36): NULL = no burst — a pre-burst row keeps the old behaviour.
+IF COL_LENGTH('Renewal', 'RateLimitBurstInMeg') IS NULL
+ALTER TABLE Renewal ADD
+	RateLimitBurstInMeg TINYINT NULL
+GO

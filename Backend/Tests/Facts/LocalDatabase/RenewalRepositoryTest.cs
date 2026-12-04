@@ -51,6 +51,65 @@ public class RenewalRepositoryTest : OutSourceLevelServiceInitializer
     }
 
     [Fact]
+    public async Task GetLatestByAccountIds_BurstRate_RoundTrips()
+    {
+        using var scope = App.Services.CreateScope();
+        await scope.Register<LocalDatabaseInitializer>(TestPackage, this);
+
+        var user_repo = scope.ServiceProvider.GetRequiredService<IPanelUserRepository>();
+        var realm_repo = scope.ServiceProvider.GetRequiredService<IRealmRepository>();
+        var vpn_repo = scope.ServiceProvider.GetRequiredService<IVpnAccountRepository>();
+        var wallet_repo = scope.ServiceProvider.GetRequiredService<IWalletRepository>();
+        var renewal_repo = scope.ServiceProvider.GetRequiredService<IRenewalRepository>();
+
+        var user = new PanelUserEntity
+        {
+            Username = "BurstRn",
+            Password = PasswordHasher.Hash("password"),
+        };
+        await user_repo.Save(user);
+
+        var realm = new RealmEntity { Name = "BurstRnRealm" };
+        await realm_repo.Save(realm);
+
+        var account = new VpnAccountEntity
+        {
+            UserId = user.Id,
+            RealmId = realm.Id,
+            Username = "BurstRnVpn",
+            VpnPassword = "vpn",
+        };
+        await vpn_repo.Save(account);
+
+        var debit = new WalletEntity
+        {
+            UserId = user.Id,
+            Amount = 500,
+            Direction = BalanceDirection.Debit,
+            Status = BalanceStatus.Completed,
+            Description = "BurstRn-debit",
+        };
+        await wallet_repo.Save(debit);
+
+        // the burst column (Docs/36): a TINYINT NULL that must survive the
+        // round trip — NULL meaning no burst
+        await renewal_repo.Save(new RenewalEntity
+        {
+            VpnAccountId = account.Id,
+            SimultaneousUser = 2,
+            TimeLimitInDays = 30,
+            RateLimitInMeg = 4,
+            RateLimitBurstInMeg = 8,
+            WalletDebit = debit.Id,
+        });
+
+        var latest = (await renewal_repo.GetLatestByAccountIds([account.Id]))[account.Id];
+
+        latest.RateLimitInMeg.Should().Be(4);
+        latest.RateLimitBurstInMeg.Should().Be(8);
+    }
+
+    [Fact]
     public async Task Search_SortsEveryColumn_WithNullAsTheLargestLimit()
     {
         using var scope = App.Services.CreateScope();

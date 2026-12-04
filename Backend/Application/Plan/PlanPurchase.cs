@@ -97,6 +97,7 @@ class PlanPurchase(
             StateDays = state?.TimeLimitInDays,
             StateTrafficBytes = state?.TrafficLimit,
             StateBandwidth = state?.RateLimitInMeg,
+            StateBandwidthBurst = state?.RateLimitBurstInMeg,
         };
 
         var package = await calculator.CalculatePackage(plan.Id, plan.CalculatorCode, input);

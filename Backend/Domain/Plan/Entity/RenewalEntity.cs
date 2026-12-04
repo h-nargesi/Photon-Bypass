@@ -21,6 +21,9 @@ public class RenewalEntity : IRenewalEntity, IBaseEntity
 
     public int? RateLimitInMeg { get; set; }
 
+    /// <summary>Burst rate above <see cref="RateLimitInMeg"/> (Docs/36 D1); NULL = no burst.</summary>
+    public int? RateLimitBurstInMeg { get; set; }
+
     public int WalletDebit { get; set; }
 
     public int? WalletCredit { get; set; }
