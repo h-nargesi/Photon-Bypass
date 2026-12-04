@@ -259,6 +259,43 @@ public class PriceCalculatorTest : UnitLevelServiceInitializer
     }
 
     [Fact]
+    public void ValidateScript_AcceptsTheWebsiteScript()
+    {
+        using var scope = App.Services.CreateScope();
+        var calculator = scope.ServiceProvider.GetRequiredService<IPriceCalculator>();
+
+        calculator.ValidateScript(WebsitePlanCalculator.Source);
+    }
+
+    [Fact]
+    public void ValidateScript_BrokenCodeIsACompileError()
+    {
+        using var scope = App.Services.CreateScope();
+        var calculator = scope.ServiceProvider.GetRequiredService<IPriceCalculator>();
+
+        var error = Assert.Throws<UserException>(() => calculator.ValidateScript("this is not valid c#"));
+
+        Assert.Equal("کد محاسبه‌گر پلن کامپایل نشد!", error.UserMessage);
+        Assert.Contains("CS1002", error.Message);
+    }
+
+    [Fact]
+    public void ValidateScript_NeverDisturbsThePerPlanCache()
+    {
+        using var scope = App.Services.CreateScope();
+        var calculator = scope.ServiceProvider.GetRequiredService<IPriceCalculator>();
+
+        // the plan's live calculator is compiled first; validating a
+        // different script afterwards must neither replace it (the plan
+        // keeps its first script until restart) nor report a script change
+        var live = calculator.GetCalculator(WebsitePlan, WebsitePlanCalculator.Source);
+
+        calculator.ValidateScript(Script("Price = 7, Days = null, Connections = null, TrafficBytes = null, Bandwidth = null"));
+
+        Assert.Same(live, calculator.GetCalculator(WebsitePlan, WebsitePlanCalculator.Source));
+    }
+
+    [Fact]
     public void WebsiteScript_SeedMirrorMatchesSource()
     {
         using var scope = App.Services.CreateScope();

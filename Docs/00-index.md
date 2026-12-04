@@ -41,6 +41,7 @@
 | 30 | [Docs/30-idea-1-execution.md](30-idea-1-execution.md) | طرح اجرای ایده ۱: تصمیم‌های بسته، چهار بخش، و وضعیت پیاده‌سازی روی شاخهٔ `pricing-policy`. |
 | 31 | [Docs/31-account-switcher-statuses-revival.md](31-account-switcher-statuses-revival.md) | سوییچر اکانت: فهرست همهٔ اکانت‌ها (D1)، وضعیت مشتق «اتمام پلن» (D2)، احیا با تمدید برای `Deactivated` و اصلاح Docs/22 D12 (D3)، ناحیهٔ دسترسی (D4) و نمای محدود داشبورد (D5). |
 | 32 | [Docs/32-error-management.md](32-error-management.md) | مدیریت پیام خطاها (D1–D4): مدل دومرحله‌ای خطا، یکسان‌شدن wire هر دو کانال پاسخ (camelCase — میدلور از `JsonOptions` میدلور MVC می‌خواند)، سطح لاگ از کلاس استثنا، `Developer` فقط در Development، حذف `MessageMethod` مرده و متن دوستانهٔ ۴۲۹. |
+| 33 | [Docs/33-pricing-plan-admin-crud.md](33-pricing-plan-admin-crud.md) | صفحهٔ مدیریت پلن خرید (CRUD ادمین): `/plans` + `/api/pricing-plan`، اعتبارسنجی اسکریپت هنگام ذخیره (`ValidateScript` بدون کش)، بدون گارد «یک پلن فعال در گروه» تا قبل از picker، `Name`/گروه فقط هنگام ساخت، گاردهای حذف (پلن وب‌سایت/فاکتور/قلمروها). |
 
 ## Read this file when…
 

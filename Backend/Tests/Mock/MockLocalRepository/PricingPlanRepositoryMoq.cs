@@ -34,6 +34,9 @@ internal class PricingPlanRepositoryMoq : Mock<IPricingPlanRepository>, IUnitLev
     /// <summary>Realm ids per plan; a plan with no entry is offered in every realm.</summary>
     public Dictionary<int, List<int>> Realms { get; } = [];
 
+    /// <summary>Plan ids quoted by an invoice — drives the delete guard of the admin catalog (Docs/33).</summary>
+    public HashSet<int> Invoiced { get; } = [];
+
     public PricingPlanRepositoryMoq(UserGroupRepositoryMoq groups)
     {
         Setup(x => x.GetForPurchase(It.IsAny<int>(), It.IsAny<int?>()))
@@ -69,6 +72,49 @@ internal class PricingPlanRepositoryMoq : Mock<IPricingPlanRepository>, IUnitLev
 
         Setup(x => x.GetAll())
             .Returns(() => Task.FromResult(Data.OrderBy(plan => plan.Name).ToList()));
+
+        Setup(x => x.GetById(It.IsAny<int>()))
+            .Returns<int>(id => Task.FromResult(Data.FirstOrDefault(plan => plan.Id == id)));
+
+        Setup(x => x.GetRealms(It.IsAny<IReadOnlyCollection<int>>()))
+            .Returns<IReadOnlyCollection<int>>(ids => Task.FromResult(ids
+                .Where(id => Realms.ContainsKey(id))
+                .ToDictionary(id => id, id => new List<int>(Realms[id]))));
+
+        Setup(x => x.ReplaceRealms(It.IsAny<int>(), It.IsAny<IReadOnlyCollection<int>>()))
+            .Returns<int, IReadOnlyCollection<int>>((plan_id, realm_ids) =>
+            {
+                Realms.Remove(plan_id);
+
+                var ids = realm_ids.Distinct().ToList();
+
+                if (ids.Count > 0)
+                {
+                    Realms[plan_id] = ids;
+                }
+
+                return Task.CompletedTask;
+            });
+
+        Setup(x => x.AnyInvoice(It.IsAny<int>()))
+            .Returns<int>(plan_id => Task.FromResult(Invoiced.Contains(plan_id)));
+
+        Setup(x => x.Save(It.IsAny<PricingPlanEntity>()))
+            .Callback<PricingPlanEntity>(plan =>
+            {
+                if (plan.Id == 0)
+                {
+                    plan.Id = Data.Count == 0 ? 1 : Data.Max(row => row.Id) + 1;
+                    Data.Add(plan);
+                }
+            });
+
+        Setup(x => x.Delete(It.IsAny<PricingPlanEntity>()))
+            .Callback<PricingPlanEntity>(plan =>
+            {
+                Data.RemoveAll(row => row.Id == plan.Id);
+                Realms.Remove(plan.Id);
+            });
 
         Setup(x => x.AnyOfGroup(It.IsAny<int>()))
             .Returns<int>(group_id => Task.FromResult(Data.Any(plan => plan.GroupId == group_id)));

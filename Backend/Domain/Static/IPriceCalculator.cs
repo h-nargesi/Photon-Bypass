@@ -14,4 +14,11 @@ public interface IPriceCalculator
 
     /// <summary>Runs the plan's calculator and checks its output against the contract.</summary>
     Task<PlanQuote> CalculatePackage(int plan_id, string code, PlanCalcInput input);
+
+    /// <summary>
+    /// Save-time validation of a plan's script (Docs/29): compiles it once,
+    /// uncached, and never touches the per-plan calculator cache — the plan
+    /// keeps its first compiled script until the process restarts.
+    /// </summary>
+    void ValidateScript(string code);
 }
