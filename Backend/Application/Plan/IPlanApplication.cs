@@ -17,13 +17,26 @@ public interface IPlanApplication
     Task<ApiResult<PlanInfoModel>> GetPlanInfo(int account_id);
 
     /// <summary>
-    /// Quotes a purchase (Docs/29). Only an axis the chosen plan constrains
-    /// has to be sent; a missing or out-of-range one is refused with a
-    /// user-facing message. <paramref name="plan_id"/> null means the pricing
-    /// group must offer exactly one plan.
+    /// The purchasable plans of the caller's pricing group (Docs/34 D1).
+    /// With an account the realm defaults to the account's (a stale re-pick
+    /// sends its own); without one — a first purchase — the realm decides
+    /// alone and <paramref name="target"/> is the on-behalf owner.
     /// </summary>
-    Task<ApiResult<EstimateResult>> Estimate(int account_id, byte? users, short? days, int? gigabytes,
-        int? bandwidth = null, int? plan_id = null);
+    Task<ApiResult<List<PlanChoiceModel>>> Plans(int? account_id, int? realm_id, string? target = null);
+
+    /// <summary>
+    /// Quotes a purchase (Docs/29), priced exactly like the purchase itself
+    /// (Docs/34 D3): the live plan state feeds the calculator, and a realm
+    /// only counts while the account is stale — otherwise the account's own
+    /// realm prices the quote. Without an account (a first purchase) the
+    /// realm decides alone and <paramref name="target"/> is the on-behalf
+    /// owner. Only an axis the chosen plan constrains has to be sent; a
+    /// missing or out-of-range one is refused with a user-facing message.
+    /// <paramref name="plan_id"/> null means the pricing group must offer
+    /// exactly one plan.
+    /// </summary>
+    Task<ApiResult<EstimateResult>> Estimate(int? account_id, int? realm_id = null, string? target = null, byte? users = null,
+        short? days = null, int? gigabytes = null, int? bandwidth = null, int? plan_id = null);
 
     /// <summary>
     /// Renewal of an existing VPN account (Docs/22 D5): stacks on the same

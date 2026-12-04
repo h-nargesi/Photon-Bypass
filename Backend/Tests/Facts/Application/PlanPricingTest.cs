@@ -17,7 +17,7 @@ public class PlanPricingTest : UnitLevelServiceInitializer
         var plan_app = scope.ServiceProvider.GetRequiredService<IPlanApplication>();
         job_context.InjectJobContext(99, "User99", "User10");
 
-        var estimate = (await plan_app.Estimate(10, 2, 30, 50)).Data;
+        var estimate = (await plan_app.Estimate(account_id: 10, users: 2, days: 30, gigabytes: 50)).Data;
 
         Assert.NotNull(estimate);
         Assert.Equal(100, estimate.Days);
@@ -36,7 +36,7 @@ public class PlanPricingTest : UnitLevelServiceInitializer
         var plan_app = scope.ServiceProvider.GetRequiredService<IPlanApplication>();
         job_context.InjectJobContext(99, "User99", "User10");
 
-        var estimate = (await plan_app.Estimate(10, users, 30, 50)).Data;
+        var estimate = (await plan_app.Estimate(account_id: 10, users: users, days: 30, gigabytes: 50)).Data;
 
         Assert.NotNull(estimate);
         Assert.Equal(expected_days, estimate.Days);
@@ -53,7 +53,7 @@ public class PlanPricingTest : UnitLevelServiceInitializer
 
         job_context.InjectJobContext(10, "User10", "User10");
 
-        var estimate = (await plan_app.Estimate(10, 2, 30, 50)).Data!;
+        var estimate = (await plan_app.Estimate(account_id: 10, users: 2, days: 30, gigabytes: 50)).Data!;
 
         // fixture User10 has no recorded activity, so the account is stale
         // (Docs/22 D6): the renewal must carry a realm choice; realm 1 is the

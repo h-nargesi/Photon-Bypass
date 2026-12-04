@@ -52,6 +52,14 @@ internal class PricingPlanRepositoryMoq : Mock<IPricingPlanRepository>, IUnitLev
                         Name = plan.Name,
                         Title = plan.Title,
                         Description = plan.Description,
+                        DaysBase = plan.DaysBase,
+                        DaysCeiling = plan.DaysCeiling,
+                        TrafficBase = plan.TrafficBase,
+                        TrafficCeiling = plan.TrafficCeiling,
+                        ConnectionsBase = plan.ConnectionsBase,
+                        ConnectionsCeiling = plan.ConnectionsCeiling,
+                        BandwidthBase = plan.BandwidthBase,
+                        BandwidthCeiling = plan.BandwidthCeiling,
                     })
                     .ToList();
 

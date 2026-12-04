@@ -12,13 +12,22 @@ class PricingPlanRepository(LocalDbContext context) : EditableRepository<Pricing
     public async Task<List<PricingPlanChoice>> GetForPurchase(int group_id, int? realm_id)
     {
         // One round trip, no script column. A plan bound to no realm is offered
-        // in every realm; a null realm skips the realm filter.
+        // in every realm; a null realm skips the realm filter. The axis bounds
+        // ride along so the form can build its menus (Docs/34 D2).
         var sql = $"""
                    SELECT p.{nameof(PricingPlanChoice.Id)}
                         , p.{nameof(PricingPlanEntity.GroupId)}
                         , p.{nameof(PricingPlanEntity.Name)}
                         , p.{nameof(PricingPlanEntity.Title)}
                         , p.{nameof(PricingPlanEntity.Description)}
+                        , p.{nameof(PricingPlanChoice.DaysBase)}
+                        , p.{nameof(PricingPlanChoice.DaysCeiling)}
+                        , p.{nameof(PricingPlanChoice.TrafficBase)}
+                        , p.{nameof(PricingPlanChoice.TrafficCeiling)}
+                        , p.{nameof(PricingPlanChoice.ConnectionsBase)}
+                        , p.{nameof(PricingPlanChoice.ConnectionsCeiling)}
+                        , p.{nameof(PricingPlanChoice.BandwidthBase)}
+                        , p.{nameof(PricingPlanChoice.BandwidthCeiling)}
                    FROM {TableName} p
                    WHERE p.{nameof(PricingPlanEntity.GroupId)} = @group_id
                      AND p.{nameof(PricingPlanEntity.Active)} = 1

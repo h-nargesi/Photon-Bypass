@@ -79,21 +79,60 @@ public class PlanController(
     }
 
     /// <summary>
-    /// Quotes a purchase (Docs/29). The plan decides which axes the client
-    /// must send; a missing or out-of-range one is refused by the application
-    /// with a user-facing message, so nothing is pre-checked here.
+    /// The purchasable plans of the caller's pricing group (Docs/34 D1): with
+    /// an <c>accountId</c> the realm defaults to the account's (a stale re-pick
+    /// sends <c>realmId</c>); without one — a first purchase — <c>realmId</c>
+    /// is required and <c>target</c> is the on-behalf owner, like
+    /// <see cref="NewAccount"/>.
+    /// </summary>
+    [HttpGet("plans")]
+    public async Task<ApiResult> GetPlans([FromQuery] int? accountId, [FromQuery] int? realmId, [FromQuery] string? target)
+    {
+        if (accountId == null && realmId == null)
+        {
+            return BadRequestApiResult(message: "انتخاب سرور الزامی است!");
+        }
+
+        if (accountId != null)
+        {
+            await LoadJobContextAsync(accountId);
+        }
+        else
+        {
+            await LoadJobContextAsync(target);
+        }
+
+        var result = await application.Plans(accountId, realmId, target);
+
+        return SafeApiResult(result);
+    }
+
+    /// <summary>
+    /// Quotes a purchase (Docs/29), priced like the purchase itself (Docs/34
+    /// D3): a renewal prices on the account's realm unless it is stale (then
+    /// <c>RealmId</c> re-picks); an account-less request is a first purchase
+    /// and needs a realm. Only the axes the plan constrains have to be sent;
+    /// the application refuses a missing or out-of-range one with a
+    /// user-facing message.
     /// </summary>
     [HttpPost("estimate")]
     public async Task<ApiResult> Estimate([FromBody] RenewalRequest request)
     {
-        if (request.AccountId == null)
+        if (request.AccountId == null && request.RealmId == null)
         {
-            return BadRequestApiResult(message: MissingAccountIdMessage);
+            return BadRequestApiResult(message: "انتخاب سرور الزامی است!");
         }
 
-        await LoadJobContextAsync(request.AccountId);
+        if (request.AccountId != null)
+        {
+            await LoadJobContextAsync(request.AccountId);
+        }
+        else
+        {
+            await LoadJobContextAsync(request.Target);
+        }
 
-        var result = await application.Estimate(request.AccountId.Value,
+        var result = await application.Estimate(request.AccountId, request.RealmId, request.Target,
             request.SimultaneousUserCount, request.Days, request.Gigabytes, request.Bandwidth, request.PlanId);
 
         return SafeApiResult(result);
