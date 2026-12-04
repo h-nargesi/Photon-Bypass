@@ -16,7 +16,8 @@ namespace PhotonBypass.Test.Facts.Application;
 /// <summary>
 /// The admin plan catalog (Docs/33): the save-time contract — axis pairs,
 /// script compile, realm set — and the delete guards (the website plan, the
-/// invoiced plan, the realm rows cleared with the plan). Several active
+/// invoiced plan, the realm rows cleared with the plan), plus the calculator
+/// tester of the editor (D10: the draft script, uncached). Several active
 /// plans per group are deliberately allowed: the purchase picker that makes
 /// them selectable is the open slice (Docs/12).
 /// </summary>
@@ -400,6 +401,89 @@ public class PricingPlanApplicationTest : UnitLevelServiceInitializer
             provider.GetRequiredService<IPricingPlanApplication>().Delete(99_099));
 
         error.UserMessage.Should().Be("پلن پیدا نشد!");
+    }
+
+    /// <summary>Reads the group code, so the test pins what the script received from the form's group.</summary>
+    private const string GroupEchoScript = """
+        using PhotonBypass.Domain.Plan;
+
+        public class Calculator : IPlanCalculator
+        {
+            public PlanQuote Compute(PlanCalcInput input)
+            {
+                return new PlanQuote
+                {
+                    Price = input.GroupCode == "website" ? 5 : 999,
+                    Days = (short?)(input.Days ?? 30),
+                    Connections = (byte?)(input.Users ?? 1),
+                    TrafficBytes = input.TrafficBytes,
+                    Bandwidth = null,
+                };
+            }
+        }
+        """;
+
+    [Fact]
+    public async Task Test_QuotesTheDraftScriptWithTheGroupsCode()
+    {
+        using var scope = App.Services.CreateScope();
+        var provider = scope.ServiceProvider;
+
+        AsAdmin(provider);
+
+        var quote = (await provider.GetRequiredService<IPricingPlanApplication>()
+            .Test(new TestPricingPlanModel
+            {
+                CalculatorCode = GroupEchoScript,
+                GroupId = 1,
+                PlanId = 5,
+                Users = 2,
+                Days = 45,
+                TrafficBytes = 25L * 1073741824,
+            })).Data!;
+
+        // the group code is resolved from the form's group, a new plan has no row yet
+        quote.Price.Should().Be(5);
+        quote.Days.Should().Be((short)45);
+        quote.Connections.Should().Be((byte)2);
+        quote.TrafficBytes.Should().Be(25L * 1073741824);
+        quote.Bandwidth.Should().BeNull();
+        quote.PlanId.Should().Be(5);
+    }
+
+    [Fact]
+    public async Task Test_EmptyCodeOrUnknownGroup_IsRefused()
+    {
+        using var scope = App.Services.CreateScope();
+        var provider = scope.ServiceProvider;
+        var application = provider.GetRequiredService<IPricingPlanApplication>();
+
+        AsAdmin(provider);
+
+        (await Assert.ThrowsAsync<UserException>(() =>
+                application.Test(new TestPricingPlanModel { GroupId = 1, CalculatorCode = " " })))
+            .UserMessage.Should().Be("کد محاسبه‌گر پلن خالی است!");
+
+        (await Assert.ThrowsAsync<UserException>(() =>
+                application.Test(new TestPricingPlanModel { GroupId = 990, CalculatorCode = GroupEchoScript })))
+            .UserMessage.Should().Be("گروه قیمت پیدا نشد!");
+    }
+
+    [Fact]
+    public async Task Test_WithoutAdminRole_IsRefused()
+    {
+        using var scope = App.Services.CreateScope();
+        var provider = scope.ServiceProvider;
+
+        // User4 is a plain user: defense in depth behind the Admin policy
+        provider.GetRequiredService<IJobContext>().InjectJobContext(4, "User4", "User4");
+
+        var error = await Assert.ThrowsAsync<UserException>(() =>
+            provider.GetRequiredService<IPricingPlanApplication>()
+                .Test(new TestPricingPlanModel { GroupId = 1, CalculatorCode = GroupEchoScript }));
+
+        error.UserMessage.Should().Be("این عملیات فقط برای ادمین مجاز است!");
+        error.HttpCode.Should().Be(403);
     }
 
     private static SavePricingPlanModel Create(

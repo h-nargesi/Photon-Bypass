@@ -49,4 +49,17 @@ public class PricingPlanController(
 
         return SafeApiResult(await application.Delete(request.Id ?? 0));
     }
+
+    /// <summary>
+    /// The calculator tester of the plan editor (Docs/33 D10): the draft
+    /// script of the textarea runs uncached with the admin's input.
+    /// </summary>
+    [Authorize(Policy = ServiceFactory.AdminPolicy)]
+    [HttpPost("test")]
+    public async Task<ApiResult> Test([FromBody] TestPricingPlanModel request)
+    {
+        await LoadJobContextAsync();
+
+        return SafeApiResult(await application.Test(request));
+    }
 }
