@@ -30,6 +30,7 @@ namespace PhotonBypass.Test.Facts.Mikrotik;
 /// with <c>PROBE-C</c>, so the numbers can be copied into Docs/25 and Docs/27.
 /// </summary>
 [Collection(MikrotikBaseTestCollection.Name)]
+[Trait(TestPrerequisite.Key, TestPrerequisite.Vm)]
 public class MikrotikTunnelCapacityProbeTest(ITestOutputHelper output) : OutSourceLevelServiceInitializer
 {
     private const string VmKey = "Mikrotik-Base";

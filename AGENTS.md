@@ -84,7 +84,13 @@ yarn build        # production build
 ```bash
 dotnet test Backend/Photon-Bypass.sln        # xUnit + Moq + FluentAssertions
 cd Frontend && yarn test                      # Karma + Jasmine
+# backend by the infrastructure a test class needs (single quotes: ! is history expansion in bash)
+dotnet test Backend/Tests/Tests.csproj --filter 'Prerequisite!=Vm'                      # everything but the VirtualBox tier
+dotnet test Backend/Tests/Tests.csproj --filter 'Prerequisite!=Vm&Prerequisite!=Mssql'   # no SQL Server either
+dotnet test Backend/Tests/Tests.csproj --filter 'Prerequisite=Vm'                       # the VirtualBox tier alone
 ```
+
+A filtered run is a development aid: the baseline and a PR-complete run stay unfiltered, and a missing prerequisite is a failure, never a skip. A shell that forbids `&` in a command takes the same expression from a temporary `.runsettings` file (`--settings`, [Docs/18-test-coverage.md](Docs/18-test-coverage.md) §2).
 
 **Coverage** (report-only, no threshold — commands, baseline and traceability matrix live in [Docs/18-test-coverage.md](Docs/18-test-coverage.md)):
 
@@ -183,6 +189,7 @@ Every change — analysis, design, and code — must meet a fully professional s
 | List a user's VPN accounts, or render an account status badge | User-facing lists (login, `get-user`/`full-info`, `GET /api/vpn/accounts`) go through **one** read — `GetAccountsOverview([username])` + `UserVpnAccountModel.Of` — and include **every** status, `Deactivated` included (Docs/31 D1: the switcher must offer the revival target; the sweep/threshold paths keep `GetVisibleBy*`). The badge is the **display state** from the shared helper (`accountStatusTitle`/`accountStatusColor` in `@services/message-handler/account-status.ts`): the four stored statuses plus the derived «اتمام پلن» that replaces «فعال» while the account is Active and its plan is spent (`planExhausted`, computed server-side by `PlanStateBusiness.IsExhausted`). Per-account dashboard widgets render only for `status === Active` (`UserService.hasOperableAccount`). |
 | Renew a `Deactivated` (abandoned) VPN account | Allowed, and it **revives** it (Docs/31 D3, amending Docs/22 D12): issuance accepts the account, the settlement performs `SetStatusFrom(id, Deactivated→Active)` inside its transaction and re-provisions (`SyncUserAndActive`/`MigrateUserRealm` — both adapters upsert a user the 40-day sweep removed). Suspended (D-A) and Blocked (debt) are still refused at issuance. |
 | Change wallet/renewal/invoice SQL | Add a real-database test next to `ReceiptReviewRepositoryTest` (`OutSourceLevelServiceInitializer` + `DbScenario`): the catalog is shared by the class, so seed unique usernames and assert containment for grouped queries. Pass TINYINT parameters as `byte` (SqlClient has no `sbyte` mapping). |
+| Add a test class | Its prerequisite tag follows its harness: scenario classes inherit `Vm` from `HttpHandler`; a member of a VM collection or a real-database class carries `[Trait(TestPrerequisite.Key, TestPrerequisite.Vm)]` / `.Mssql` itself, like its neighbours; anything else stays untagged and thereby claims to need no infrastructure. `PrerequisiteTagTest` fails on a class whose tag disagrees with its harness. Never skip a test for a missing prerequisite — leave it out of a run with the filter instead. |
 | Add an API endpoint | Inherit `ResultHandlerController`, call `LoadJobContext(target?)`, return `ApiResult`/`ApiResult<T>`. Use `SafeApiResult(...)` to normalize. A body/query-binding DTO that the action unpacks (never passed to Application as an object) is a `*Request` class in `Backend/Portal/Requests/` — one class per file, never inline in the controller (`PhotonBypass.Portal.Context` no longer exists); a payload the application takes as an object stays in `Application/<Area>/Model/` (Docs/08 §Request DTOs). |
 | Throw a user-facing error | `throw new UserException(message, detail, httpCode)` — the message is shown to the user; `detail` is dev-only. |
 | Add a background task | Hook into `Application/Management/JobInterval.cs` (Quartz, 60-min) or register a new Quartz job. |

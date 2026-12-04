@@ -15,6 +15,7 @@ namespace PhotonBypass.Test.Facts.Xui;
 /// next run stays the ultimate sanitizer.
 /// </summary>
 [Collection(XuiPanelTestCollection.Name)]
+[Trait(TestPrerequisite.Key, TestPrerequisite.Vm)]
 public class XuiPanelClientLifecycleTest : OutSourceLevelServiceInitializer
 {
     [Fact]

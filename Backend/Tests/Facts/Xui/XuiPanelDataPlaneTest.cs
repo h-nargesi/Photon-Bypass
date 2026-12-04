@@ -12,6 +12,7 @@ namespace PhotonBypass.Test.Facts.Xui;
 /// package, BCL websocket only.
 /// </summary>
 [Collection(XuiPanelTestCollection.Name)]
+[Trait(TestPrerequisite.Key, TestPrerequisite.Vm)]
 public class XuiPanelDataPlaneTest : OutSourceLevelServiceInitializer
 {
     private const int PaddingBytes = 300_000;

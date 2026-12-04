@@ -19,6 +19,7 @@ namespace PhotonBypass.Test.Facts.LocalDatabase;
 /// collector on every cycle (Docs/14 M31): the ROW_NUMBER rewrite must return
 /// exactly one row per account — the newest by identity.
 /// </summary>
+[Trait(TestPrerequisite.Key, TestPrerequisite.Mssql)]
 public class RenewalRepositoryTest : OutSourceLevelServiceInitializer
 {
     private const string TestPackage = "RenewalLatest";

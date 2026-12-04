@@ -15,6 +15,7 @@ using tik4net.Objects;
 namespace PhotonBypass.Test.Facts.Mikrotik;
 
 [Collection(MikrotikBaseTestCollection.Name)]
+[Trait(TestPrerequisite.Key, TestPrerequisite.Vm)]
 public class SyncUserActiveInactiveRemoveTest : OutSourceLevelServiceInitializer
 {
     private const string TestPackage1 = "Mikrotik-Base";

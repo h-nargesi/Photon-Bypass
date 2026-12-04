@@ -17,6 +17,7 @@ namespace PhotonBypass.Test.Facts.LocalDatabase;
 /// config from the store, <c>Save</c> never writes it, and the legacy column
 /// is only read raw and cleared by the migration pair.
 /// </summary>
+[Trait(TestPrerequisite.Key, TestPrerequisite.Mssql)]
 public class ServerRepositoryTest : OutSourceLevelServiceInitializer
 {
     private const string Package = "DbServerRepo";

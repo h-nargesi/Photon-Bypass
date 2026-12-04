@@ -12,6 +12,7 @@ using WalletEntity = PhotonBypass.Domain.Account.Entity.WalletEntity;
 
 namespace PhotonBypass.Test.Facts.LocalDatabase;
 
+[Trait(TestPrerequisite.Key, TestPrerequisite.Mssql)]
 public class AccountRepositoryTest : OutSourceLevelServiceInitializer
 {
     private const string TestPackage1 = "DbTest1";

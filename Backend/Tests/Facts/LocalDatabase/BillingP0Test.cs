@@ -6,6 +6,7 @@ using PhotonBypass.Test.Initializer.OutSourceManager;
 
 namespace PhotonBypass.Test.Facts.LocalDatabase;
 
+[Trait(TestPrerequisite.Key, TestPrerequisite.Mssql)]
 public class BillingP0Test : OutSourceLevelServiceInitializer
 {
     private const string TestPackage = "BillingP0";

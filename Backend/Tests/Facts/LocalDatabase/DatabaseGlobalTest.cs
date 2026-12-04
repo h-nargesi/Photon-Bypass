@@ -6,6 +6,7 @@ using PhotonBypass.Tools;
 
 namespace PhotonBypass.Test.Facts.LocalDatabase;
 
+[Trait(TestPrerequisite.Key, TestPrerequisite.Mssql)]
 public class DatabaseGlobalTest : OutSourceLevelServiceInitializer
 {
     private const string TestPackage = "DbTest1";

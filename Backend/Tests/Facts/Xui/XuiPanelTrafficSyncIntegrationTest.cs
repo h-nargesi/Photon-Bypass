@@ -13,6 +13,7 @@ namespace PhotonBypass.Test.Facts.Xui;
 /// variants (delta / epoch / rotation) live in XuiPanelTrafficSyncDataPlaneTest.
 /// </summary>
 [Collection(XuiPanelTestCollection.Name)]
+[Trait(TestPrerequisite.Key, TestPrerequisite.Vm)]
 public class XuiPanelTrafficSyncIntegrationTest : OutSourceLevelServiceInitializer
 {
     [Fact]

@@ -11,6 +11,7 @@ namespace PhotonBypass.Test.Facts.LocalDatabase;
 /// account may be expired — other accounts and already-expired rows stay
 /// exactly as they were.
 /// </summary>
+[Trait(TestPrerequisite.Key, TestPrerequisite.Mssql)]
 public class ResetPassRepositoryTest : OutSourceLevelServiceInitializer
 {
     private const string TestPackage = "ResetPassExpire";

@@ -14,6 +14,7 @@ namespace PhotonBypass.Test.Facts.Xui;
 /// after a manual reset, UUID rotation as a non-traffic event).
 /// </summary>
 [Collection(XuiPanelTestCollection.Name)]
+[Trait(TestPrerequisite.Key, TestPrerequisite.Vm)]
 public class XuiPanelTrafficSyncDataPlaneTest : OutSourceLevelServiceInitializer
 {
     private const int BigPaddingBytes = 300_000;

@@ -12,6 +12,7 @@ using System.Text.RegularExpressions;
 
 namespace PhotonBypass.Test.Facts.Scenario;
 
+[Trait(TestPrerequisite.Key, TestPrerequisite.Vm)]
 public partial class HttpHandler(ProgramLevelInitializer.Factory factory) : ProgramLevelInitializer(factory)
 {
     protected async Task Register(string username, string phone, 

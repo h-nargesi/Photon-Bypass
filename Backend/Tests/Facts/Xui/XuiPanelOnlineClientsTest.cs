@@ -11,6 +11,7 @@ namespace PhotonBypass.Test.Facts.Xui;
 /// tier (XuiPanelDataPlaneTest) because it needs the VLESS fixture.
 /// </summary>
 [Collection(XuiPanelTestCollection.Name)]
+[Trait(TestPrerequisite.Key, TestPrerequisite.Vm)]
 public class XuiPanelOnlineClientsTest : OutSourceLevelServiceInitializer
 {
     [Fact]
