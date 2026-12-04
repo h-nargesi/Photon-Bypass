@@ -108,6 +108,12 @@ export const routes: Routes = [
         canActivate: [adminGuard],
       },
       {
+        path: 'plans',
+        loadComponent: () =>
+          import('./management/plans/plans.component').then((m) => m.PlansComponent),
+        canActivate: [adminGuard],
+      },
+      {
         path: 'receipts',
         // admin-only page: lazy, so the customer bundle does not pay for it
         loadComponent: () =>
