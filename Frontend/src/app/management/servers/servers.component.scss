@@ -2,12 +2,13 @@
   width: 100%;
 }
 
-// The server form is taller than the window. CoreUI's scrollable dialog gives
-// the body flex: 1 1 auto but leaves min-height at auto, so the body will not
-// shrink and modal-content clips L2TP, the transport selector and the config
-// box — including the scrollbar. A near-viewport max-height on the body makes
-// that worse: the scrollbar sits below the dialog. Bound this dialog only;
-// the header and footer stay outside the scrolling body.
+// The server form is taller than the window (realm select, capacity, OS, the
+// feature checkboxes, the x-ui cap). CoreUI's scrollable dialog gives the body
+// flex: 1 1 auto but leaves min-height at auto, so the body will not shrink and
+// modal-content clips the bottom fields — including the scrollbar. A
+// near-viewport max-height on the body makes that worse: the scrollbar sits
+// below the dialog. Bound this dialog only; the header and footer stay outside
+// the scrolling body.
 :host ::ng-deep c-modal.server-form .modal-dialog {
   height: calc(100vh - 1rem);
   max-height: calc(100vh - 1rem);
