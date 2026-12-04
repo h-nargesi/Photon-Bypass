@@ -221,34 +221,30 @@
         @if (quote) {
           <div class="border-top mt-3 pt-3">
             <div class="fw-bold mb-2">{{ "management.plans.tester.result" | translate }}</div>
-            <div class="d-flex gap-3">
-              <span>{{ "management.plans.tester.price" | translate }}</span>
-              <span class="ltr">{{ print_price(quote.price) }}</span>
-            </div>
-            <div class="d-flex gap-3">
-              <span>{{ "management.plans.fields.days" | translate }}</span>
-              <span class="ltr">
+            <dl class="spec-list">
+              <dt>{{ "management.plans.tester.price" | translate }}</dt>
+              <dd class="ltr-end">{{ print_price(quote.price) }}</dd>
+
+              <dt>{{ "management.plans.fields.days" | translate }}</dt>
+              <dd class="ltr-end">
                 {{ quote.days == null ? ("management.plans.tester.unlimited" | translate) : print_axis(quote.days) }}
-              </span>
-            </div>
-            <div class="d-flex gap-3">
-              <span>{{ "management.plans.fields.connections" | translate }}</span>
-              <span class="ltr">
+              </dd>
+
+              <dt>{{ "management.plans.fields.connections" | translate }}</dt>
+              <dd class="ltr-end">
                 {{ quote.connections == null ? ("management.plans.tester.unlimited" | translate) : print_axis(quote.connections) }}
-              </span>
-            </div>
-            <div class="d-flex gap-3">
-              <span>{{ "management.plans.tester.traffic" | translate }}</span>
-              <span class="ltr">
+              </dd>
+
+              <dt>{{ "management.plans.tester.traffic" | translate }}</dt>
+              <dd class="ltr-end">
                 {{ quote.trafficBytes == null ? ("management.plans.tester.unlimited" | translate) : print_traffic(quote.trafficBytes) }}
-              </span>
-            </div>
-            <div class="d-flex gap-3">
-              <span>{{ "management.plans.fields.bandwidth" | translate }}</span>
-              <span class="ltr">
+              </dd>
+
+              <dt>{{ "management.plans.fields.bandwidth" | translate }}</dt>
+              <dd class="ltr-end">
                 {{ quote.bandwidth == null ? ("management.plans.tester.unlimited" | translate) : print_axis(quote.bandwidth) }}
-              </span>
-            </div>
+              </dd>
+            </dl>
           </div>
         }
       </div>
