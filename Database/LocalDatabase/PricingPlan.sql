@@ -66,9 +66,16 @@ CREATE TABLE PricingPlanRealm (
 )
 GO
 
-IF NOT EXISTS (SELECT 1 FROM PricingPlan)
-INSERT INTO PricingPlan (GroupId, Name, Title, Description, CalculatorCode, TrafficBase, TrafficCeiling, ConnectionsBase, ConnectionsCeiling)
-SELECT Id, 'website', N'ترافیکی', N'بسته ترافیک وب‌سایت',
+-- Money unit standard (Docs/35): the calculator emits Toman. A database
+-- seeded before the standard still carries the hezar-toman script on its
+-- 'website' row (the seed itself is gone — the plan is created manually,
+-- develop 0cdfb4d); the guard matches that old script text so the refresh
+-- runs once and never touches an operator-edited script. The literal is the
+-- Toman twin of WebsitePlanCalculator.Source — pinned by
+-- PriceCalculatorTest.WebsiteScript_SeedMirrorMatchesSource.
+IF EXISTS (SELECT 1 FROM PricingPlan
+           WHERE Name = 'website' AND CalculatorCode LIKE N'%Price = 60 + users * 10 + (int)packages * 50%')
+UPDATE PricingPlan SET CalculatorCode =
 N'using PhotonBypass.Domain.Plan;
 
 public class Calculator : IPlanCalculator
@@ -81,7 +88,7 @@ public class Calculator : IPlanCalculator
 
 		return new PlanQuote
 		{
-			Price = 60 + users * 10 + (int)packages * 50,
+			Price = 60000 + users * 10000 + (int)packages * 50000,
 			Days = checked((short)(60 + (int)packages * 30 - 5 * Fine(users))),
 			TrafficBytes = traffic,
 			Connections = checked((byte)users),
@@ -96,13 +103,6 @@ public class Calculator : IPlanCalculator
 		return (int)(4.5 * users - 3 - users * users / 2.0);
     }
 }
-',
--- connections: the formula keeps a positive day count up to 8 users at the smallest package
-26843545600, 322122547200, 1, 8
-FROM UserGroup WHERE Code = 'website'
-GO
-
--- The earlier draft of the seed carried 255; the purchase path rejects the
--- non-positive day counts it produced (Docs/29).
-UPDATE PricingPlan SET ConnectionsCeiling = 8 WHERE Name = 'website' AND ConnectionsCeiling = 255
+'
+WHERE Name = 'website'
 GO

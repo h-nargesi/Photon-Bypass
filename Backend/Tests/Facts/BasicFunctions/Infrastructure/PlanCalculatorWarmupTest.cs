@@ -49,7 +49,7 @@ public class PlanCalculatorWarmupTest : UnitLevelServiceInitializer
         var calculator = provider.GetRequiredService<IPriceCalculator>();
         var input = new PlanCalcInput { PlanId = 1, GroupCode = "website", Users = 2, TrafficBytes = 50 * StaticValues.BytesInGigLong };
 
-        Assert.Equal(180, (await calculator.CalculatePackage(1, WebsitePlanCalculator.Source, input)).Price);
+        Assert.Equal(180_000, (await calculator.CalculatePackage(1, WebsitePlanCalculator.Source, input)).Price);
         Assert.Equal(500, (await calculator.CalculatePackage(3, FixedPriceScript(500), input)).Price);
 
         var error = await Assert.ThrowsAsync<UserException>(() => calculator.CalculatePackage(2, BrokenScript, input));

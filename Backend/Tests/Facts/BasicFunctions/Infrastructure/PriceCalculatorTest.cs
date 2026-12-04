@@ -23,7 +23,7 @@ public class PriceCalculatorTest : UnitLevelServiceInitializer
         // a later, different script for the same plan is ignored until the process restarts
         var second = await calculator.CalculatePackage(WebsitePlan, "this is not valid c#", Input(2, 50L * 1073741824));
 
-        Assert.Equal(180, first.Price);
+        Assert.Equal(180_000, first.Price);
         Assert.Equal((short)100, first.Days);
         Assert.Equal(1, first.PlanId);
         Assert.Equal(first.Price, second.Price);
@@ -78,14 +78,14 @@ public class PriceCalculatorTest : UnitLevelServiceInitializer
 
     public static TheoryData<int?, int?, int, short, byte, long?> WebsiteFormulaPoints => new()
     {
-        // users, traffic in GB, price, days, connections, traffic out
-        { 4, 50, 200, 85, 4, 50L * 1073741824 },
-        { 6, 50, 220, 75, 6, 50L * 1073741824 },
-        { 1, 24, 70, 60, 1, 24L * 1073741824 },
-        { 1, 25, 120, 90, 1, 25L * 1073741824 },
+        // users, traffic in GB, price (Toman, Docs/35), days, connections, traffic out
+        { 4, 50, 200_000, 85, 4, 50L * 1073741824 },
+        { 6, 50, 220_000, 75, 6, 50L * 1073741824 },
+        { 1, 24, 70_000, 60, 1, 24L * 1073741824 },
+        { 1, 25, 120_000, 90, 1, 25L * 1073741824 },
         // an open traffic axis stays open: null in, null out — never a zero-byte quota
-        { 1, null, 70, 60, 1, null },
-        { null, 50, 170, 120, 1, 50L * 1073741824 },
+        { 1, null, 70_000, 60, 1, null },
+        { null, 50, 170_000, 120, 1, 50L * 1073741824 },
     };
 
     [Theory]
@@ -302,15 +302,17 @@ public class PriceCalculatorTest : UnitLevelServiceInitializer
         var configured = scope.ServiceProvider.GetRequiredService<IConfiguration>()["LocalDatabaseOptions:StructureFilesPath"]!;
         var sql = File.ReadAllLines(Path.Combine(LocalDatabaseInitializer.ResolveSqlDirectory(configured), "PricingPlan.sql"));
 
+        // the SQL seed is gone (the plan is created manually); the one SQL
+        // copy of the script is the guarded hezar-toman refresh (Docs/35 D6)
         var start = Array.FindIndex(sql, line => line.StartsWith("N'using PhotonBypass.Domain.Plan;"));
-        Assert.True(start >= 0, "The seed literal was not found in PricingPlan.sql");
+        Assert.True(start >= 0, "The script literal was not found in PricingPlan.sql");
 
-        var end = Array.FindIndex(sql, start, line => line == "',");
-        Assert.True(end > start, "The seed literal is not closed in PricingPlan.sql");
+        var end = Array.FindIndex(sql, start, line => line.Trim() == "'" || line == "',");
+        Assert.True(end > start, "The script literal is not closed in PricingPlan.sql");
 
-        var seed = sql[start][2..] + Environment.NewLine + string.Join(Environment.NewLine, sql[(start + 1)..end]);
+        var script = sql[start][2..] + Environment.NewLine + string.Join(Environment.NewLine, sql[(start + 1)..end]);
 
-        Assert.Equal(Normalize(WebsitePlanCalculator.Source), Normalize(seed));
+        Assert.Equal(Normalize(WebsitePlanCalculator.Source), Normalize(script));
     }
 
     /// <summary>A minimal calculator returning the given quote initializer.</summary>
