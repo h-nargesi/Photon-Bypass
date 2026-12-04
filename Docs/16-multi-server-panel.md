@@ -130,5 +130,5 @@
 - طرح کلی x-ui: [Docs/13-xray-integration.md](13-xray-integration.md)
 - الگوی dispatch فعلی: [Docs/06-radius-integration.md](06-radius-integration.md)
 - وضعیت پیاده‌سازی/شروع‌ها: [Docs/12-current-state.md](12-current-state.md)
-- بک‌لاگ مالک: `Architecture/TODO.md:26` («پشتیبانی از پنل v2ray و amnezia»)، `:63` («پنل مدیریت سرورها»)
+- بک‌لاگ مالک: `Architecture/TODO.md` («پشتیبانی از پنل amnezia» باز است؛ بخش v2ray آن ۲۰۲۶-۱۲-۰۴ با ادغام x-ui بسته شد — همان مسیری که این سند طراحی کرد)
 - کدهای کلیدی: `ServerFeature.cs` · `RadiusType.cs` · `AccountRadiusSyncService.cs` · `SessionRadiusSyncService.cs` · `ServerRepository.cs:88-115` · `VpnApplication.cs:42-65` · `MikrotikDirectService.cs:101-173` · `RadiusDesk/ServiceFactory.cs`
