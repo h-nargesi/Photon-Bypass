@@ -1,5 +1,6 @@
 ﻿using System.Net.Mime;
 using System.Text.Json;
+using Microsoft.AspNetCore.Mvc;
 using PhotonBypass.Domain;
 using PhotonBypass.ErrorHandler;
 using PhotonBypass.Result;
@@ -23,7 +24,7 @@ public class ExceptionHandlingMiddleware(RequestDelegate next)
             var api_result = GetApiResult(ex, out var http_code);
             var log_message = GetMessage(ex);
 
-            if (api_result.Code == 400)
+            if (ex is UserException)
             {
                 Log.Warning("[user: {0}] {1}", job.Username, log_message);
             }
@@ -35,8 +36,16 @@ public class ExceptionHandlingMiddleware(RequestDelegate next)
             context.Response.StatusCode = http_code;
             context.Response.ContentType = MediaTypeNames.Application.Json;
 
-            await context.Response.WriteAsync(JsonSerializer.Serialize(api_result));
+            var serializer_options = ResolveSerializerOptions(context);
+
+            await context.Response.WriteAsync(JsonSerializer.Serialize(api_result, serializer_options));
         }
+    }
+
+    private static JsonSerializerOptions ResolveSerializerOptions(HttpContext context)
+    {
+        return context.RequestServices.GetService<JsonOptions>()?.JsonSerializerOptions
+            ?? new JsonSerializerOptions(JsonSerializerDefaults.Web);
     }
 
     protected static string GetMessage(Exception ex)
