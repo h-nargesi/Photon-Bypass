@@ -14,16 +14,16 @@ export interface AccountAction {
 
 /// Docs/29: the renewal/estimate target is the VPN account itself — the
 /// request carries no user-level target (the payer derives from the account's
-/// owner).
+/// owner). Only the axes the chosen plan constrains carry a value (Docs/34);
+/// `realmId` is the stale re-pick or the first-purchase realm.
 export interface RenewalRequest {
   accountId?: number;
-  days: number;
-  gigabytes: number;
-  simultaneousUserCount: number;
-  /// realm re-pick on a stale renewal (Docs/22 D6)
   realmId?: number;
+  days?: number;
+  gigabytes?: number;
+  simultaneousUserCount?: number;
   /// Docs/29: bandwidth limit in Mbps, and the chosen plan when the pricing
-  /// group offers more than one (the form does not send them yet).
+  /// group offers more than one (the form does not send bandwidth yet).
   bandwidth?: number;
   planId?: number;
 }
@@ -33,9 +33,9 @@ export interface RenewalRequest {
 export interface NewAccountRequest {
   username?: string;
   realmId?: number;
-  days: number;
-  gigabytes: number;
-  simultaneousUserCount: number;
+  days?: number;
+  gigabytes?: number;
+  simultaneousUserCount?: number;
   target?: string;
   bandwidth?: number;
   planId?: number;
@@ -48,6 +48,24 @@ export interface RealmChoice {
   name: string;
   title: string;
   isSelectable: boolean;
+}
+
+/// One pricing plan of the purchase flow (backend `PlanChoiceModel`, Docs/34
+/// D1): identity, caption and the axis bounds the form builds its menus from.
+/// A null bound pair leaves that axis to the plan's calculator — the menu is
+/// disabled and its value is not sent. Traffic bounds are bytes (Docs/24 D8).
+export interface PlanChoice {
+  id: number;
+  title: string;
+  description: string;
+  daysBase?: number | null;
+  daysCeiling?: number | null;
+  trafficBaseBytes?: number | null;
+  trafficCeilingBytes?: number | null;
+  connectionsBase?: number | null;
+  connectionsCeiling?: number | null;
+  bandwidthBase?: number | null;
+  bandwidthCeiling?: number | null;
 }
 
 export interface PlanInfo {

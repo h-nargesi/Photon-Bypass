@@ -24,14 +24,42 @@ import {
   RenewalResult,
   UserModel,
   VpnAccountStatus,
+  PlanChoice,
+  PlanInfo,
+  EstimateResult,
 } from '../@models';
 import {
+  bytesToGigabytes,
   printMoney,
+  printTraffic,
   TranslationPipe,
   TranslationService,
   UserService,
 } from '../@services';
+import { ChoiceCard, ChoiceCardsComponent } from '../@components/choice-cards/choice-cards.component';
 import { RenewalService } from './renewal.service';
+
+/// An axis is constrained only when its base and ceiling are both set
+/// (Docs/29) — an open axis belongs to the plan's calculator.
+function constrained(base?: number | null, ceiling?: number | null): boolean {
+  return base != null && base > 0 && ceiling != null;
+}
+
+/// The menu of a constrained axis: multiples of its base up to the ceiling,
+/// capped for the request axis type (Docs/34 D9).
+function axisOptions(base?: number | null, ceiling?: number | null, cap: number = Number.MAX_SAFE_INTEGER): number[] {
+  if (!constrained(base, ceiling) || !Number.isInteger(base) || !Number.isInteger(ceiling)) {
+    return [];
+  }
+
+  const options: number[] = [];
+
+  for (let value = base!; value <= Math.min(ceiling!, cap); value += base!) {
+    options.push(value);
+  }
+
+  return options;
+}
 
 @Component({
   selector: 'app-renewal',
@@ -50,15 +78,16 @@ import { RenewalService } from './renewal.service';
     PlaceholderDirective,
     PlaceholderAnimationDirective,
     TranslationPipe,
+    ChoiceCardsComponent,
   ],
   templateUrl: './renewal.component.html',
   styleUrl: './renewal.component.scss',
   providers: [RenewalService],
 })
 export class RenewalComponent implements OnInit {
-  readonly maxUserCounts = [1, 2, 3, 4, 5, 6];
-  readonly timeChoises = [30, 60, 90, 120, 150, 180];
-  readonly trafficChoises = [25, 50, 75, 100, 150, 200];
+  /// The traffic request axis is a whole-GB number (Docs/24 D8): options cap
+  /// at the wire type's limit so a huge ceiling cannot break the request.
+  private readonly trafficOptionCap = 32767;
 
   readonly timeUnit!: string;
   readonly trafficUnit!: string;
@@ -82,6 +111,19 @@ export class RenewalComponent implements OnInit {
   realms: RealmChoice[] = [];
   newAccount = {} as NewAccountRequest;
   requiresRealmChoice = false;
+  selectedRealmId?: number;
+
+  /// Docs/34 D8: the card picker state — realms first when a choice is
+  /// needed, then the plans of that realm.
+  plans: PlanChoice[] = [];
+  plansLoaded = false;
+  selectedPlan?: PlanChoice;
+
+  /// The open axes display the calculator's answer (Docs/34 D9).
+  estimate?: EstimateResult;
+
+  /// The account's last plan values (plan-info) — the axis defaults.
+  private last_plan?: Pick<PlanInfo, 'days' | 'gigabytes' | 'simultaneousUserCount'>;
 
   private readonly estimate$ = new Subject<RenewalRequest>();
 
@@ -89,7 +131,7 @@ export class RenewalComponent implements OnInit {
     private readonly service: RenewalService,
     private readonly user_service: UserService,
     private readonly router: Router,
-    translation: TranslationService
+    private readonly translation: TranslationService
   ) {
     this.timeUnit = translation.translate('renewal.labels.monthly.unit');
     this.trafficUnit = translation.translate('renewal.labels.traffic.unit');
@@ -123,13 +165,89 @@ export class RenewalComponent implements OnInit {
     return !target || target === this.current_user?.username;
   }
 
+  get daysConstrained(): boolean {
+    return constrained(this.selectedPlan?.daysBase, this.selectedPlan?.daysCeiling);
+  }
+
+  get trafficConstrained(): boolean {
+    return constrained(this.selectedPlan?.trafficBaseBytes, this.selectedPlan?.trafficCeilingBytes);
+  }
+
+  get usersConstrained(): boolean {
+    return constrained(this.selectedPlan?.connectionsBase, this.selectedPlan?.connectionsCeiling);
+  }
+
+  get daysOptions(): number[] {
+    return axisOptions(this.selectedPlan?.daysBase, this.selectedPlan?.daysCeiling);
+  }
+
+  get trafficOptions(): number[] {
+    return axisOptions(
+      bytesToGigabytes(this.selectedPlan?.trafficBaseBytes ?? 0),
+      bytesToGigabytes(this.selectedPlan?.trafficCeilingBytes ?? 0),
+      this.trafficOptionCap,
+    );
+  }
+
+  get usersOptions(): number[] {
+    return axisOptions(this.selectedPlan?.connectionsBase, this.selectedPlan?.connectionsCeiling);
+  }
+
+  /// The disabled menu of an open axis shows the calculator's value once the
+  /// estimate answered, the hint before it (Docs/34 D9).
+  get timeDisplay(): string {
+    const days = this.estimate?.days;
+    return days != null ? `${days} ${this.timeUnit}` : this.translation.translate('renewal.labels.monthly.open');
+  }
+
+  get trafficDisplay(): string {
+    const gigabytes = this.estimate?.gigabytes;
+    return gigabytes != null ? `${gigabytes} ${this.trafficUnit}` : this.translation.translate('renewal.labels.traffic.open');
+  }
+
+  get usersDisplay(): string {
+    const users = this.estimate?.simultaneousUserCount;
+    return users != null ? `${users}` : this.translation.translate('renewal.labels.simultaneousUsers.open');
+  }
+
+  /// Realm cards show only the customer-facing title (Docs/24 D6).
+  get realmCards(): ChoiceCard[] {
+    return this.realms.map((realm) => ({
+      id: realm.id,
+      title: realm.title,
+      disabled: !realm.isSelectable,
+    }));
+  }
+
+  get planCards(): ChoiceCard[] {
+    return this.plans.map((plan) => ({
+      id: plan.id,
+      title: plan.title,
+      subtitle: [
+        ...(plan.description ? [plan.description] : []),
+        ...this.planRangeLines(plan),
+      ],
+    }));
+  }
+
+  /// Docs/34 D9: a purchase needs its plan and a value on every axis the
+  /// plan constrains.
+  get canSubmitSelection(): boolean {
+    return (
+      !!this.selectedPlan &&
+      (!this.daysConstrained || !!this.renewal.days) &&
+      (!this.trafficConstrained || !!this.renewal.gigabytes) &&
+      (!this.usersConstrained || !!this.renewal.simultaneousUserCount)
+    );
+  }
+
   async ngOnInit() {
     // the account list arrives with the user load — decide the mode after it
     this.current_user = await this.user_service.user();
     this.decidePurchaseMode();
 
     this.service.realms().subscribe((realms) => (this.realms = realms));
-    this.loadPrcies();
+    this.loadPrices();
     this.user_service.onTargetChanged.subscribe(() => this.onTargetMoved());
     this.user_service.onAccountChanged.subscribe(() => {
       // Stay on the first-purchase form while the acting user still owns it.
@@ -144,8 +262,8 @@ export class RenewalComponent implements OnInit {
         ),
       )
       .subscribe((cost) => {
+        this.estimate = cost;
         this.color = cost ? 'primary' : 'secondary';
-        this.selectedTime = cost.days;
         this.cost = printMoney(cost.price);
       });
   }
@@ -194,26 +312,69 @@ export class RenewalComponent implements OnInit {
   }
 
   private loadNewAccountDefaults() {
+    this.resetPlanChoice();
+    this.selectedRealmId = undefined;
+    this.newAccount.realmId = undefined;
+
     this.service.suggestUsername().subscribe((username) => {
       this.newAccount.username = username;
     });
   }
 
   selectRealm(realmId: number) {
+    if (this.selectedRealmId === realmId) return;
+
+    this.selectedRealmId = realmId;
+
     if (this.mode === 'new-account') {
       this.newAccount.realmId = realmId;
+      this.loadPlans(undefined, realmId);
     } else {
+      // the stale re-pick travels with the renewal request (Docs/22 D6)
       this.renewal.realmId = realmId;
+      this.loadPlans(this.user_service.accountId, realmId);
     }
   }
 
+  selectPlan(planId: number) {
+    if (this.selectedPlan?.id === planId) return;
+
+    this.selectedPlan = this.plans.find((plan) => plan.id === planId);
+    this.estimate = undefined;
+
+    // Docs/34 D9: the account's current value seeds a constrained axis when
+    // the plan still offers it, the base otherwise. An open axis takes no
+    // value — the calculator decides it.
+    this.selectedTime = this.axisDefault(this.daysOptions, this.last_plan?.days);
+    this.selectedTraffic = this.axisDefault(this.trafficOptions, this.last_plan?.gigabytes);
+    this.selectedUserCount = this.axisDefault(this.usersOptions, this.last_plan?.simultaneousUserCount);
+
+    this.syncAxisValues();
+    this.fetchEstimate();
+  }
+
+  setTime() {
+    if (!this.daysConstrained || this.selectedTime === 0 || this.renewal.days === this.selectedTime) return;
+    this.color = 'primary';
+    this.renewal.days = this.selectedTime;
+    this.fetchEstimate();
+  }
+
+  setTraffic() {
+    if (!this.trafficConstrained || this.selectedTraffic === 0 || this.renewal.gigabytes === this.selectedTraffic) return;
+    this.color = 'primary';
+    this.renewal.gigabytes = this.selectedTraffic;
+    this.fetchEstimate();
+  }
+
+  setUserCount() {
+    if (!this.usersConstrained || this.selectedUserCount === 0 || this.renewal.simultaneousUserCount === this.selectedUserCount) return;
+    this.renewal.simultaneousUserCount = this.selectedUserCount;
+    this.fetchEstimate();
+  }
+
   submit() {
-    if (
-      this.submitting ||
-      this.mode === 'unavailable' ||
-      (!this.renewal.gigabytes && !this.renewal.days) ||
-      !this.renewal.simultaneousUserCount
-    ) {
+    if (this.submitting || this.mode === 'unavailable' || !this.canSubmitSelection) {
       return;
     }
 
@@ -225,26 +386,32 @@ export class RenewalComponent implements OnInit {
     }
 
     this.renewal.accountId = this.user_service.accountId;
+    this.renewal.planId = this.selectedPlan?.id;
 
-    this.service.renewal(this.renewal).subscribe({
+    this.service.renewal(RenewalComponent.withoutUndefined(this.renewal)).subscribe({
       next: (result) => this.finishPurchase(result),
       error: () => (this.submitting = false),
     });
   }
 
-  /// Docs/22 D9: the first purchase carries realm + VPN username; settlement
-  /// (payment modal) creates the account and its first renewal atomically.
+  /// Docs/22 D9: the first purchase carries realm + VPN username + plan;
+  /// settlement (payment modal) creates the account and its first renewal
+  /// atomically.
   private submitNewAccount() {
-    this.newAccount.days = this.renewal.days;
-    this.newAccount.gigabytes = this.renewal.gigabytes;
-    this.newAccount.simultaneousUserCount = this.renewal.simultaneousUserCount;
+    const request = RenewalComponent.withoutUndefined({
+      ...this.newAccount,
+      days: this.renewal.days,
+      gigabytes: this.renewal.gigabytes,
+      simultaneousUserCount: this.renewal.simultaneousUserCount,
+      planId: this.selectedPlan?.id,
+    });
 
-    if (!this.newAccount.realmId) {
+    if (!request.realmId) {
       this.submitting = false;
       return;
     }
 
-    this.service.newAccount(this.newAccount).subscribe({
+    this.service.newAccount(request).subscribe({
       next: (result) => this.finishPurchase(result),
       error: () => (this.submitting = false),
     });
@@ -276,82 +443,135 @@ export class RenewalComponent implements OnInit {
     this.submitting = false;
   }
 
-  setTime() {
-    if (this.selectedTime === 0) return;
-    this.color = 'primary';
-    if (this.renewal.days === this.selectedTime) return;
-    this.renewal.days = this.selectedTime;
-    this.fetchEstimate();
+  private axisDefault(options: number[], current?: number | null): number {
+    if (options.length < 1) return 0;
+    return current != null && options.includes(current) ? current : options[0];
   }
 
-  setTraffic() {
-    if (this.selectedTraffic === 0) return;
-    this.color = 'primary';
-    if (this.renewal.gigabytes === this.selectedTraffic) return;
-    this.renewal.gigabytes = this.selectedTraffic;
-    this.fetchEstimate();
-  }
-
-  setUserCount() {
-    if (this.renewal.simultaneousUserCount === this.selectedUserCount) return;
-    this.renewal.simultaneousUserCount = this.selectedUserCount;
-    this.fetchEstimate();
+  /// The request carries only the axes the plan constrains (Docs/34 D9).
+  private syncAxisValues(): void {
+    this.renewal.days = this.daysConstrained ? this.selectedTime : undefined;
+    this.renewal.gigabytes = this.trafficConstrained ? this.selectedTraffic : undefined;
+    this.renewal.simultaneousUserCount = this.usersConstrained ? this.selectedUserCount : undefined;
   }
 
   private fetchEstimate() {
-    if (
-      (!this.renewal.gigabytes && !this.renewal.days) ||
-      !this.renewal.simultaneousUserCount
-    ) {
+    if (!this.canSubmitSelection) {
       this.cost = '--';
       this.color = 'secondary';
       return;
     }
 
-    this.renewal.accountId = this.user_service.accountId;
+    this.estimate$.next(this.estimateRequest());
+  }
 
-    this.estimate$.next(this.renewal);
+  /// The wire drops undefined keys (JSON.stringify); keeping them out of the
+  /// request objects makes the payloads honest for callers too.
+  private static withoutUndefined<T extends object>(value: T): T {
+    return Object.fromEntries(
+      Object.entries(value).filter(([, entry]) => entry !== undefined),
+    ) as T;
+  }
+
+  /// The estimate payload: the account for a renewal (its realm unless a
+  /// stale re-pick chose one), the realm alone for a first purchase — plus
+  /// the chosen plan and its constrained axes (Docs/34 D3).
+  private estimateRequest(): RenewalRequest {
+    const axes = {
+      planId: this.selectedPlan?.id,
+      days: this.renewal.days,
+      gigabytes: this.renewal.gigabytes,
+      simultaneousUserCount: this.renewal.simultaneousUserCount,
+    };
+
+    return RenewalComponent.withoutUndefined(
+      this.mode === 'new-account'
+        ? { realmId: this.newAccount.realmId, ...axes }
+        : { accountId: this.user_service.accountId, realmId: this.renewal.realmId, ...axes },
+    );
   }
 
   private async loadLastPlan() {
     this.current_user = await this.user_service.user();
+
     this.service.info(this.user_service.accountId).subscribe((plan) => {
       if (!plan) return;
+
       // PlanInfo carries display-only fields (requiresRealmChoice, realmId).
       // The renewal POST is a RenewalRequest: realmId stays absent until a
       // stale account re-picks a realm.
-      this.renewal = {
+      this.renewal = { accountId: plan.accountId };
+      this.requiresRealmChoice = plan.requiresRealmChoice;
+      this.last_plan = {
         days: plan.days,
         gigabytes: plan.gigabytes,
         simultaneousUserCount: plan.simultaneousUserCount,
-        accountId: plan.accountId,
       };
-      this.requiresRealmChoice = plan.requiresRealmChoice;
 
-      if (this.maxUserCounts.includes(plan.simultaneousUserCount)) {
-        this.selectedUserCount = plan.simultaneousUserCount;
+      if (this.requiresRealmChoice) {
+        // Docs/34 D8: the realm cards come first — the plans of the chosen
+        // realm load after the pick
+        this.resetPlanChoice();
+        this.selectedRealmId = undefined;
+        return;
       }
 
-      if (this.timeChoises.includes(plan.days)) {
-        this.selectedTime = plan.days;
-      }
-
-      if (this.trafficChoises.includes(plan.gigabytes)) {
-        this.selectedTraffic = plan.gigabytes;
-      }
-
-      if (
-        (!this.renewal.gigabytes && !this.renewal.days) ||
-        !this.renewal.simultaneousUserCount
-      ) {
-        this.color = 'primary';
-      }
-
-      this.fetchEstimate();
+      this.loadPlans(plan.accountId, plan.realmId);
     });
   }
 
-  private loadPrcies() {
+  private loadPlans(accountId: number | undefined, realmId: number | undefined): void {
+    this.resetPlanChoice();
+    this.plansLoaded = false;
+
+    this.service.plans(accountId, realmId).subscribe((plans) => {
+      this.plans = plans;
+      this.plansLoaded = true;
+
+      // a group with exactly one plan behaves like the old single-plan form:
+      // it is preselected (the null-plan rule, Docs/29)
+      if (plans.length === 1) {
+        this.selectPlan(plans[0].id);
+      }
+    });
+  }
+
+  private resetPlanChoice(): void {
+    this.plans = [];
+    this.plansLoaded = false;
+    this.selectedPlan = undefined;
+    this.estimate = undefined;
+    this.cost = '--';
+    this.color = 'secondary';
+    this.selectedTime = 0;
+    this.selectedTraffic = 0;
+    this.selectedUserCount = 0;
+  }
+
+  private loadPrices() {
     this.service.prices().subscribe((prices) => (this.prices = prices));
+  }
+
+  /// The axis ranges a plan card shows (Docs/34 D7); an open axis says so.
+  private planRangeLines(plan: PlanChoice): string[] {
+    const open = this.translation.translate('renewal.plan.range.open');
+
+    const days = constrained(plan.daysBase, plan.daysCeiling)
+      ? `${plan.daysBase} تا ${plan.daysCeiling}`
+      : open;
+
+    const traffic = constrained(plan.trafficBaseBytes, plan.trafficCeilingBytes)
+      ? `${printTraffic(plan.trafficBaseBytes ?? undefined)} تا ${printTraffic(plan.trafficCeilingBytes ?? undefined)}`
+      : open;
+
+    const users = constrained(plan.connectionsBase, plan.connectionsCeiling)
+      ? `${plan.connectionsBase} تا ${plan.connectionsCeiling}`
+      : open;
+
+    return [
+      this.translation.translate('renewal.plan.range.days', [days]),
+      this.translation.translate('renewal.plan.range.traffic', [traffic]),
+      this.translation.translate('renewal.plan.range.users', [users]),
+    ];
   }
 }

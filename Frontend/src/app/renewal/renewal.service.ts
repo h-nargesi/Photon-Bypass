@@ -3,6 +3,7 @@ import { Observable } from 'rxjs';
 import {
   RenewalRequest,
   NewAccountRequest,
+  PlanChoice,
   PlanInfo,
   PriceModel,
   RealmChoice,
@@ -25,6 +26,14 @@ export class RenewalService extends ApiBaseService {
 
   realms(): Observable<RealmChoice[]> {
     return this.getData<RealmChoice[]>(`${PLAN_API_URL}/realms`);
+  }
+
+  /// The purchasable plans of the caller's group (Docs/34 D1): with an
+  /// accountId the realm defaults to the account's, a stale re-pick sends
+  /// its own; without one the realm decides alone (first purchase).
+  plans(accountId?: number, realmId?: number): Observable<PlanChoice[]> {
+    const params: ApiParam = { accountId, realmId };
+    return this.getData<PlanChoice[]>(`${PLAN_API_URL}/plans`, params);
   }
 
   suggestUsername(): Observable<string> {
