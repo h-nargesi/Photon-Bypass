@@ -1,0 +1,13 @@
+/// Wallet chip: compact natural height (padding + line-height) and
+/// `align-self: center` so the header-nav's default `align-items:
+/// stretch` cannot pin the box to the icon links' row height — the chip
+/// centers in the row at its own height instead.
+c-alert.wallet-chip {
+  --cui-alert-padding-y: 0.25rem;
+  --cui-alert-padding-x: 0.5rem;
+  align-self: center;
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  line-height: 1.25;
+}

@@ -40,6 +40,7 @@ import { accountStatusColor, accountStatusTitle, printMoney, TranslationPipe, Us
 @Component({
   selector: 'app-default-header',
   templateUrl: './default-header.component.html',
+  styleUrls: ['./default-header.component.scss'],
   imports: [
     NgTemplateOutlet,
     NavLinkDirective,
