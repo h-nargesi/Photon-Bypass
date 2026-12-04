@@ -23,7 +23,7 @@
       </ng-container>
       <ng-container matColumnDef="threshold">
         <th mat-header-cell *matHeaderCellDef>{{ "management.groups.columns.threshold" | translate }}</th>
-        <td mat-cell *matCellDef="let row">{{ row.threshold ?? "—" }}</td>
+        <td mat-cell *matCellDef="let row" class="digits">{{ row.threshold == null ? "—" : printMoney(row.threshold) }}</td>
       </ng-container>
       <ng-container matColumnDef="actions">
         <th mat-header-cell *matHeaderCellDef></th>

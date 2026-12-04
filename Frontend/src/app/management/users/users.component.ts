@@ -60,7 +60,7 @@ import {
   TranslationPipe,
   TranslationService,
   UserService,
-  printMoney,
+  printHezarToman,
 } from '../../@services';
 import { PaginatorInt } from '../../history/paginator-int';
 import { MenuItem } from './menu-item';
@@ -119,7 +119,9 @@ export class UsersComponent implements OnInit {
   readonly icons = ICON_SUBSET;
   readonly page_size = 20;
   readonly roles = [AccountRole.User, AccountRole.Manager];
-  readonly money = printMoney;
+  /// the users-list balance column is the one hezar-toman surface (Docs/35);
+  /// the exact Toman balance lives in the user card and the wallet page
+  readonly money = printHezarToman;
 
   rows: UserRow[] = [];
   total = 0;

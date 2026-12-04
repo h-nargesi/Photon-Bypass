@@ -80,7 +80,7 @@ describe('PaymentComponent', () => {
     expect(router.url).toBe('/dashboard');
   });
 
-  it('loads the invoice and renders money amounts in thousands (L1)', async () => {
+  it('loads the invoice and renders money amounts 1:1 in Toman (Docs/35)', async () => {
     const component = await openPayment('?invoice=5');
     flushInvoice(pending_invoice);
 
@@ -88,7 +88,7 @@ describe('PaymentComponent', () => {
     expect(component.can_register_receipt).toBeTrue();
     expect(component.can_settle_wallet).toBeTrue();
     expect(component.showBalance(4000)).toBe(
-      new Intl.NumberFormat('fa-IR').format(4_000_000),
+      new Intl.NumberFormat('fa-IR').format(4_000),
     );
   });
 

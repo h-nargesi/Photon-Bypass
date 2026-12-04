@@ -247,7 +247,8 @@ describe('UserDetailModalComponent (IDEAS 5 D7 — the user card)', () => {
     open(row({ balance: 5 }));
 
     expect(component.isAdmin).toBeTrue();
-    expect(element().textContent).toContain('۵٬۰۰۰');
+    // 1:1 Toman (Docs/35): the stored value prints unchanged
+    expect(element().textContent).toContain('۵ (');
     expect(element().textContent).toContain('تراکنش کیف پول');
 
     const link = element().querySelector<HTMLAnchorElement>('a[href="/wallet?target=sub1"]');
