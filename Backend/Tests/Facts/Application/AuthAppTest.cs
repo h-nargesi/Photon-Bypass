@@ -77,6 +77,29 @@ public class AuthAppTest : UnitLevelServiceInitializer
     }
 
     [Fact]
+    public async Task CheckUserPassword_LoginCarriesDeactivatedAccountsWithTheExhaustedFlag()
+    {
+        using var scope = App.Services.CreateScope();
+        var auth_app = scope.ServiceProvider.GetRequiredService<IAuthApplication>();
+        var vpn_account_moq = scope.ServiceProvider.GetRequiredService<VpnAccountRepositoryMoq>();
+
+        // Docs/31 D1/D2: the abandonment lifecycle deactivated this account
+        // after its plan ran out — the login answer keeps it listed (the
+        // revival renewal target) with the «اتمام پلن» flag
+        vpn_account_moq.Data.First(account => account.Username == "User4").Status = VpnAccountStatus.Deactivated;
+
+        var result = await auth_app.CheckUserPassword("User4", "abc");
+
+        Assert.NotNull(result);
+        Assert.Equal(2, result.Code / 100);
+
+        var account = Assert.Single(result.Data!.Accounts);
+        Assert.Equal("User4", account.Username);
+        Assert.Equal((int)VpnAccountStatus.Deactivated, account.Status);
+        Assert.True(account.PlanExhausted);
+    }
+
+    [Fact]
     public async Task CheckUserPassword_WithoutTargetArea()
     {
         using var scope = App.Services.CreateScope();

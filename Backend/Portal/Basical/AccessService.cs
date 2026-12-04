@@ -109,9 +109,10 @@ internal class AccessService(IMemoryCache cache, Lazy<IPanelUserRepository> pane
             area_users = [account, .. await panel_user_repo.Value.GetActiveTargetArea(account.Id)];
         }
 
-        // own + subordinate accounts; suspended accounts stay operable
-        // (portal-visible set), deactivated ones drop out
-        var area_accounts = await vpn_account_repo.Value.GetVisibleByUsers(area_users.Select(user => user.Id));
+        // own + subordinate accounts, every status (Docs/31 D4): a Deactivated
+        // account stays reachable for its revival renewal — the application
+        // layer still refuses service operations on it
+        var area_accounts = await vpn_account_repo.Value.GetByUsers(area_users.Select(user => user.Id));
 
         return new TargetAreaModel
         {

@@ -9,7 +9,6 @@ using PhotonBypass.Domain.Account.Entity;
 using PhotonBypass.Domain.Account.Model;
 using PhotonBypass.Domain.OutSource;
 using PhotonBypass.Domain.OutSource.Model;
-using PhotonBypass.Domain.Servers;
 using PhotonBypass.ErrorHandler;
 using PhotonBypass.Result;
 using PhotonBypass.Tools;
@@ -20,7 +19,6 @@ namespace PhotonBypass.Application.Authentication;
 class AuthApplication(
     IPanelUserRepository panel_user_repo,
     Lazy<IVpnAccountRepository> vpn_account_repo,
-    Lazy<IRealmRepository> realm_repo,
     IHistoryRepository history_repo,
     Lazy<IResetPassRepository> reset_pass_repo,
     ISocialMediaService social_media_srv,
@@ -47,7 +45,6 @@ class AuthApplication(
 
     private IPanelUserRepository PanelUserRepo { get; } = panel_user_repo;
     private Lazy<IVpnAccountRepository> VpnAccountRepo { get; } = vpn_account_repo;
-    private Lazy<IRealmRepository> RealmRepo { get; } = realm_repo;
     private IHistoryRepository HistoryRepo { get; } = history_repo;
     private Lazy<IResetPassRepository> ResetPassRepo { get; } = reset_pass_repo;
     private ISocialMediaService SocialMediaSrv { get; } = social_media_srv;
@@ -114,12 +111,15 @@ class AuthApplication(
             })
             .ToDictionary(k => k.Username);
 
-        // Docs/22 §3.5: the account list travels with the login answer so the
-        // frontend can render the account switcher without a second round-trip
-        var vpn_accounts = await VpnAccountRepo.Value.GetVisibleByUser(account.Id);
-        var realms = await RealmRepo.Value.LoadRealms(vpn_accounts.Select(account => account.RealmId));
+        // Docs/22 §3.5 + Docs/31 D1: the account list travels with the login
+        // answer so the frontend can render the account switcher without a
+        // second round-trip. One overview read: every status, any status,
+        // plus the derived «اتمام پلن» flag — Deactivated accounts stay
+        // listed so a revival renewal can pick them.
+        var vpn_accounts = await VpnAccountRepo.Value.GetAccountsOverview([account.Username]);
+        var accounts = vpn_accounts.Select(UserVpnAccountModel.Of).ToList();
 
-        Log.Information("[user: {0}] User logged in (vpn-accounts: {1})", account.Username, vpn_accounts.Count);
+        Log.Information("[user: {0}] User logged in (vpn-accounts: {1})", account.Username, accounts.Count);
 
         return new ApiResult<UserModel>
         {
@@ -132,16 +132,7 @@ class AuthApplication(
                 Role = account.Role,
                 AllowSelfService = account.UserType.HasFlag(UserTypes.AllowSelfService),
                 TargetArea = target_area,
-                Accounts = vpn_accounts.Select(vpn_account => new UserVpnAccountModel
-                {
-                    Id = vpn_account.Id,
-                    Username = vpn_account.Username,
-                    RealmId = vpn_account.RealmId,
-                    RealmName = realms.GetValueOrDefault(vpn_account.RealmId)?.Name,
-                    RealmTitle = realms.GetValueOrDefault(vpn_account.RealmId)?.DisplayTitle,
-                    Status = (int)vpn_account.Status,
-                    Created = vpn_account.Created,
-                }).ToList(),
+                Accounts = accounts,
             },
             Message = "وارد شدید.",
         };

@@ -1,5 +1,6 @@
 ﻿using Microsoft.Extensions.Options;
 using PhotonBypass.Application.Account;
+using PhotonBypass.Application.Account.Model;
 using PhotonBypass.Application.Management;
 using PhotonBypass.Application.Management.Model;
 using PhotonBypass.Application.Plan;
@@ -15,7 +16,6 @@ using PhotonBypass.Domain.OutSource;
 using PhotonBypass.Domain.OutSource.Model;
 using PhotonBypass.Domain.Plan;
 using PhotonBypass.Domain.Plan.Entity;
-using PhotonBypass.Domain.Servers;
 using PhotonBypass.ErrorHandler;
 using PhotonBypass.Result;
 using PhotonBypass.Tools;
@@ -27,7 +27,6 @@ namespace PhotonBypass.Application.Vpn;
 class VpnApplication(
     Lazy<IPanelUserRepository> panel_user_repo,
     Lazy<IVpnAccountRepository> vpn_account_repo,
-    Lazy<IRealmRepository> realm_repo,
     Lazy<IHistoryRepository> history_repo,
     Lazy<ITrafficDataRepository> traffic_data_repo,
     Lazy<IPlanStateRepository> plan_state_repo,
@@ -48,7 +47,6 @@ class VpnApplication(
 
     private Lazy<IPanelUserRepository> PanelUserRepo { get; } = panel_user_repo;
     private Lazy<IVpnAccountRepository> VpnAccountRepo { get; } = vpn_account_repo;
-    private Lazy<IRealmRepository> RealmRepo { get; } = realm_repo;
     private Lazy<IHistoryRepository> HistoryRepo { get; } = history_repo;
     private Lazy<ITrafficDataRepository> TrafficDataRepo { get; } = traffic_data_repo;
     private Lazy<IPlanStateRepository> PlanStateRepo { get; } = plan_state_repo;
@@ -62,26 +60,17 @@ class VpnApplication(
     private IOptions<ManagementOptions> Options { get; } = options;
     private IOptions<BrandingOptions> BrandingOptions { get; } = branding_options;
 
-    public async Task<ApiResult<List<VpnAccountSummaryModel>>> GetAccounts(string? target)
+    public async Task<ApiResult<List<UserVpnAccountModel>>> GetAccounts(string? target)
     {
         var owner = await AccountApp.Value.GetActiveUser(target ?? JobContext.Value.Target);
 
-        var accounts = await VpnAccountRepo.Value.GetVisibleByUser(owner.Id);
-        var realms = await RealmRepo.Value.LoadRealms(accounts.Select(account => account.RealmId));
+        // Docs/31 D1: one overview read behind the shared mapper — every
+        // status, including Deactivated, plus the derived «اتمام پلن» flag
+        var rows = await VpnAccountRepo.Value.GetAccountsOverview([owner.Username]);
 
-        var result = accounts.Select(account => new VpnAccountSummaryModel
-            {
-                Id = account.Id,
-                Username = account.Username,
-                RealmId = account.RealmId,
-                RealmName = realms.GetValueOrDefault(account.RealmId)?.Name,
-                RealmTitle = realms.GetValueOrDefault(account.RealmId)?.DisplayTitle,
-                Status = (int)account.Status,
-                Created = account.Created,
-            })
-            .ToList();
+        var result = rows.Select(UserVpnAccountModel.Of).ToList();
 
-        return ApiResult<List<VpnAccountSummaryModel>>.Success(result);
+        return ApiResult<List<UserVpnAccountModel>>.Success(result);
     }
 
     public async Task<ApiResult> ChangeVpnPassword(int account_id, string password)

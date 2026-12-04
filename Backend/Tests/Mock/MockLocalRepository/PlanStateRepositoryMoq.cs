@@ -1,6 +1,7 @@
 using System.Text.Json;
 using Moq;
 using PhotonBypass.Domain.Plan;
+using PhotonBypass.Domain.Plan.Entity;
 using PhotonBypass.Test.Mock.MockRadiusDesk.Model;
 using PhotonBypass.Test.MockOptions;
 using PhotonBypass.Tools;
@@ -17,18 +18,18 @@ public class PlanStateRepositoryMoq : Mock<IPlanStateRepository>, IUnitLevelServ
     {
         var raw_text = File.ReadAllText(file_path)
             .PrepareAllDateTimes();
-        var data_dictionary = JsonSerializer.Deserialize<List<PlanStateMoqModel>>(raw_text)
-                                  ?.Select(m => m.ToEntity())
-                                  .ToDictionary(x => x.Id)
-                              ?? [];
+        Data = JsonSerializer.Deserialize<List<PlanStateMoqModel>>(raw_text)
+                   ?.Select(m => m.ToEntity())
+                   .ToDictionary(x => x.Id)
+               ?? [];
 
         Setup(x => x.GetAll())
-            .Returns(() => Task.FromResult(data_dictionary.Values.ToList()));
+            .Returns(() => Task.FromResult(Data.Values.ToList()));
 
         Setup(x => x.GetPlanState(It.IsAny<int>()))
             .Returns<int>(id =>
             {
-                if (!data_dictionary.TryGetValue(id, out var state))
+                if (!Data.TryGetValue(id, out var state))
                 {
                     state = null;
                 }
@@ -37,6 +38,10 @@ public class PlanStateRepositoryMoq : Mock<IPlanStateRepository>, IUnitLevelServ
             });
 
     }
+
+
+    /// <summary>Keyed by VpnAccount.Id — the shape of the PlanState view (Docs/22 §2).</summary>
+    public Dictionary<int, PlanStateEntity> Data { get; }
 
 
     private const string FilePath = "Data/Local/plan-state.json";

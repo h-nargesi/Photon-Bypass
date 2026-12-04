@@ -4,7 +4,6 @@ using PhotonBypass.Domain.Account;
 using PhotonBypass.Domain.Account.Business;
 using PhotonBypass.Domain.Account.Entity;
 using PhotonBypass.Domain.Account.Model;
-using PhotonBypass.Domain.Servers;
 using PhotonBypass.ErrorHandler;
 using PhotonBypass.Result;
 using PhotonBypass.Tools;
@@ -15,7 +14,6 @@ namespace PhotonBypass.Application.Account;
 class AccountApplication(
     IPanelUserRepository panel_user_repo,
     Lazy<IVpnAccountRepository> vpn_account_repo,
-    Lazy<IRealmRepository> realm_repo,
     Lazy<IHistoryRepository> history_repo,
     Lazy<IWalletRepository> wallet_repo,
     Lazy<ITelegramLinkRepository> telegram_link_repo,
@@ -27,7 +25,6 @@ class AccountApplication(
 
     private IPanelUserRepository PanelUserRepo { get; } = panel_user_repo;
     private Lazy<IVpnAccountRepository> VpnAccountRepo { get; } = vpn_account_repo;
-    private Lazy<IRealmRepository> RealmRepo { get; } = realm_repo;
     private Lazy<IHistoryRepository> HistoryRepo { get; } = history_repo;
     private Lazy<IWalletRepository> WalletRepo { get; } = wallet_repo;
     private Lazy<ITelegramLinkRepository> TelegramLinkRepo { get; } = telegram_link_repo;
@@ -67,7 +64,7 @@ class AccountApplication(
         });
 
         var balance = await WalletRepo.Value.GetBalance(account.Id);
-        var accounts = await LoadVpnAccounts(account.Id);
+        var accounts = await LoadVpnAccounts(account.Username);
 
         return ApiResult<UserModel>.Success(new UserModel
         {
@@ -280,20 +277,15 @@ class AccountApplication(
         return ApiResult.Success("اتصال تلگرام قطع شد.");
     }
 
-    private async Task<IList<UserVpnAccountModel>> LoadVpnAccounts(int user_id)
+    /// <summary>
+    /// Every VPN account of the user, any status (Docs/31 D1): one overview
+    /// read behind the shared mapper — Deactivated rows stay listed so the
+    /// switcher can offer a revival renewal.
+    /// </summary>
+    private async Task<IList<UserVpnAccountModel>> LoadVpnAccounts(string panel_username)
     {
-        var accounts = await VpnAccountRepo.Value.GetVisibleByUser(user_id);
-        var realms = await RealmRepo.Value.LoadRealms(accounts.Select(account => account.RealmId));
+        var rows = await VpnAccountRepo.Value.GetAccountsOverview([panel_username]);
 
-        return accounts.Select(account => new UserVpnAccountModel
-        {
-            Id = account.Id,
-            Username = account.Username,
-            RealmId = account.RealmId,
-            RealmName = realms.GetValueOrDefault(account.RealmId)?.Name,
-            RealmTitle = realms.GetValueOrDefault(account.RealmId)?.DisplayTitle,
-            Status = (int)account.Status,
-            Created = account.Created,
-        }).ToList();
+        return rows.Select(UserVpnAccountModel.Of).ToList();
     }
 }

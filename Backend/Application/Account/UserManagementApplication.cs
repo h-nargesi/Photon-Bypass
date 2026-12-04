@@ -6,6 +6,7 @@ using PhotonBypass.Domain.Account.Business;
 using PhotonBypass.Domain.Account.Entity;
 using PhotonBypass.Domain.Account.Model;
 using PhotonBypass.Domain.Plan;
+using PhotonBypass.Domain.Plan.Business;
 using PhotonBypass.Domain.Servers;
 using PhotonBypass.ErrorHandler;
 using PhotonBypass.Result;
@@ -117,6 +118,7 @@ class UserManagementApplication(
                     Status = account.Status,
                     Created = account.Created,
                     HasPlan = account.HasPlan,
+                    PlanExhausted = PlanStateBusiness.IsExhausted(account.HasPlan, account.ExpirationDate, account.TrafficLeft),
                     SimultaneousUser = account.SimultaneousUser,
                     ExpirationDate = account.ExpirationDate,
                     TrafficLimit = account.TrafficLimit,

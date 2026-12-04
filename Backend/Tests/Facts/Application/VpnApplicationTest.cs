@@ -44,6 +44,32 @@ public class VpnApplicationTest : UnitLevelServiceInitializer
     }
 
     [Fact]
+    public async Task GetAccounts_ListsDeactivatedAccountsAndMarksExhaustedPlans()
+    {
+        using var scope = App.Services.CreateScope();
+        var job_context = scope.ServiceProvider.GetRequiredService<IJobContext>();
+        var vpn_account_moq = scope.ServiceProvider.GetRequiredService<VpnAccountRepositoryMoq>();
+
+        // Docs/31 D1/D2: the abandonment lifecycle deactivated this account
+        // after its plan ran out — the switcher must still offer it for the
+        // revival renewal, and flag the spent plan
+        vpn_account_moq.Data.First(account => account.Username == "User4").Status = VpnAccountStatus.Deactivated;
+
+        job_context.InjectJobContext(4, "User4", "User4");
+
+        var result = await scope.ServiceProvider.GetRequiredService<IVpnApplication>().GetAccounts(null);
+
+        Assert.Equal(2, result.Code / 100);
+
+        var account = Assert.Single(result.Data!);
+        Assert.Equal("User4", account.Username);
+        Assert.Equal((int)VpnAccountStatus.Deactivated, account.Status);
+
+        // the plan state: expiry a day ago, 0 bytes left → «اتمام پلن»
+        Assert.True(account.PlanExhausted);
+    }
+
+    [Fact]
     public async Task ChangeVpnPassword_InvlaidAccount()
     {
         using var scope = App.Services.CreateScope();

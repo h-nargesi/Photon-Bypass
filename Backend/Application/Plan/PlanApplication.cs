@@ -536,6 +536,10 @@ class PlanApplication(
 
         await VpnAccountRepo.Value.DbContext.BeginTransactionAsync();
 
+        // Docs/31 D3: whether this settlement revives a Deactivated account
+        // (stamped into the success history after the commit)
+        var revived = account.Status == VpnAccountStatus.Deactivated;
+
         try
         {
             var wallet_debit = new WalletEntity
@@ -566,6 +570,15 @@ class PlanApplication(
             });
 
             await RenewalRepo.Value.Save(renew);
+
+            // Docs/31 D3: revival — the CAS move keeps a concurrent
+            // set-account-status honest; the in-memory flip after it lets
+            // the radius sync below see the account as Active.
+            if (revived)
+            {
+                await VpnAccountRepo.Value.SetStatusFrom([account.Id], VpnAccountStatus.Deactivated, VpnAccountStatus.Active);
+                account.Status = VpnAccountStatus.Active;
+            }
 
             if (stale && realm_id is int new_realm)
             {
@@ -649,7 +662,7 @@ class PlanApplication(
                 "Closing connections after renewal commit failed: target={0}", account.Username);
         }
 
-        await SaveAccountSuccessHistory(account, $"پلن تمدید شد{ActorSuffix(actor_note)}.", renew.GetPlanTitle());
+        await SaveAccountSuccessHistory(account, $"پلن تمدید شد{ActorSuffix(actor_note)}{(revived ? " و اکانت دوباره فعال شد" : string.Empty)}.", renew.GetPlanTitle());
 
         try
         {
@@ -744,12 +757,15 @@ class PlanApplication(
         return (last_activity < DateTime.Now.AddDays(-Options.Value.RealmReassignInactivityDays), last_activity);
     }
 
-    /// <summary>Portal-visible check only — suspended accounts still read their plan state.</summary>
+    /// <summary>
+    /// Portal-visible check only — suspended and deactivated accounts still
+    /// read their plan state (Docs/31 D3: the revival renewal needs it).
+    /// </summary>
     private async Task<VpnAccountEntity> GetVisiblePlanAccount(int account_id)
     {
-        return await VpnAccountRepo.Value.GetVisibleAccount(account_id)
-               ?? throw new UserException("اکانت VPN پیدا نشد یا غیرفعال است!",
-                   $"VPN account not found or deactivated: id={account_id}");
+        return await VpnAccountRepo.Value.GetAccount(account_id)
+               ?? throw new UserException("اکانت VPN پیدا نشد!",
+                   $"VPN account not found: id={account_id}");
     }
 
     private async Task<VpnAccountEntity> GetRenewableAccount(int account_id)
@@ -767,6 +783,11 @@ class PlanApplication(
             throw new UserException(DebtMessage,
                 $"VPN account is debt-blocked (Docs/15 D11): id={account_id}, user={account.Username}");
         }
+
+        // Docs/31 D3: Deactivated is no longer terminal here — issuing the
+        // revival invoice is allowed; the settlement reactivates the account.
+        // A 40-day-abandoned account is always stale, so the realm choice is
+        // forced right after in Renewal/RenewalCore.
 
         return account;
     }

@@ -28,14 +28,20 @@ internal class VpnAccountRepositoryMoq : Mock<IVpnAccountRepository>, IUnitLevel
     public List<VpnAccountEntity> Data;
 
     private readonly PanelUserRepositoryMoq panel_user_moq;
+    private readonly PlanStateRepositoryMoq plan_state_moq;
+    private readonly RealmRepositoryMoq realm_moq;
 
-    public VpnAccountRepositoryMoq(TransactionalMockDbContext db_context, PanelUserRepositoryMoq panel_user_moq) : this(db_context, panel_user_moq, FilePath)
+    public VpnAccountRepositoryMoq(TransactionalMockDbContext db_context, PanelUserRepositoryMoq panel_user_moq,
+        PlanStateRepositoryMoq plan_state_moq, RealmRepositoryMoq realm_moq) : this(db_context, panel_user_moq, plan_state_moq, realm_moq, FilePath)
     {
     }
 
-    protected VpnAccountRepositoryMoq(TransactionalMockDbContext db_context, PanelUserRepositoryMoq panel_user_moq, string file_path)
+    protected VpnAccountRepositoryMoq(TransactionalMockDbContext db_context, PanelUserRepositoryMoq panel_user_moq,
+        PlanStateRepositoryMoq plan_state_moq, RealmRepositoryMoq realm_moq, string file_path)
     {
         this.panel_user_moq = panel_user_moq;
+        this.plan_state_moq = plan_state_moq;
+        this.realm_moq = realm_moq;
         var raw_text = File.ReadAllText(file_path)
             .PrepareAllDateTimes();
         Data = JsonSerializer.Deserialize<List<VpnAccountEntity>>(raw_text) ?? [];
@@ -65,6 +71,13 @@ internal class VpnAccountRepositoryMoq : Mock<IVpnAccountRepository>, IUnitLevel
 
         Setup(x => x.GetByUser(It.IsAny<int>()))
             .Returns<int>(user_id => Task.FromResult(Data.Where(account => account.UserId == user_id).ToList()));
+
+        Setup(x => x.GetByUsers(It.IsAny<IEnumerable<int>>()))
+            .Returns<IEnumerable<int>>(user_ids =>
+            {
+                var mask = user_ids.ToHashSet();
+                return Task.FromResult(Data.Where(account => mask.Contains(account.UserId)).ToList());
+            });
 
         Setup(x => x.GetVisibleByUser(It.IsAny<int>()))
             .Returns<int>(user_id => Task.FromResult(Data.Where(account => account.UserId == user_id && account.Status != VpnAccountStatus.Deactivated).ToList()));
@@ -114,15 +127,34 @@ internal class VpnAccountRepositoryMoq : Mock<IVpnAccountRepository>, IUnitLevel
                 var mask = usernames.ToHashSet();
                 var rows = Data.Where(account => panel_user_moq.Data.Values
                         .Any(user => user.Id == account.UserId && mask.Contains(user.Username)))
-                    .Select(account => new UserAccountOverviewModel
+                    .Select(account =>
                     {
-                        Owner = panel_user_moq.Data.Values.First(user => user.Id == account.UserId).Username,
-                        UserId = account.UserId,
-                        AccountId = account.Id,
-                        Username = account.Username,
-                        RealmId = account.RealmId,
-                        Status = account.Status,
-                        Created = account.Created,
+                        // HasPlan mirrors the SQL case on PlanState.RenewalId: the
+                        // moq entity has no such column, SimultaneousUser NOT NULL
+                        // stands in for it (UserAccountOverviewModel doc comment)
+                        var state = plan_state_moq.Data.GetValueOrDefault(account.Id);
+
+                        return new UserAccountOverviewModel
+                        {
+                            Owner = panel_user_moq.Data.Values.First(user => user.Id == account.UserId).Username,
+                            UserId = account.UserId,
+                            AccountId = account.Id,
+                            Username = account.Username,
+                            RealmId = account.RealmId,
+                            RealmName = realm_moq.Data.GetValueOrDefault(account.RealmId)?.Name,
+                            RealmTitle = realm_moq.Data.GetValueOrDefault(account.RealmId)?.Title,
+                            Status = account.Status,
+                            Created = account.Created,
+                            HasPlan = state?.SimultaneousUser != null,
+                            SimultaneousUser = state?.SimultaneousUser,
+                            ExpirationDate = state?.ExpirationDate,
+                            TrafficLimit = state?.TrafficLimit,
+                            TrafficLeft = state?.TrafficLeft,
+                            TrafficUsed = state?.TrafficUsed ?? 0,
+                            TimeLimitInDays = state?.TimeLimitInDays,
+                            RateLimitInMeg = state?.RateLimitInMeg,
+                            LastConnectTime = state?.LastConnectTime,
+                        };
                     })
                     .ToList();
                 return Task.FromResult(rows);

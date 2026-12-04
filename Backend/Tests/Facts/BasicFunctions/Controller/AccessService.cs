@@ -1,6 +1,7 @@
 using PhotonBypass.Domain.Account;
 using PhotonBypass.Domain.Account.Model;
 using PhotonBypass.Test.Initializer;
+using PhotonBypass.Test.Mock.MockLocalRepository;
 
 namespace PhotonBypass.Test.Facts.BasicFunctions.Controller;
 
@@ -108,5 +109,20 @@ public class AccessService : UnitLevelServiceInitializer
         // the rebuilt area lands back in the cache: the second check must not
         // need the repository again
         Assert.True(await access_service.CheckAccess("User5", "User8"));
+    }
+
+    [Fact]
+    public async Task CheckAccountAccess_DeactivatedAccount_StaysReachable()
+    {
+        using var scope = App.Services.CreateScope();
+        var access_service = scope.ServiceProvider.GetRequiredService<IAccessService>();
+        var vpn_account_moq = scope.ServiceProvider.GetRequiredService<VpnAccountRepositoryMoq>();
+
+        // Docs/31 D4: the area keeps a Deactivated account reachable for its
+        // revival renewal — the application layer still refuses service
+        // operations on it
+        vpn_account_moq.Data.First(account => account.Username == "User99").Status = VpnAccountStatus.Deactivated;
+
+        Assert.True(await access_service.CheckAccountAccess("User99", 99));
     }
 }

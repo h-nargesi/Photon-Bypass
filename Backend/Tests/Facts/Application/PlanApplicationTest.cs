@@ -95,14 +95,22 @@ public class PlanApplicationTest : UnitLevelServiceInitializer
     }
 
     [Fact]
-    public async Task GetPlanState_DeactivatedAccount()
+    public async Task GetPlanState_DeactivatedAccount_StillReads()
     {
         using var scope = App.Services.CreateScope();
         var plan_app = scope.ServiceProvider.GetRequiredService<IPlanApplication>();
 
-        var func = () => plan_app.GetPlanState(7);
+        // Docs/31 D3: a Deactivated account keeps its plan state readable —
+        // the revival renewal starts from it
+        var plan_state = await plan_app.GetPlanState(7);
 
-        await func.Should().ThrowAsync<UserException>();
+        Assert.NotNull(plan_state);
+        Assert.Equal(2, plan_state.Code / 100);
+        Assert.NotNull(plan_state.Data);
+        Assert.Null(plan_state.Data.SimultaneousUserCount);
+        Assert.Null(plan_state.Data.RemainsTitle);
+        Assert.Null(plan_state.Data.RemainsTimePercent);
+        Assert.Null(plan_state.Data.RemainsTrafficPercent);
     }
 
     [Fact]
@@ -165,14 +173,23 @@ public class PlanApplicationTest : UnitLevelServiceInitializer
     }
 
     [Fact]
-    public async Task GetPlanInfo_DeactivatedAccount()
+    public async Task GetPlanInfo_DeactivatedAccount_StillReads()
     {
         using var scope = App.Services.CreateScope();
         var plan_app = scope.ServiceProvider.GetRequiredService<IPlanApplication>();
 
-        var func = () => plan_app.GetPlanInfo(7);
+        // Docs/31 D3: the renewal form loads plan-info of the selected
+        // account — a Deactivated one must answer, not throw
+        var plan_state = await plan_app.GetPlanInfo(7);
 
-        await func.Should().ThrowAsync<UserException>();
+        Assert.NotNull(plan_state);
+        Assert.Equal(2, plan_state.Code / 100);
+        Assert.NotNull(plan_state.Data);
+        Assert.Equal("InactiveUser7", plan_state.Data.Target);
+        Assert.Equal(7, plan_state.Data.AccountId);
+        Assert.Null(plan_state.Data.SimultaneousUserCount);
+        Assert.Null(plan_state.Data.Days);
+        Assert.Null(plan_state.Data.Gigabytes);
     }
 
     [Fact]
@@ -301,16 +318,24 @@ public class PlanApplicationTest : UnitLevelServiceInitializer
     }
 
     [Fact]
-    public async Task Renewal_DeactivatedAccount()
+    public async Task Renewal_DeactivatedAccount_IsAcceptedAndGatedByTheStaleRealmRule()
     {
         using var scope = App.Services.CreateScope();
         var plan_app = scope.ServiceProvider.GetRequiredService<IPlanApplication>();
+        var vpn_account_moq = scope.ServiceProvider.GetRequiredService<VpnAccountRepositoryMoq>();
+        var wallet_moq = scope.ServiceProvider.GetRequiredService<WalletRepositoryMoq>();
         var job_context = scope.ServiceProvider.GetRequiredService<IJobContext>();
 
-        job_context.InjectJobContext(7, "InactiveUser7", "InactiveUser7");
+        // Docs/31 D3: a Deactivated account is no longer refused at issuance.
+        // User4's plan ran out 40 idle days ago (stale), so the realm choice
+        // is the gate the request hits next — not the account status
+        vpn_account_moq.Data.First(account => account.Username == "User4").Status = VpnAccountStatus.Deactivated;
 
-        var func = () => plan_app.Renewal(7, 2, 10, 20, null);
-        await func.Should().ThrowAsync<UserException>();
+        wallet_moq.Data[4] = [];
+        job_context.InjectJobContext(4, "User4", "User4");
+
+        (await Assert.ThrowsAsync<UserException>(() => plan_app.Renewal(4, 2, 120, 25, null)))
+            .UserMessage.Should().Contain("سرور");
     }
 
     [Fact]
