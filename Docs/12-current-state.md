@@ -15,6 +15,7 @@
 - **کانال تلگرام (Docs/21)**: آداپتور واقعی `ISocialMediaService` با انتخاب runtime کانال (`SocialMediaOptions:Channel`)، اتصال chat با کد یک‌بارمصرف و دیپ‌لینک (`TelegramLink` + poller)، کد بازیابی/هشدارها به chat متصل (تلگرام‌اول، fallback ایمیل)، endpointهای پروفایل `telegram-link` و کارت اتصال فرانت. پیش‌فرض `Channel=None` (no-op) — فعال‌سازی استقرار: Docs/19 §۳-الف.
 - **`PriceCalculator`** پویا (Roslyn): اسکریپت `PricingPlan.CalculatorCode` قرارداد typed `IPlanCalculator.Compute(PlanCalcInput) → PlanQuote` را پیاده می‌کند و یک‌بار per plan per process کامپایل می‌شود — ویرایش اسکریپت تا restart اعمال نمی‌شود (`Docs/05`، `Docs/29`).
 - **Frontend**: صفحات اصلی Home/Login/Register/Forgot/Reset/Dashboard/History/Edit/Change-pass/Renewal/Payment + صفحات مدیریتی نقش‌دار `/users` `/servers` `/wallet` `/receipts` (Docs/20 فاز ۶؛ receipts lazy، Docs/15 فاز بررسی).
+- **CRUD ادمین پلن خرید (Docs/33)**: صفحهٔ `/plans` + `/api/pricing-plan` (`list`/`save`/`delete`)؛ اعتبارسنجی اسکریپت هنگام ذخیره (`ValidateScript`، بدون کش)؛ جایگزینی کامل قلمروها در تراکنش؛ گاردهای حذف (پلن website / فاکتور).
 - **پنل مدیریت نقش‌دار (Docs/20)**: `AccountRole` + وضعیت دو-محوری `PanelUserStatus`/`VpnAccountStatus` (Docs/22 D12) + policyهای Manager/Admin، مدیریت کاربران، CRUD سرورها، تراکنش شفاف/تاریخچه کیف پول ادمین، غیرفعال‌سازی دووضعیتی — همه روی هاست واحد Portal.
 - **سوییچر اکانت + احیا (Docs/31)**: لاگین/`get-user`/`full-info`/`vpn/accounts` همهٔ اکانت‌ها را با یک کوئری overview برمی‌گردانند (`Deactivated` هم هست — هدف تمدید احیا) + پرچم مشتق `planExhausted`؛ بج وضعیت (چهار وضعیت + «اتمام پلن») در منوی هدر و ردیف/کارت اکانت مدیریت؛ تمدید اکانت `Deactivated` آن را احیا می‌کند (CAS + re-provision)؛ داشبورد برای انتخاب غیر-Active نمای محدود می‌گیرد.
 - **MSSQL schema + `TotalPlanState` view** (`Docs/09`).
@@ -57,9 +58,9 @@
 
 ### انتخاب پلن در فرم خرید (ایده ۱، بخش ۲) — بسته شد (Docs/34)
 
-بسته شد ۲۰۲۶-۱۲-۰۴ ([Docs/34](32-renewal-plan-picker.md)): `GET /api/plan/plans` فهرست پلن‌های فعال گروه (با کرانه‌های محور) را می‌دهد؛ `renewal.component` قلمرو و پلن را به‌صورت **کارت** نشان می‌دهد (تمدید stale: قلمرو + پلن؛ تمدید معمولی: فقط پلن؛ خرید اول: قلمرو + پلن) و منوهای زمان/ترافیک/کاربر از کرانه‌های پلن انتخابی فعال/غیرفعال و مقداردهی می‌شوند — محور باز غیرفعال است و مقدار محاسبه‌شده را نشان می‌دهد. estimate دقیقاً مثل خرید قیمت می‌زند (realm دوباره‌انتخاب‌شده، state زنده، شاخهٔ خرید اول). اصلاحات جریان در همان سند: وضعیت `Completed` فاکتور تسویهٔ کیف، لغو نشدن خرید معلق با شارژ، سطر «تسویه بدهی قبلی».
+بسته شد ۲۰۲۶-۱۲-۰۴ ([Docs/34](34-renewal-plan-picker.md)): `GET /api/plan/plans` فهرست پلن‌های فعال گروه (با کرانه‌های محور) را می‌دهد؛ `renewal.component` قلمرو و پلن را به‌صورت **کارت** نشان می‌دهد (تمدید stale: قلمرو + پلن؛ تمدید معمولی: فقط پلن؛ خرید اول: قلمرو + پلن) و منوهای زمان/ترافیک/کاربر از کرانه‌های پلن انتخابی فعال/غیرفعال و مقداردهی می‌شوند — محور باز غیرفعال است و مقدار محاسبه‌شده را نشان می‌دهد. estimate دقیقاً مثل خرید قیمت می‌زند (realm دوباره‌انتخاب‌شده، state زنده، شاخهٔ خرید اول). اصلاحات جریان در همان سند: وضعیت `Completed` فاکتور تسویهٔ کیف، لغو نشدن خرید معلق با شارژ، سطر «تسویه بدهی قبلی». **CRUD ادمین پلن هم پیاده شد** (Docs/33: صفحهٔ `/plans` + `/api/pricing-plan`، اعتبارسنجی اسکریپت هنگام ذخیره با `ValidateScript` — بدون گارد «یک پلن فعال در گروه»، چون picker انتخاب را می‌کند).
 
-**باز**: CRUD پلن برای ادمین (پلن‌ها فقط با SQL seed می‌شوند؛ اعتبارسنجی اسکریپت فقط در startup و در اولین خرید انجام می‌شود) و محور bandwidth در فرم (پلنِ مقید به bandwidth از فرم قابل خرید نیست) — ردیابی در `Architecture/TODO.md`.
+**باز**: محور bandwidth در فرم خرید (پلنِ مقید به bandwidth از فرم قابل خرید نیست) — ردیابی در `Architecture/TODO.md`.
 
 ## Mapping to `Architecture/TODO.md`
 

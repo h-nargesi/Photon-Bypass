@@ -264,7 +264,6 @@ class PlanApplication(
             {
                 Code = invoice_code.Code,
                 Message = invoice_code.Message,
-                MessageMethod = invoice_code.MessageMethod,
                 Developer = invoice_code.Developer,
             };
         }
@@ -311,7 +310,6 @@ class PlanApplication(
             {
                 Code = invoice_code.Code,
                 Message = invoice_code.Message,
-                MessageMethod = invoice_code.MessageMethod,
                 Developer = invoice_code.Developer,
             };
         }

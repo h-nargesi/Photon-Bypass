@@ -45,6 +45,16 @@ class PriceCalculator : IPriceCalculator
     }
 
     /// <summary>
+    /// The save-time validation of the admin plan form (Docs/29): a one-off
+    /// compile with no cache entry, so validating an edited script neither
+    /// replaces the plan's live calculator nor reports a script change.
+    /// </summary>
+    public void ValidateScript(string code)
+    {
+        Compile(code);
+    }
+
+    /// <summary>
     /// The contract of a calculator's output: a null axis is unlimited, a set
     /// one is a real limit within what the renewal columns can hold.
     /// </summary>

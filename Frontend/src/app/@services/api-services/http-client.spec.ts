@@ -14,6 +14,9 @@ describe('HttpClientHandler', () => {
   const transport_error_text =
     'ارتباط با سرور برقرار نشد؛ اتصال اینترنت یا در دسترس بودن سرور را بررسی کنید.';
   const error_text = 'خطا در تبادل داده.';
+  const business_error_text = 'این نام کاربری قبلا استفاده شده است!';
+  const server_fatal_text = 'خطای غیرمنتظره‌ای رخ داده است!';
+  const rate_limit_text = 'تعداد درخواست‌ها بیش از حد مجاز است؛ کمی صبر کنید.';
 
   beforeEach(() => {
     localStorage.clear();
@@ -121,6 +124,45 @@ describe('HttpClientHandler', () => {
     expect(result.code).toBe(600);
     expect(result.status()).toBe(ResultStatus.uiFatal);
     expect(result.message).toBe(transport_error_text);
+  });
+
+  it('an exception-path 400 with a camelCase body keeps the code and the business message (Docs/32)', async () => {
+    const result_promise = firstValueFrom(handler.get('/probe'));
+    http.expectOne('/api/probe').flush(
+      { code: 400, message: business_error_text },
+      { status: 400, statusText: 'Bad Request' },
+    );
+
+    const result = await result_promise;
+    expect(result.code).toBe(400);
+    expect(result.status()).toBe(ResultStatus.error);
+    expect(result.message).toBe(business_error_text);
+  });
+
+  it('an exception-path 500 with a camelCase body keeps the message (Docs/32)', async () => {
+    const result_promise = firstValueFrom(handler.get('/probe'));
+    http.expectOne('/api/probe').flush(
+      { code: 500, message: server_fatal_text },
+      { status: 500, statusText: 'Internal Server Error' },
+    );
+
+    const result = await result_promise;
+    expect(result.code).toBe(500);
+    expect(result.status()).toBe(ResultStatus.serverFatal);
+    expect(result.message).toBe(server_fatal_text);
+  });
+
+  it('a message-less 429 (rate-limit rejection) reports the friendly rate-limit text (Docs/32)', async () => {
+    const result_promise = firstValueFrom(handler.get('/probe'));
+    http.expectOne('/api/probe').flush(null, {
+      status: 429,
+      statusText: 'Too Many Requests',
+    });
+
+    const result = await result_promise;
+    expect(result.code).toBe(429);
+    expect(result.status()).toBe(ResultStatus.error);
+    expect(result.message).toBe(rate_limit_text);
   });
 
   it('an in-band failure code without a message over HTTP 200 gets the api.error fallback', async () => {

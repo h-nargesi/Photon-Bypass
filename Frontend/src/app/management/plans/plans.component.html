@@ -1,0 +1,188 @@
+<c-card>
+  <c-card-header class="d-flex justify-content-between align-items-center">
+    <span>{{ "management.plans.title" | translate }}</span>
+    <button cButton color="primary" size="sm" (click)="openCreate()">
+      {{ "management.plans.create" | translate }}
+    </button>
+  </c-card-header>
+  <c-card-body>
+    <p class="text-body-secondary">{{ "management.plans.hint" | translate }}</p>
+    <table mat-table [dataSource]="rows" class="w-100">
+      <ng-container matColumnDef="name">
+        <th mat-header-cell *matHeaderCellDef>{{ "management.plans.columns.name" | translate }}</th>
+        <td mat-cell *matCellDef="let row">
+          {{ row.name }}
+          @if (row.isSystem) {
+            <span class="text-body-secondary">({{ "management.plans.system" | translate }})</span>
+          }
+        </td>
+      </ng-container>
+      <ng-container matColumnDef="group">
+        <th mat-header-cell *matHeaderCellDef>{{ "management.plans.columns.group" | translate }}</th>
+        <td mat-cell *matCellDef="let row" class="ltr">{{ row.groupCode }}</td>
+      </ng-container>
+      <ng-container matColumnDef="title">
+        <th mat-header-cell *matHeaderCellDef>{{ "management.plans.columns.title" | translate }}</th>
+        <td mat-cell *matCellDef="let row">{{ row.title }}</td>
+      </ng-container>
+      <ng-container matColumnDef="axes">
+        <th mat-header-cell *matHeaderCellDef>{{ "management.plans.columns.axes" | translate }}</th>
+        <td mat-cell *matCellDef="let row">
+          @for (line of axisLines(row); track line) {
+            <div class="ltr text-nowrap">{{ line }}</div>
+          } @empty {
+            <span>{{ "management.plans.axis-unset" | translate }}</span>
+          }
+        </td>
+      </ng-container>
+      <ng-container matColumnDef="active">
+        <th mat-header-cell *matHeaderCellDef>{{ "management.plans.columns.active" | translate }}</th>
+        <td mat-cell *matCellDef="let row">
+          @if (row.active) {
+            <c-badge color="success">{{ "management.plans.active" | translate }}</c-badge>
+          } @else {
+            <c-badge color="secondary">{{ "management.plans.inactive" | translate }}</c-badge>
+          }
+        </td>
+      </ng-container>
+      <ng-container matColumnDef="created">
+        <th mat-header-cell *matHeaderCellDef>{{ "management.plans.columns.created" | translate }}</th>
+        <td mat-cell *matCellDef="let row">{{ row.createdTitle }}</td>
+      </ng-container>
+      <ng-container matColumnDef="actions">
+        <th mat-header-cell *matHeaderCellDef></th>
+        <td mat-cell *matCellDef="let row">
+          <button cButton color="secondary" size="sm" class="me-2" (click)="openEdit(row)">
+            {{ "management.plans.actions.edit" | translate }}
+          </button>
+          <button cButton color="danger" size="sm" [disabled]="row.isSystem || busy" (click)="askRemove(row)">
+            {{ "management.plans.actions.delete" | translate }}
+          </button>
+        </td>
+      </ng-container>
+      <tr mat-header-row *matHeaderRowDef="columns"></tr>
+      <tr mat-row *matRowDef="let row; columns: columns"></tr>
+    </table>
+  </c-card-body>
+</c-card>
+
+<c-modal [(visible)]="visible" size="lg">
+  <c-modal-header>
+    <h5 cModalTitle>{{ "management.plans.title" | translate }}</h5>
+    <button cButtonClose (click)="visible = false"></button>
+  </c-modal-header>
+  <c-modal-body>
+    @if (editing) {
+      <div class="mb-3">
+        <label class="form-label">{{ "management.plans.fields.group" | translate }}</label>
+        <input cFormControl class="ltr" [value]="editing.groupCode" readonly />
+      </div>
+      <div class="mb-3">
+        <label class="form-label">{{ "management.plans.fields.name" | translate }}</label>
+        <input cFormControl class="ltr" [value]="editing.name" readonly />
+      </div>
+    } @else {
+      <div class="mb-3">
+        <label class="form-label">{{ "management.plans.fields.group" | translate }}</label>
+        <select cFormControl class="ltr" [(ngModel)]="group">
+          @for (option of groups; track option.id) {
+            <option [value]="option.id">{{ option.code }} ({{ option.title }})</option>
+          }
+        </select>
+      </div>
+      <div class="mb-3">
+        <label class="form-label">{{ "management.plans.fields.name" | translate }}</label>
+        <input cFormControl class="ltr" [(ngModel)]="name" />
+      </div>
+    }
+    <div class="mb-3">
+      <label class="form-label">{{ "management.plans.fields.title" | translate }}</label>
+      <input cFormControl [(ngModel)]="title" />
+    </div>
+    <div class="mb-3">
+      <label class="form-label">{{ "management.plans.fields.description" | translate }}</label>
+      <input cFormControl [(ngModel)]="description" />
+    </div>
+    <div class="form-check mb-3">
+      <input cFormCheckInput type="checkbox" id="plan-active" class="form-check-input" [(ngModel)]="active" />
+      <label cFormCheckLabel for="plan-active">{{ "management.plans.fields.active" | translate }}</label>
+    </div>
+
+    <div class="row mb-3 ltr">
+      <div class="col-3">
+        <label class="form-label">{{ "management.plans.fields.days" | translate }}</label>
+        <input cFormControl type="number" min="1" placeholder="—" [(ngModel)]="days_base" />
+        <input cFormControl type="number" class="mt-1" min="1" placeholder="—" [(ngModel)]="days_ceiling" />
+      </div>
+      <div class="col-3">
+        <label class="form-label">{{ "management.plans.fields.traffic" | translate }}</label>
+        <input cFormControl type="number" min="1" placeholder="—" [(ngModel)]="traffic_base" />
+        <input cFormControl type="number" class="mt-1" min="1" placeholder="—" [(ngModel)]="traffic_ceiling" />
+      </div>
+      <div class="col-3">
+        <label class="form-label">{{ "management.plans.fields.connections" | translate }}</label>
+        <input cFormControl type="number" min="1" max="255" placeholder="—" [(ngModel)]="connections_base" />
+        <input cFormControl type="number" class="mt-1" min="1" max="255" placeholder="—" [(ngModel)]="connections_ceiling" />
+      </div>
+      <div class="col-3">
+        <label class="form-label">{{ "management.plans.fields.bandwidth" | translate }}</label>
+        <input cFormControl type="number" min="1" max="255" placeholder="—" [(ngModel)]="bandwidth_base" />
+        <input cFormControl type="number" class="mt-1" min="1" max="255" placeholder="—" [(ngModel)]="bandwidth_ceiling" />
+      </div>
+      <div class="col-12 text-body-secondary small">
+        {{ "management.plans.fields.base" | translate }} / {{ "management.plans.fields.ceiling" | translate }}
+      </div>
+    </div>
+
+    <div class="mb-3">
+      <label class="form-label">{{ "management.plans.fields.realms" | translate }}</label>
+      <div class="d-flex flex-wrap gap-3">
+        @for (realm of realms; track realm.id) {
+          <div class="form-check">
+            <input
+              cFormCheckInput
+              class="mt-0"
+              type="checkbox"
+              [id]="'plan-realm-' + realm.id"
+              [(ngModel)]="realm_state[realm.id]"
+            />
+            <label cFormCheckLabel [for]="'plan-realm-' + realm.id">{{ realmLabel(realm) }}</label>
+          </div>
+        }
+      </div>
+    </div>
+
+    <div class="mb-1">
+      <label class="form-label">{{ "management.plans.fields.calculator" | translate }}</label>
+      <textarea cFormControl rows="12" class="ltr font-monospace" [(ngModel)]="calculator_code"></textarea>
+    </div>
+    <div class="text-body-secondary small">{{ "management.plans.fields.calculator-hint" | translate }}</div>
+  </c-modal-body>
+  <c-modal-footer>
+    <button cButton color="secondary" (click)="visible = false">
+      {{ "management.modals.cancel" | translate }}
+    </button>
+    <button cButton color="primary" [disabled]="busy" (click)="save()">
+      {{ "management.modals.submit" | translate }}
+    </button>
+  </c-modal-footer>
+</c-modal>
+
+<c-modal [(visible)]="confirm_visible">
+  <c-modal-header>
+    <h5 cModalTitle>{{ "management.plans.confirm.title" | translate }}</h5>
+    <button cButtonClose (click)="confirm_visible = false"></button>
+  </c-modal-header>
+  <c-modal-body>
+    {{ "management.plans.confirm.body" | translate }}
+    <strong>{{ deleting?.title }}</strong>
+  </c-modal-body>
+  <c-modal-footer>
+    <button cButton color="secondary" (click)="confirm_visible = false">
+      {{ "management.modals.cancel" | translate }}
+    </button>
+    <button cButton color="danger" [disabled]="busy" (click)="remove()">
+      {{ "management.plans.actions.delete" | translate }}
+    </button>
+  </c-modal-footer>
+</c-modal>

@@ -26,6 +26,7 @@ public static class ServiceFactory
         builder.Services.AddLazyTransient<IGroupThreshold, GroupThreshold>();
         builder.Services.AddLazyTransient<IUserGroupAssignment, UserGroupAssignment>();
         builder.Services.AddLazyTransient<IUserGroupApplication, UserGroupApplication>();
+        builder.Services.AddLazyTransient<IPricingPlanApplication, PricingPlanApplication>();
         builder.Services.AddLazyTransient<IPlanPurchase, PlanPurchase>();
         builder.Services.AddLazyTransient<IUserManagementApplication, UserManagementApplication>();
         builder.Services.AddLazyTransient<ISelfServiceGuard, SelfServiceGuard>();

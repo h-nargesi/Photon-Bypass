@@ -8,8 +8,6 @@ public class ApiResult
 
     public string? Developer { get; set; }
 
-    public MessageMethod? MessageMethod { get; set; }
-
     public static ApiResult Success(string message)
     {
         return new ApiResult

@@ -55,7 +55,6 @@ public class AuthController(
             Code = result.Code,
             Message = result.Message,
             Developer = result.Developer,
-            MessageMethod = result.MessageMethod,
             Data = new
             {
                 access_token = token,

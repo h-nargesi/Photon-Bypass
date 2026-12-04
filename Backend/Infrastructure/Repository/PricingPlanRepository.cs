@@ -79,4 +79,80 @@ class PricingPlanRepository(LocalDbContext context) : EditableRepository<Pricing
 
         return [.. rows];
     }
+
+    public async Task<PricingPlanEntity?> GetById(int plan_id)
+    {
+        var rows = await FindAsync(statement => statement
+            .Where($"{nameof(PricingPlanEntity.Id)} = @plan_id")
+            .WithParameters(new { plan_id }));
+
+        return rows.FirstOrDefault();
+    }
+
+    public async Task<Dictionary<int, List<int>>> GetRealms(IReadOnlyCollection<int> plan_ids)
+    {
+        if (plan_ids.Count == 0)
+        {
+            return [];
+        }
+
+        // one round trip for the whole admin list — no per-plan realm query
+        var sql = """
+                  SELECT pr.PlanId, pr.RealmId
+                  FROM PricingPlanRealm pr
+                  WHERE pr.PlanId IN @plan_ids
+                  """;
+
+        var rows = await QueryAsync<PlanRealmRow>(sql, new { plan_ids });
+
+        return rows
+            .GroupBy(row => row.PlanId)
+            .ToDictionary(group => group.Key, group => group.Select(row => row.RealmId).ToList());
+    }
+
+    public async Task ReplaceRealms(int plan_id, IReadOnlyCollection<int> realm_ids)
+    {
+        // whole-set replace inside the caller's open transaction; an empty
+        // set means the plan is offered in every realm
+        var delete = """
+                     DELETE FROM PricingPlanRealm
+                     WHERE PlanId = @plan_id
+                     """;
+
+        await ExecuteAsync(delete, new { plan_id });
+
+        var ids = realm_ids.Distinct().ToArray();
+
+        if (ids.Length == 0)
+        {
+            return;
+        }
+
+        var insert = """
+                     INSERT INTO PricingPlanRealm (PlanId, RealmId)
+                     VALUES (@plan_id, @realm_id)
+                     """;
+
+        await ExecuteAsync(insert, ids.Select(realm_id => new { plan_id, realm_id }));
+    }
+
+    public async Task<bool> AnyInvoice(int plan_id)
+    {
+        // Invoice.PlanId carries no FK, so this is the only delete guard
+        var sql = """
+                  SELECT CASE WHEN EXISTS (
+                      SELECT 1 FROM Invoice
+                      WHERE PlanId = @plan_id)
+                  THEN 1 ELSE 0 END
+                  """;
+
+        return await ExecuteScalarAsync<int>(sql, new { plan_id }) == 1;
+    }
+
+    private sealed class PlanRealmRow
+    {
+        public int PlanId { get; set; }
+
+        public int RealmId { get; set; }
+    }
 }
