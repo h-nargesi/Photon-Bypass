@@ -28,7 +28,7 @@
 - نصب x-ui (alireza0) **v1.14.0** + ساخت یک inbound تستی + گرفتن اسنپ‌شات **`clean-test-state`** — قرینه‌ی الگوی `Mikrotik-Base`/`Mikrotik-Scenario`.
 - هر اجرای تست با **restore اسنپ‌شات** شروع می‌شود → وضعیت پایه‌ی قطعی، بدون نشست بین اجراها.
 
-### D4 — زیرساخت تست: الگوی `MikrotikInitializer` ✅ (Initializer + دودی اجرا شد ۱۴۰۵/۰۹/۱؛ لایه‌ی کامل تست §4 بند ۴ باز)
+### D4 — زیرساخت تست: الگوی `MikrotikInitializer` ✅ (Initializer + دودی اجرا شد ۱۴۰۵/۰۹/۱؛ لایه‌ی کامل تست §4 بند ۴ هم ✅ — اجرا و سبز در دو اجرای پیاپی ۱۴۰۵/۰۹/۱، کل لایه ۸۳/۸۳ در ۱۴۰۵/۰۹/۲)
 
 - `XuiPanelInitializer : IOutSourceInitializer, IOutSourceLevelService` قرینه‌ی `Backend/Tests/Initializer/MikrotikInitializer.cs`: `controlvm poweroff` → `snapshot restore clean-test-state` → `startvm --type headless`. تنها تفاوت عملی: **چک آماده‌بودن HTTP** است (POST login به پنل + انتظار envelope موفق `{success:true}`)، نه اتصال SSH.
 - سطح تست جدید که به‌جای `XuiApiMoq`، `IXuiApi` واقعی (`XuiApiService`) را به VM بایند می‌کند؛ اتصال از بند کانفیگ جدید در `Backend/Tests/appsettings.json` (IP/اعتبار تستی/`InboundId`).

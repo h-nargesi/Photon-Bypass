@@ -78,14 +78,17 @@
 # ایده ۱ — بازمانده‌های بازبینی شاخه `pricing-policy` (۲۰۲۶-۱۲-۰۲)
 ---------
 [x] **انتخاب پلن در فرم خرید (بخش ۲)** — بسته شد ۲۰۲۶-۱۲-۰۴ (Docs/34): `GET /api/plan/plans` با کرانه‌های محور، picker کارتی قلمرو/پلن در `renewal.component`، منوی محورها از پلن، estimate هم‌ارز خرید (realm دوباره‌انتخاب‌شده، state زنده، شاخهٔ خرید اول) و اصلاحات جریان فاکتور/پرداخت (وضعیت `Completed` تسویهٔ کیف، لغو نشدن خرید معلق با شارژ، سطر بدهی).
-[x] **CRUD پلن برای ادمین** — پیاده شد ۲۰۲۶-۱۲-۰۴ روی develop (Docs/33: صفحهٔ `/plans` + `/api/pricing-plan`، اعتبارسنجی اسکریپت هنگام ذخیره با `ValidateScript`، گاردهای حذف). باز: محور bandwidth در UI خرید (پلنِ مقید به bandwidth از فرم قابل خرید نیست) و سقف ترافیک در `CK_PricingPlan_AxisRanges`.
+[x] **CRUD پلن برای ادمین** — پیاده شد ۲۰۲۶-۱۲-۰۴ روی develop (Docs/33: صفحهٔ `/plans` + `/api/pricing-plan`، اعتبارسنجی اسکریپت هنگام ذخیره با `ValidateScript`، گاردهای حذف). باز: سقف ترافیک در `CK_PricingPlan_AxisRanges` (constraint فعلی فقط `DaysCeiling`/`BandwidthCeiling` را می‌بندد — `PricingPlan.sql`).
+    [x] محور bandwidth در UI خرید (پلنِ مقید به bandwidth از فرم قابل خرید نیست) — بسته شد ۲۰۲۶-۱۲-۰۵ (Docs/36 D3/D4: محور چهارم Mbps با پیش‌فرض از `PlanInfoModel.Bandwidth`، payloadهای estimate/ثبت آن را می‌فرستند — `renewal.component.ts`).
 [ ] تطبیق مبلغ رسید با واریز واقعی کارت‌به‌کارت — credit همیشه = payable لحظهٔ صدور؛ اضافه‌واریزی جایی ثبت نمی‌شود (Docs/34 «باز»).
 [ ] سیاست انقضای فاکتور معلق — نقل‌قول snapshot است و فاکتور تا issue بعدی زنده می‌ماند (Docs/34 «باز»).
 [ ] **بخش ۳** — رسید خودتأیید برای فاکتور تمدید ادمین و هدیهٔ خالص‌صفر (Docs/30).
 [ ] محور پهنای باند روی x-ui اعمال نمی‌شود (`XuiEncoding` rate limit ندارد) — فقط User Manager؛ تا پیاده‌شدن، پلنِ دارای پهنای باند را به realmهای x-ui نبستن بهتر است.
-[ ] `/users`: `openGroup` مقدار پیش‌فرض را قبل از `loadGroups()` حساب می‌کند (اولین بار select خالی)؛ label هاردکد `"website"` به‌جای عنوان گروه.
-[ ] `POST /api/user-group/delete`: `Id ?? 0` ⇒ «پیدا نشد» به‌جای ۴۰۰؛ حذف گروهی که `PricingPlan` دارد ⇒ FK violation (۵۰۰) به‌جای پیام دوستانه.
+[ ] `/users`: `openGroup` مقدار پیش‌فرض را قبل از `loadGroups()` حساب می‌کند (اولین بار select خالی).
+    [x] label هاردکد `"website"` به‌جای عنوان گروه — در کد فعلی وجود ندارد (بازبینی ۲۰۲۶-۱۲-۰۵ از روی کد: مودال گروه `group.title` را از سرور رندر می‌کند — `users.component.html`؛ واژهٔ هاردکدی در `users.component.ts` نیست).
+[ ] `POST /api/user-group/delete`: `Id ?? 0` ⇒ «پیدا نشد» به‌جای ۴۰۰.
+    [x] حذف گروهی که `PricingPlan` دارد ⇒ FK violation (۵۰۰) به‌جای پیام دوستانه — رفع‌یافته (بازبینی ۲۰۲۶-۱۲-۰۵ از روی کد: `UserGroupApplication.Delete` پیش از حذف `AnyOfGroup` را چک می‌کند و پیام دوستانهٔ «این گروه پلن خرید دارد…» می‌دهد).
 [ ] `EstimateResult` محور `Bandwidth` را به مشتری نمی‌دهد.
 [ ] گزارش `/renewals`: مرتب‌سازی صعودی و صفحه‌بندی ندارد (سقف ۲۰۰).
 [ ] **release بعد**: `RequiredSettingsGuard.RetiredKeyWarnings` (هشدار کلید `ManagementOptions:WalletDeactivationThreshold`) حذف شود.
-[ ] تست‌های ازپیش‌خراب روی شاخه (مربوط به این بازبینی نیستند): `VpnApplicationTest` ×۴ (`SetOVpnCertificate` → NotImplemented)، `AccountAppTest.EditUser_ByAnotherUser_WritesManagementHistory` (اعتبارسنجی موبایل)، `SessionRadiusTest.CloseConnectionByUsername_SendsTheCommandUnderItsMenuPath` (وضعیت static مشترک بین کلاس‌ها).
+[ ] تست‌های ازپیش‌خراب (مربوط به این بازبینی نیستند؛ بازتولید روی develop ۲۰۲۶-۱۲-۰۵: ۶ شکست از ۵۸ تست همین سه کلاس — ریشه‌ها در Docs/18 §۲ به‌روزرسانی ۲۰۲۶-۱۱-۲۹ هم درست ثبت شده‌اند): `VpnApplicationTest` ×۴ — `SendCertEmail` ×۲ + `DownloadVpnConfig` ×۲ با `NotImplementedException` از `SshHandlerMoq.Execute` در مسیر گواهی OVPN (از `GetOVpnCertificate` می‌گذرد؛ به `SetOVpnCertificate` ربط ندارد — آن متد به‌طراحی و به‌تعویقِ فاز OpenVPN NotImplemented است)، `AccountAppTest.EditUser_ByAnotherUser_WritesManagementHistory` (دادهٔ تست موبایل `+98916000006` فقط ۹ رقم بعد از `+98` دارد؛ الگو `^(\+\d{2}|0)\d{10}$` ۱۰ رقم می‌خواهد)، `SessionRadiusTest.CloseConnectionByUsername_SendsTheCommandUnderItsMenuPath` (وضعیت static مشترک: ۸ فرمان close-session به‌جای ۴).
