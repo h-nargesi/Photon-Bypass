@@ -233,7 +233,7 @@
     }
   },
   "wallet": {
-    "target": "حساب:",
+    "target": "حساب",
     "target-holder": "username",
     "adjust": {
       "title": "تراکنش شفاف کیف پول",
@@ -307,6 +307,8 @@
   },
   "renewals": {
     "title": "گزارش تمدیدها",
+    "filter": "جستجوی اکانت…",
+    "sort": "مرتب‌سازی",
     "columns": {
       "username": "اکانت",
       "connections": "اتصال",

@@ -1,13 +1,22 @@
 <c-card>
   <c-card-header>{{ "management.renewals.title" | translate }}</c-card-header>
   <c-card-body>
-    <div class="d-flex gap-2 mb-3">
-      <input cFormControl class="ltr" [(ngModel)]="username" (keyup.enter)="reload()" />
-      <select cFormControl [(ngModel)]="sort" (ngModelChange)="reload()">
-        @for (key of sorts; track key) {
-          <option [value]="key">{{ "management.renewals.columns." + key | translate }}</option>
-        }
-      </select>
+    <div class="d-flex flex-wrap gap-2 mb-3">
+      <c-input-group>
+        <input cFormControl class="ltr" type="text" [(ngModel)]="username"
+          [placeholder]="'management.renewals.filter' | translate" (keyup.enter)="reload()" />
+        <span cInputGroupText class="pointer" (click)="reload()">
+          <svg [cIcon]="icons.cilMagnifyingGlass"></svg>
+        </span>
+      </c-input-group>
+      <c-input-group>
+        <span cInputGroupText>{{ "management.renewals.sort" | translate }}</span>
+        <select cSelect [(ngModel)]="sort" (ngModelChange)="reload()">
+          @for (key of sorts; track key) {
+            <option [value]="key">{{ "management.renewals.columns." + key | translate }}</option>
+          }
+        </select>
+      </c-input-group>
     </div>
     <table mat-table [dataSource]="rows" class="w-100">
       <ng-container matColumnDef="username">

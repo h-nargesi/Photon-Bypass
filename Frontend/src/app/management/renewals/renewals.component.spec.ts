@@ -77,6 +77,15 @@ describe('RenewalsComponent', () => {
     expect(text()).toContain(printMoney(500));
     expect(text()).toContain('۱۴۰۵/۰۹/۱۱');
     expect(text()).not.toContain('2026-12-02T17:30:00');
+
+    // Docs/38 phase 3 (D6): the toolbar renders the canonical shapes —
+    // the search input-group and the label-prepend sort select with real form-select chrome
+    const el = fixture.nativeElement as HTMLElement;
+    expect(el.querySelectorAll('c-input-group').length).toBe(2);
+    const search = el.querySelector('c-input-group input.form-control') as HTMLInputElement;
+    expect(search.getAttribute('placeholder')).toBe('جستجوی اکانت…');
+    expect(el.querySelector('c-input-group .pointer svg')).not.toBeNull();
+    expect(el.querySelector('select')?.classList.contains('form-select')).toBeTrue();
   });
 
   it('offers every sort key the server knows and reloads with the chosen one', () => {

@@ -81,6 +81,13 @@ describe('WalletComponent (Docs/20 phase 6)', () => {
     expect(component.rows.length).toBe(1);
     expect(component.statusTitle(history.items[0])).toBe('انجام‌شده');
     expect(component.directionTitle(history.items[0])).toBe('واریز');
+
+    // Docs/38 phase 3: the adjust form is pattern C — a form-label above
+    // each field, a real form-select, no label-prepend input-groups
+    const el = fixture.nativeElement as HTMLElement;
+    expect(el.querySelector('label[for="walletTarget"]')?.classList.contains('form-label')).toBeTrue();
+    expect(el.querySelector('#walletDirection')?.classList.contains('form-select')).toBeTrue();
+    expect(el.querySelectorAll('c-input-group').length).toBe(0);
   });
 
   it('a ?target= query string pre-selects the user for the first history read (IDEAS 5)', () => {

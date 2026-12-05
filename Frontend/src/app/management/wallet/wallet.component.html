@@ -4,36 +4,38 @@
     <c-card class="mb-3">
       <c-card-body>
         <h3 class="mb-3">{{ "management.wallet.adjust.title" | translate }}</h3>
-        <div class="d-flex flex-wrap gap-2 align-items-center">
-          <c-input-group>
-            <span cInputGroupText>{{ "management.wallet.target" | translate }}</span>
-            <input cFormControl type="text" class="ltr" [(ngModel)]="target"
+        <div class="row g-3">
+          <div class="col-12 col-sm-6 col-xl-3">
+            <label cLabel for="walletTarget">{{ "management.wallet.target" | translate }}</label>
+            <input cFormControl id="walletTarget" class="ltr" type="text" [(ngModel)]="target"
               [placeholder]="'management.wallet.target-holder' | translate"
               (keyup.enter)="applyTarget()" />
-          </c-input-group>
+          </div>
 
-          <c-input-group>
-            <span cInputGroupText>{{ "management.wallet.adjust.direction" | translate }}</span>
-            <select cFormControl [(ngModel)]="direction">
+          <div class="col-12 col-sm-6 col-xl-3">
+            <label cLabel for="walletDirection">{{ "management.wallet.adjust.direction" | translate }}</label>
+            <select cSelect id="walletDirection" [(ngModel)]="direction">
               @for (item of directions; track item) {
                 <option [ngValue]="item">
                   {{ "management.wallet.direction." + (item === 1 ? "credit" : "debit") | translate }}
                 </option>
               }
             </select>
-          </c-input-group>
+          </div>
 
-          <c-input-group>
-            <span cInputGroupText>{{ "management.wallet.adjust.amount" | translate }}</span>
-            <input cFormControl type="number" class="digits" min="1" [(ngModel)]="amount" />
-          </c-input-group>
+          <div class="col-12 col-sm-6 col-xl-3">
+            <label cLabel for="walletAmount">{{ "management.wallet.adjust.amount" | translate }}</label>
+            <input cFormControl id="walletAmount" class="digits" type="number" min="1" [(ngModel)]="amount" />
+          </div>
 
-          <c-input-group class="flex-grow-1">
-            <span cInputGroupText>{{ "management.wallet.adjust.description" | translate }}</span>
-            <input cFormControl type="text" [(ngModel)]="description"
+          <div class="col-12 col-sm-6 col-xl-3">
+            <label cLabel for="walletDescription">{{ "management.wallet.adjust.description" | translate }}</label>
+            <input cFormControl id="walletDescription" type="text" [(ngModel)]="description"
               [placeholder]="'management.wallet.adjust.description-holder' | translate" />
-          </c-input-group>
+          </div>
+        </div>
 
+        <div class="mt-3">
           <button cButton color="primary" [disabled]="busy" (click)="submitAdjust()">
             <svg [cIcon]="icons.cilDollar" class="me-1"></svg>
             {{ "management.modals.submit" | translate }}

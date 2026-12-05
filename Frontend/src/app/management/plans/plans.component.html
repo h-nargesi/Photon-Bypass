@@ -84,7 +84,7 @@
     } @else {
       <div class="mb-3">
         <label class="form-label">{{ "management.plans.fields.group" | translate }}</label>
-        <select cFormControl class="ltr" [(ngModel)]="group">
+        <select cSelect class="ltr" [(ngModel)]="group">
           @for (option of groups; track option.id) {
             <option [value]="option.id">{{ option.code }} ({{ option.title }})</option>
           }

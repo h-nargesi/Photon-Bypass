@@ -224,7 +224,7 @@
 
       <div class="col-md-6">
         <label cLabel for="serverRealm">{{ "management.servers.columns.realm" | translate }}</label>
-        <select cFormControl id="serverRealm" [(ngModel)]="realm_id">
+        <select cSelect id="serverRealm" [(ngModel)]="realm_id">
           @for (realm of realms; track realm.id) {
             <option [ngValue]="realm.id">{{ realmLabel(realm) }}</option>
           }
@@ -248,7 +248,7 @@
 
       <div class="col-12">
         <label cLabel for="serverOs">{{ "management.servers.columns.os" | translate }}</label>
-        <select cFormControl id="serverOs" [(ngModel)]="os_type">
+        <select cSelect id="serverOs" [(ngModel)]="os_type">
           @for (os of os_types; track os) {
             <option [ngValue]="os">{{ osTitle(os) }}</option>
           }
@@ -334,7 +334,7 @@
 
       <div class="mb-3">
         <label cLabel for="serverTransport">{{ "management.servers.transport.label" | translate }}</label>
-        <select cFormControl id="serverTransport" [(ngModel)]="transport" (ngModelChange)="onTransportChange()">
+        <select cSelect id="serverTransport" [(ngModel)]="transport" (ngModelChange)="onTransportChange()">
           @for (option of transports; track option) {
             <option [ngValue]="option">{{ transportTitle(option) }}</option>
           }
@@ -411,7 +411,7 @@
 
       <div class="col-md-6">
         <label cLabel for="realmCapacityMode">{{ "management.servers.realms.columns.capacity" | translate }}</label>
-        <select cFormControl id="realmCapacityMode" [(ngModel)]="realm_capacity_mode">
+        <select cSelect id="realmCapacityMode" [(ngModel)]="realm_capacity_mode">
           <option value="auto">{{ "management.servers.realms.capacity.auto" | translate }}</option>
           <option value="manual">{{ "management.servers.realms.capacity.manual" | translate }}</option>
           <option value="closed">{{ "management.servers.realms.capacity.closed" | translate }}</option>
