@@ -46,6 +46,7 @@
 | 35 | [Docs/35-money-unit-standard.md](35-money-unit-standard.md) | استاندارد واحد پول (D1–D8): تومان در ذخیره/سیم (بدون مهاجرت — جداول مالی خالی)، همه‌ی نمایش‌ها ۱:۱ از `printMoney`، تنها استثنا ستون موجودی لیست کاربران ادمین به هزارتومان با برچسب واحد، ورودی‌های تومان، فرمول محاسبه‌گر تومانی + refresh یک‌باره، سقف ۱۰۰میلیون، جمع موجودی BIGINT. |
 | 36 | [Docs/36-renewal-axis-ui.md](36-renewal-axis-ui.md) | محورهای دکمه‌ای فرم تمدید + محور پهنای‌باند (D1–D6): کامپوننت مشترک `AxisButtonsComponent` (نوار رنگی زمان/ترافیک + دکمه‌های پخش‌شدهٔ کاربران/پهنای‌باند، تک‌ردیف با اسکرول افقی)، ماندن الگوی D9 برای محورهای باز و پنهان‌شدن ردیف bandwidth وقتی باز است، محور چهارم با پیش‌فرض از `PlanInfoModel.Bandwidth`، فیکس بیرون‌زدگی کارت‌ها + tint خانوادهٔ سایدبار. |
 | 37 | [Docs/37-combined-bandwidth-burst.md](37-combined-bandwidth-burst.md) | پهنای‌باند ترکیبی (ایده ۱۰، D1–D10): محور burst فقط در محاسبه‌گر، snapshot فاکتور + ستون Renewal + viewها، limitation ترکیبی User Manager (threshold=پایه/time=20s)، قفل write پیکربندی، حذف چک‌های ۲۵/GB و هاردکد 2M، گارد refresh پیش-burst، seedهای Simorgh 4/8. |
+| 38 | [Docs/38-coreui-ui-unification.md](38-coreui-ui-unification.md) | یکپارچه‌سازی تم CoreUI (TODO:16، D1–D9): ممیزی ۲۸ قالب (چهار الگوی فیلد، `cText` بی‌اثر، `bg-light-*` مرده، hex خام، `getColor`×۷، chrome جدول‌ها)، الگوهای کانونی به تفکیک زمینه (auth=آیکون/مودال=`cLabel`+`cFormControl`/input-group فقط برای واحد و پیشوند/پسوند و اکشن)، قانون رنگ، کامپوننت‌های free بیشتر (callout/btn-check/form-switch/breadcrumb/progress) — **۱۱ فاز اجرایی مستقل که نتیجهٔ هر جلسه در §۵ همان سند ثبت می‌شود؛ فاز ۱۰ ردیف TODO را می‌بندد**. |
 
 ## Read this file when…
 
@@ -81,6 +82,7 @@
 | Render the renewal form's axis rows (ribbon/spread buttons), extend the form with the bandwidth axis, or touch the choice-card styles (overflow fix, sidebar tint) | [36-renewal-axis-ui](36-renewal-axis-ui.md) |
 | Show, take or store a money amount (the Toman unit standard, the hezar-toman users-list column, the bigint balance sums) | [35-money-unit-standard](35-money-unit-standard.md) |
 | Add or read the burst rate (the calculator axis, the invoice/renewal columns, the User Manager limitation, the per-server config lock, the pre-burst refresh guard) | [37-combined-bandwidth-burst](37-combined-bandwidth-burst.md) |
+| Execute one of the 11 CoreUI-unification phases, touch a form/field pattern, a theme color, a table's chrome, a hint, or check which phases already ran | [38-coreui-ui-unification](38-coreui-ui-unification.md) |
 
 ## Related legacy docs
 
