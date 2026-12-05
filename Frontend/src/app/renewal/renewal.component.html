@@ -44,7 +44,9 @@
             <c-card-body class="d-flex">
                 <div class="w-100 mx-5 mb-3">
                     <label>{{ 'renewal.labels.vpn-username' | translate }}</label>
-                    <input class="ltr" cText [(ngModel)]="newAccount.username!" />
+                    <c-input-group class="ltr">
+                        <input cFormControl type="text" [(ngModel)]="newAccount.username!" />
+                    </c-input-group>
                 </div>
             </c-card-body>
             }

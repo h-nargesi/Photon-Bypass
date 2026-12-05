@@ -69,7 +69,7 @@
 
 | فاز | تاریخ | کامیت‌ها | انحراف/یادداشت | تست |
 |---|---|---|---|---|
-| ۱ | — | — | — | — |
+| ۱ | ۲۰۲۶-۱۲-۰۵ | `feat(renewal): coreui input-group for the vpn-username field (Docs/38 phase 1)` | slot پیشوند **ساختاری** است — `@if (usernamePrefix)` با property بی‌منبع ساخته نشد (کد مرده؛ هیچ منبع داده‌ای برای پیشوند وجود ندارد: `usernameSuffic` رجیستر ساختِ client-sideِ خودِ کاربر پنل است و `suggest-username` نام کامل را می‌دهد). پیشوند آینده = یک سطر `cInputGroupText` prepend داخل همین گروه، قرینهٔ append `@suffix` رجیستر. نکتهٔ فرایندی: `InputGroupComponent` باید علاوه بر import ماژول در آرایهٔ `@Component.imports` هم می‌نشست (خطای اول NG0304 همین بود). | `renewal.component.spec.ts` assertion جدید در تست خرید اول (`.input-group input.form-control` + مقدار پیشنهادی)؛ سوئیت کامل: ۳۴۷/۳۴۸ سبز — تنها شکست از-قبل-موجودِ بی‌ربط: `UsersComponent` «each row has exactly one ⋮ toggle…» که کامیت خارجی `a1ba58c` (پیچیدن دکمه‌های اکشن در `div.d-inline-flex`) selector مستقیم `td.actions-cell > button` را شکسته و spec خودش به‌روز نشده — بازتولیدشده در اجرای تنها و بی‌ربط به این فاز؛ تکلیفش در فاز ۱۰/Docs/18 ثبت می‌شود |
 | ۲ | — | — | — | — |
 | ۳ | — | — | — | — |
 | ۴ | — | — | — | — |

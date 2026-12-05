@@ -485,6 +485,14 @@ describe('RenewalComponent', () => {
 
     expect(component.mode).toBe('new-account');
 
+    // Docs/38 phase 1: the vpn-username field is a CoreUI input-group form
+    // control (the no-op cText is gone)
+    await harness.detectChanges();
+    const usernameInput = (harness.fixture.nativeElement as HTMLElement)
+      .querySelector('.input-group input.form-control') as HTMLInputElement | null;
+    expect(usernameInput).not.toBeNull();
+    expect(usernameInput!.value).toBe('main');
+
     // no plan before a realm is picked
     http.expectNone((req) => req.url === '/api/plan/estimate');
 
