@@ -205,89 +205,98 @@
     <button cButtonClose (click)="edit_visible = false"></button>
   </c-modal-header>
   <c-modal-body>
-    <c-input-group class="mb-3">
-      <span cInputGroupText>{{ "management.servers.columns.name" | translate }}</span>
-      <input cFormControl type="text" [(ngModel)]="name" />
-    </c-input-group>
+    <div class="row g-3">
+      <div class="col-md-6">
+        <label cLabel for="serverName">{{ "management.servers.columns.name" | translate }}</label>
+        <input cFormControl id="serverName" type="text" [(ngModel)]="name" />
+      </div>
 
-    <c-input-group class="mb-3 ltr">
-      <span cInputGroupText>{{ "management.servers.columns.ip" | translate }}</span>
-      <input cFormControl type="text" [(ngModel)]="ip_address" placeholder="0.0.0.0" />
-    </c-input-group>
+      <div class="col-md-6">
+        <label cLabel for="serverIp">{{ "management.servers.columns.ip" | translate }}</label>
+        <input cFormControl id="serverIp" class="ltr" type="text" [(ngModel)]="ip_address" placeholder="0.0.0.0" />
+      </div>
 
-    <c-input-group class="mb-3 ltr">
-      <span cInputGroupText>{{ "management.servers.columns.domain" | translate }}</span>
-      <input cFormControl type="text" [(ngModel)]="domain_name" placeholder="server.example.com" />
-    </c-input-group>
+      <div class="col-md-6">
+        <label cLabel for="serverDomain">{{ "management.servers.columns.domain" | translate }}</label>
+        <input cFormControl id="serverDomain" class="ltr" type="text" [(ngModel)]="domain_name"
+          placeholder="server.example.com" />
+      </div>
 
-    <c-input-group class="mb-3">
-      <span cInputGroupText>{{ "management.servers.columns.realm" | translate }}</span>
-      <select cFormControl [(ngModel)]="realm_id">
-        @for (realm of realms; track realm.id) {
-          <option [ngValue]="realm.id">{{ realmLabel(realm) }}</option>
-        }
-      </select>
-    </c-input-group>
+      <div class="col-md-6">
+        <label cLabel for="serverRealm">{{ "management.servers.columns.realm" | translate }}</label>
+        <select cFormControl id="serverRealm" [(ngModel)]="realm_id">
+          @for (realm of realms; track realm.id) {
+            <option [ngValue]="realm.id">{{ realmLabel(realm) }}</option>
+          }
+        </select>
+      </div>
 
-    <c-input-group>
-      <span cInputGroupText>{{ "management.servers.columns.capacity" | translate }}</span>
-      <input cFormControl type="number" step="any" class="digits" [(ngModel)]="capacity_gigabytes" />
-    </c-input-group>
-    <small class="d-block text-body-secondary mb-3">
-      {{ "management.servers.modals.capacity-hint" | translate }}
-    </small>
+      <div class="col-md-6">
+        <label cLabel for="serverCapacity">{{ "management.servers.columns.capacity" | translate }}</label>
+        <input cFormControl id="serverCapacity" type="number" step="any" class="digits" [(ngModel)]="capacity_gigabytes" />
+        <small class="d-block text-body-secondary mt-1">
+          {{ "management.servers.modals.capacity-hint" | translate }}
+        </small>
+      </div>
 
-    @if (is_xui) {
-      <c-input-group class="mb-3">
-        <span cInputGroupText>{{ "management.servers.columns.max-clients" | translate }}</span>
-        <input cFormControl type="number" min="1" class="digits" [(ngModel)]="max_clients" />
-      </c-input-group>
-    }
+      @if (is_xui) {
+        <div class="col-md-6">
+          <label cLabel for="serverMaxClients">{{ "management.servers.columns.max-clients" | translate }}</label>
+          <input cFormControl id="serverMaxClients" type="number" min="1" class="digits" [(ngModel)]="max_clients" />
+        </div>
+      }
 
-    <c-input-group class="mb-3">
-      <span cInputGroupText>{{ "management.servers.columns.os" | translate }}</span>
-      <select cFormControl [(ngModel)]="os_type">
-        @for (os of os_types; track os) {
-          <option [ngValue]="os">{{ osTitle(os) }}</option>
-        }
-      </select>
-    </c-input-group>
+      <div class="col-12">
+        <label cLabel for="serverOs">{{ "management.servers.columns.os" | translate }}</label>
+        <select cFormControl id="serverOs" [(ngModel)]="os_type">
+          @for (os of os_types; track os) {
+            <option [ngValue]="os">{{ osTitle(os) }}</option>
+          }
+        </select>
+      </div>
 
-    <p class="mb-1">{{ "management.servers.columns.features" | translate }}</p>
-    <div class="d-flex flex-wrap gap-3 mb-3">
-      @for (flag of feature_flags; track flag) {
-        <div class="form-check">
-          <input cFormCheckInput class="mt-0" type="checkbox" [id]="'feature' + flag"
-            [(ngModel)]="feature_state[flag]" />
-          <label cFormCheckLabel [for]="'feature' + flag">{{ featureTitle(flag) }}</label>
+      <div class="col-12">
+        <label cLabel>{{ "management.servers.columns.features" | translate }}</label>
+        <div class="d-flex flex-wrap gap-3">
+          @for (flag of feature_flags; track flag) {
+            <div class="form-check">
+              <input cFormCheckInput class="mt-0" type="checkbox" [id]="'feature' + flag"
+                [(ngModel)]="feature_state[flag]" />
+              <label cFormCheckLabel [for]="'feature' + flag">{{ featureTitle(flag) }}</label>
+            </div>
+          }
+        </div>
+      </div>
+
+      @if (edit_id === 0) {
+        <div class="col-12">
+          <small class="d-block text-body-secondary">
+            {{ "management.servers.modals.config-after-create" | translate }}
+          </small>
+        </div>
+      } @else {
+        <div class="col-12">
+          <div class="d-flex flex-wrap align-items-center gap-2 mb-1">
+            <span>{{ "management.servers.transport.label" | translate }}:</span>
+            @if (edit_row; as row) {
+              @if (row.hasConfig) {
+                <c-badge [color]="transportColor(row.transport)">{{ storedTransportTitle(row) }}</c-badge>
+              }
+              <c-badge [textBgColor]="row.hasConfig ? 'success' : 'light'">
+                {{ (row.hasConfig ? "management.servers.has-config" : "management.servers.no-config") | translate }}
+              </c-badge>
+              <button cButton color="light" size="sm" (click)="openConfig(row)">
+                <svg [cIcon]="icons.cilCode" class="me-1"></svg>
+                {{ "management.servers.actions.config" | translate }}
+              </button>
+            }
+          </div>
+          <small class="d-block text-body-secondary">
+            {{ "management.servers.modals.transport-stored" | translate }}
+          </small>
         </div>
       }
     </div>
-
-    @if (edit_id === 0) {
-      <small class="d-block text-body-secondary mb-3">
-        {{ "management.servers.modals.config-after-create" | translate }}
-      </small>
-    } @else {
-      <div class="d-flex flex-wrap align-items-center gap-2 mb-1">
-        <span>{{ "management.servers.transport.label" | translate }}:</span>
-        @if (edit_row; as row) {
-          @if (row.hasConfig) {
-            <c-badge [color]="transportColor(row.transport)">{{ storedTransportTitle(row) }}</c-badge>
-          }
-          <c-badge [textBgColor]="row.hasConfig ? 'success' : 'light'">
-            {{ (row.hasConfig ? "management.servers.has-config" : "management.servers.no-config") | translate }}
-          </c-badge>
-          <button cButton color="light" size="sm" (click)="openConfig(row)">
-            <svg [cIcon]="icons.cilCode" class="me-1"></svg>
-            {{ "management.servers.actions.config" | translate }}
-          </button>
-        }
-      </div>
-      <small class="d-block text-body-secondary mb-3">
-        {{ "management.servers.modals.transport-stored" | translate }}
-      </small>
-    }
   </c-modal-body>
   <c-modal-footer>
     <button cButton color="secondary" (click)="edit_visible = false">
@@ -323,17 +332,17 @@
         <div class="alert alert-warning">{{ "management.servers.modals.config-unreadable" | translate }}</div>
       }
 
-      <c-input-group class="mb-3">
-        <span cInputGroupText>{{ "management.servers.transport.label" | translate }}</span>
-        <select cFormControl [(ngModel)]="transport" (ngModelChange)="onTransportChange()">
+      <div class="mb-3">
+        <label cLabel for="serverTransport">{{ "management.servers.transport.label" | translate }}</label>
+        <select cFormControl id="serverTransport" [(ngModel)]="transport" (ngModelChange)="onTransportChange()">
           @for (option of transports; track option) {
             <option [ngValue]="option">{{ transportTitle(option) }}</option>
           }
         </select>
-      </c-input-group>
+      </div>
 
       <p class="mb-1">{{ "management.servers.modals.config-masked" | translate }}</p>
-      <textarea class="form-control ltr w-100 mb-3" rows="12" [(ngModel)]="config_text" (ngModelChange)="onConfigChange()"
+      <textarea cFormControl class="ltr w-100 mb-3" rows="12" [(ngModel)]="config_text" (ngModelChange)="onConfigChange()"
         [placeholder]="'management.servers.modals.config-placeholder' | translate"></textarea>
 
       <!-- The key row (Docs/20 D5, D14) — the only one: the file is read in the browser, its text
@@ -376,45 +385,50 @@
     <button cButtonClose (click)="realm_edit_visible = false"></button>
   </c-modal-header>
   <c-modal-body>
-    <c-input-group class="mb-3">
-      <span cInputGroupText>{{ "management.servers.columns.name" | translate }}</span>
-      <input cFormControl type="text" [(ngModel)]="realm_name" />
-    </c-input-group>
+    <div class="row g-3">
+      <div class="col-md-6">
+        <label cLabel for="realmName">{{ "management.servers.columns.name" | translate }}</label>
+        <input cFormControl id="realmName" type="text" [(ngModel)]="realm_name" />
+      </div>
 
-    <c-input-group class="mb-1">
-      <span cInputGroupText>{{ "management.servers.realms.columns.title" | translate }}</span>
-      <input cFormControl type="text" [(ngModel)]="realm_title" />
-    </c-input-group>
-    <small class="d-block text-body-secondary mb-3">
-      {{ "management.servers.realms.hints.title" | translate }}
-    </small>
+      <div class="col-md-6">
+        <label cLabel for="realmTitle">{{ "management.servers.realms.columns.title" | translate }}</label>
+        <input cFormControl id="realmTitle" type="text" [(ngModel)]="realm_title" />
+        <small class="d-block text-body-secondary mt-1">
+          {{ "management.servers.realms.hints.title" | translate }}
+        </small>
+      </div>
 
-    <div class="form-check mb-1">
-      <input cFormCheckInput class="mt-0" type="checkbox" id="realm-active" [(ngModel)]="realm_active" />
-      <label cFormCheckLabel for="realm-active">{{ "management.servers.realms.active" | translate }}</label>
+      <div class="col-12">
+        <div class="form-check">
+          <input cFormCheckInput class="mt-0" type="checkbox" id="realm-active" [(ngModel)]="realm_active" />
+          <label cFormCheckLabel for="realm-active">{{ "management.servers.realms.active" | translate }}</label>
+        </div>
+        <small class="d-block text-body-secondary mt-1">
+          {{ "management.servers.realms.hints.active" | translate }}
+        </small>
+      </div>
+
+      <div class="col-md-6">
+        <label cLabel for="realmCapacityMode">{{ "management.servers.realms.columns.capacity" | translate }}</label>
+        <select cFormControl id="realmCapacityMode" [(ngModel)]="realm_capacity_mode">
+          <option value="auto">{{ "management.servers.realms.capacity.auto" | translate }}</option>
+          <option value="manual">{{ "management.servers.realms.capacity.manual" | translate }}</option>
+          <option value="closed">{{ "management.servers.realms.capacity.closed" | translate }}</option>
+        </select>
+        <small class="d-block text-body-secondary mt-1">
+          {{ "management.servers.realms.hints.capacity" | translate }}
+        </small>
+      </div>
+
+      @if (realm_capacity_mode === 'manual') {
+        <div class="col-md-6">
+          <label cLabel for="realmCapacity">{{ "management.servers.columns.capacity" | translate }}</label>
+          <input cFormControl id="realmCapacity" type="number" step="any" min="0" class="digits"
+            [(ngModel)]="realm_capacity_gigabytes" />
+        </div>
+      }
     </div>
-    <small class="d-block text-body-secondary mb-3">
-      {{ "management.servers.realms.hints.active" | translate }}
-    </small>
-
-    <c-input-group class="mb-1">
-      <span cInputGroupText>{{ "management.servers.realms.columns.capacity" | translate }}</span>
-      <select cFormControl [(ngModel)]="realm_capacity_mode">
-        <option value="auto">{{ "management.servers.realms.capacity.auto" | translate }}</option>
-        <option value="manual">{{ "management.servers.realms.capacity.manual" | translate }}</option>
-        <option value="closed">{{ "management.servers.realms.capacity.closed" | translate }}</option>
-      </select>
-    </c-input-group>
-    <small class="d-block text-body-secondary mb-3">
-      {{ "management.servers.realms.hints.capacity" | translate }}
-    </small>
-
-    @if (realm_capacity_mode === 'manual') {
-      <c-input-group class="mb-3">
-        <span cInputGroupText>{{ "management.servers.columns.capacity" | translate }}</span>
-        <input cFormControl type="number" step="any" min="0" class="digits" [(ngModel)]="realm_capacity_gigabytes" />
-      </c-input-group>
-    }
   </c-modal-body>
   <c-modal-footer>
     <button cButton color="secondary" (click)="realm_edit_visible = false">

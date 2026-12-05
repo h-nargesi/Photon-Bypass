@@ -143,6 +143,15 @@ describe('ServersComponent (Docs/20 phase 6)', () => {
     expect(text).not.toContain('تست اتصال همین فرم');
     expect(fixture.nativeElement.querySelectorAll('input[id^="feature"]').length).toBe(component.feature_flags.length);
 
+    // Docs/38 pattern C: every field is a form-label above its form-control, no input-group label
+    const labels = modal.querySelectorAll('label.form-label');
+    expect(modal.querySelectorAll('c-input-group').length).toBe(0);
+    expect(labels.length).toBe(7); // name, ip, domain, realm, capacity, os, features
+    const name_input = modal.querySelector('input[id="serverName"]') as HTMLElement;
+    const name_label = labels[0] as HTMLElement;
+    expect(name_label.getAttribute('for')).toBe('serverName');
+    expect(name_label.getBoundingClientRect().bottom).toBeLessThanOrEqual(name_input.getBoundingClientRect().top);
+
     component.feature_state[ServerFeature.Xui] = true;
     fixture.detectChanges();
     expect(fixture.nativeElement.textContent).toContain('سقف تعداد کاربر');
