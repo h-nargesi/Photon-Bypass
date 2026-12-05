@@ -61,7 +61,7 @@
                             <th mat-header-cell *matHeaderCellDef mat-sort-header>
                                 {{ "history.columns.value" | translate }}
                             </th>
-                            <td mat-cell *matCellDef="let row" class="digits {{ 'bg-light-' + getColor(row.type) }}">
+                            <td mat-cell *matCellDef="let row" class="digits {{ 'text-bg-' + getColor(row.type) }}">
                                 {{ row.value }} {{ row.price == null ? "" : printMoney(row.price) }}
                             </td>
                         </ng-container>

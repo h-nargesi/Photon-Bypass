@@ -3,7 +3,7 @@
 @supports (scrollbar-width: thin) {
   * {
     scrollbar-width: thin;
-    scrollbar-color: #444 transparent;
+    scrollbar-color: var(--cui-gray-800, #323a49) transparent;
   }
 }
 
@@ -19,12 +19,12 @@
 }
 
 ::-webkit-scrollbar-thumb {
-  background: #999;
+  background: var(--cui-gray-600, #6d7d9c);
   border: .15em solid var(--cui-body-bg, #fff);
   border-radius: 100vw;
 }
 
 ::-webkit-scrollbar-thumb:hover {
-  background: #444;
+  background: var(--cui-gray-800, #323a49);
 }
 

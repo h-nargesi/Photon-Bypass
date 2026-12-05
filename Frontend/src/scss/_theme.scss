@@ -1,6 +1,11 @@
 @use "@coreui/coreui/scss/mixins/transition" as *;
 @use "@coreui/coreui/scss/mixins/color-mode" as *;
 
+// brand colors — fixed in light and dark mode (Docs/38 D2: raw hex lives only here)
+:root {
+  --brand-telegram: #26a5e4;
+}
+
 body {
   background-color: var(--cui-tertiary-bg);
 }
