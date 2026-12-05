@@ -45,7 +45,7 @@ ALTER TABLE Invoice ADD
 	ActorId				INT					NULL
 GO
 
--- Burst axis of the quote snapshot (Docs/36): same type as QuoteBandwidth.
+-- Burst axis of the quote snapshot (Docs/37): same type as QuoteBandwidth.
 IF COL_LENGTH('Invoice', 'QuoteBandwidthBurst') IS NULL
 ALTER TABLE Invoice ADD
 	QuoteBandwidthBurst	INT					NULL

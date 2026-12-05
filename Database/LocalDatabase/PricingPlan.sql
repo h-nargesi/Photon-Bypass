@@ -66,7 +66,7 @@ CREATE TABLE PricingPlanRealm (
 )
 GO
 
--- Money unit standard (Docs/35) + burst axis (Docs/36): the calculator emits
+-- Money unit standard (Docs/35) + burst axis (Docs/37): the calculator emits
 -- Toman and carries the burst axis. A database seeded before either change
 -- still carries an older script on its 'website' row (the seed itself is
 -- gone — the plan is created manually, develop 0cdfb4d); the guard matches

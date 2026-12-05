@@ -31,7 +31,7 @@ public sealed record PlanQuote
     public required int? Bandwidth { get; init; }
 
     /// <summary>
-    /// The burst rate above <see cref="Bandwidth"/> (Docs/36 D2): decided only
+    /// The burst rate above <see cref="Bandwidth"/> (Docs/37 D2): decided only
     /// by the calculator — no column on <c>PricingPlan</c>, no user input. Null
     /// means no burst, and a set burst needs its base.
     /// </summary>
@@ -63,6 +63,6 @@ public sealed class PlanCalcInput
 
     public int? StateBandwidth { get; init; }
 
-    /// <summary>State twin of <see cref="StateBandwidth"/> for the burst axis (Docs/36 D8) — never a user input.</summary>
+    /// <summary>State twin of <see cref="StateBandwidth"/> for the burst axis (Docs/37 D8) — never a user input.</summary>
     public int? StateBandwidthBurst { get; init; }
 }

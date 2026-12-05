@@ -24,7 +24,7 @@ public class BillingApplicationTest : UnitLevelServiceInitializer
 
     // The settlement-failure trigger of the revert test: the renewal fails
     // inside the radius sync, after the wallet CAS. The old trigger — the
-    // User Manager 25-multiple check — was removed with its bug (Docs/36).
+    // User Manager 25-multiple check — was removed with its bug (Docs/37).
     private readonly Mock<IAccountRadiusSyncService> radius_moq = new();
 
     protected override void AddClassTestServices(IHostApplicationBuilder builder)

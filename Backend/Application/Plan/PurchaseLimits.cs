@@ -14,7 +14,7 @@ public readonly record struct PurchaseLimits(byte? Users, short? Days, long? Tra
     /// never computed again at settlement. Invoices from before the quote
     /// snapshot (<see cref="InvoiceEntity.PlanId"/> null) still read their
     /// limits from the action's legacy tokens, and both must be complete.
-    /// The legacy action has no burst token (Docs/36 D1): pre-quote invoices
+    /// The legacy action has no burst token (Docs/37 D1): pre-quote invoices
     /// settle without one.
     /// </summary>
     public static PurchaseLimits From(InvoiceEntity invoice, PurchaseAction action)

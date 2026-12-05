@@ -90,7 +90,7 @@ public class UserAccountOverviewModel
 
     public int? RateLimitInMeg { get; set; }
 
-    /// <summary>Burst twin of <see cref="RateLimitInMeg"/> (Docs/36); null = no burst.</summary>
+    /// <summary>Burst twin of <see cref="RateLimitInMeg"/> (Docs/37); null = no burst.</summary>
     public int? RateLimitBurstInMeg { get; set; }
 
     public DateTime? LastConnectTime { get; set; }

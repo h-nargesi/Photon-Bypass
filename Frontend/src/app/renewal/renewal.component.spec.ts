@@ -14,7 +14,7 @@ import { RenewalComponent } from './renewal.component';
 class DummyComponent {}
 
 /// The seeded website plan (PricingPlan.sql): traffic and connections are
-/// constrained, days stay open — the calculator derives them.
+/// constrained, days and bandwidth stay open — the calculator derives them.
 const WEBSITE_PLAN: PlanChoice = {
   id: 1,
   title: 'ترافیکی',
@@ -27,6 +27,17 @@ const WEBSITE_PLAN: PlanChoice = {
   connectionsCeiling: 8,
   bandwidthBase: null,
   bandwidthCeiling: null,
+};
+
+/// Docs/36: a plan constraining the bandwidth axis — the form renders the
+/// fourth axis row and carries the picked Mbps value.
+const BANDWIDTH_PLAN: PlanChoice = {
+  ...WEBSITE_PLAN,
+  id: 2,
+  title: 'باندی',
+  description: 'بسته با پهنای‌باند',
+  bandwidthBase: 10,
+  bandwidthCeiling: 100,
 };
 
 describe('RenewalComponent', () => {
@@ -75,7 +86,7 @@ describe('RenewalComponent', () => {
     );
   }
 
-  function flushPlanInfo(requiresRealmChoice: boolean) {
+  function flushPlanInfo(requiresRealmChoice: boolean, bandwidth?: number) {
     http.expectOne('/api/plan/plan-info?accountId=7').flush(
       {
         code: 200,
@@ -87,6 +98,7 @@ describe('RenewalComponent', () => {
           simultaneousUserCount: 1,
           days: 120,
           gigabytes: 50,
+          bandwidth,
         },
       },
       { status: 200, statusText: 'OK' },
@@ -130,7 +142,12 @@ describe('RenewalComponent', () => {
     );
   }
 
-  async function openRenewal(requiresRealmChoice = false): Promise<[RouterTestingHarness, RenewalComponent]> {
+  async function openRenewal(
+    requiresRealmChoice = false,
+    options: { plans?: PlanChoice[]; planInfoBandwidth?: number; estimateBody?: object } = {},
+  ): Promise<[RouterTestingHarness, RenewalComponent]> {
+    const plans = options.plans ?? [WEBSITE_PLAN];
+
     const harness = await RouterTestingHarness.create();
     const component = await harness.navigateByUrl('/renewal', RenewalComponent);
 
@@ -139,7 +156,7 @@ describe('RenewalComponent', () => {
     flushUser(requiresRealmChoice ? 2 : 0);
     await drain();
 
-    flushPlanInfo(requiresRealmChoice);
+    flushPlanInfo(requiresRealmChoice, options.planInfoBandwidth);
     flushRealms();
     flushPrices();
     await drain();
@@ -151,12 +168,12 @@ describe('RenewalComponent', () => {
 
     // the plan picker loads the account realm's plans and preselects the
     // group's only one (Docs/34 D8)
-    flushPlans(null, [WEBSITE_PLAN]);
+    flushPlans(null, plans);
 
     // the loaded plan triggers an estimate call
-    flushEstimate(230, 100, {
+    flushEstimate(230, 100, options.estimateBody ?? {
       accountId: 7,
-      planId: 1,
+      planId: plans[0].id,
       gigabytes: 50,
       simultaneousUserCount: 1,
     });
@@ -229,11 +246,51 @@ describe('RenewalComponent', () => {
     expect(component.color).toBe('primary');
   });
 
-  it('changing a constrained axis calls estimate and shows the computed cost', async () => {
-    const [, component] = await openRenewal();
+  it('the traffic axis renders as a range and the users axis as spread buttons (Docs/36)', async () => {
+    const [harness] = await openRenewal();
+    await harness.detectChanges();
 
-    component.selectedTraffic = 75;
-    component.setTraffic();
+    const element = harness.fixture.nativeElement as HTMLElement;
+
+    // traffic steps by the plan base (25) from 25 to the 300 GB ceiling
+    const traffic = element.querySelector<HTMLInputElement>('#traffic-range')!;
+    expect(traffic.type).toBe('range');
+    expect(traffic.classList).toContain('range-warning');
+    expect(traffic.min).toBe('25');
+    expect(traffic.max).toBe('300');
+    expect(traffic.step).toBe('25');
+    expect(traffic.value).toBe('50');
+
+    // days stay open on this plan, so they keep the muted strip
+    expect(element.querySelector('#days-range')).toBeNull();
+
+    // the users axis renders its 8 options as spread buttons
+    const spread_buttons = element.querySelectorAll('.axis-row:not(.ribbon) button.axis-button');
+    expect(spread_buttons.length).toBe(8);
+  });
+
+  it('an open axis renders the muted strip with the computed value (Docs/34 D9)', async () => {
+    const [harness] = await openRenewal();
+    await harness.detectChanges();
+
+    const element = harness.fixture.nativeElement as HTMLElement;
+
+    // the website plan leaves days open: the calculator's 100 days shows
+    // on the strip, no pickable option exists for it
+    const strips = Array.from(element.querySelectorAll<HTMLElement>('.axis-open'));
+    expect(strips.length).toBe(1);
+    expect(strips[0].textContent?.trim()).toContain('100 روز');
+  });
+
+  it('moving the traffic range picks that step and quotes on it', async () => {
+    const [harness, component] = await openRenewal();
+    await harness.detectChanges();
+
+    const element = harness.fixture.nativeElement as HTMLElement;
+    const traffic = element.querySelector<HTMLInputElement>('#traffic-range')!;
+    traffic.value = '75';
+    traffic.dispatchEvent(new Event('input'));
+    await harness.detectChanges();
 
     flushEstimate(310, 100, {
       accountId: 7,
@@ -247,24 +304,6 @@ describe('RenewalComponent', () => {
     expect(component.color).toBe('primary');
   });
 
-  it('an open axis stays disabled and displays the computed value (Docs/34 D9)', async () => {
-    const [harness, component] = await openRenewal();
-
-    await harness.detectChanges();
-
-    const element = harness.fixture.nativeElement as HTMLElement;
-    const selects = Array.from(element.querySelectorAll<HTMLSelectElement>('select'));
-
-    const time_select = selects[1];
-    expect(time_select.disabled).toBeTrue();
-    expect(time_select.textContent?.trim()).toContain('100 روز');
-
-    // the traffic axis stays enabled with the plan's options
-    const traffic_select = selects[0];
-    expect(traffic_select.disabled).toBeFalse();
-    expect(Array.from(traffic_select.querySelectorAll('option')).length).toBe(13);
-  });
-
   it('submit posts the renewal with the plan and its constrained axes only', async () => {
     const [harness, component] = await openRenewal();
 
@@ -273,8 +312,8 @@ describe('RenewalComponent', () => {
     const request = http.expectOne(
       req => req.method === 'POST' && req.url === '/api/plan/renewal',
     );
-    // Docs/29/32: the renewal request carries no user-level target, no open
-    // axis — only the plan and the axes it constrains
+    // Docs/29/32/36: the renewal request carries no user-level target, no
+    // open axis — only the plan and the axes it constrains
     expect(request.request.body).toEqual({
       accountId: 7,
       planId: 1,
@@ -291,6 +330,122 @@ describe('RenewalComponent', () => {
 
     expect(router.url).toBe('/payment?invoice=9012');
     expect(component.submitting).toBeFalse();
+  });
+
+  it('a bandwidth-constrained plan renders the fourth axis seeded from the account (Docs/36)', async () => {
+    const [harness, component] = await openRenewal(false, {
+      plans: [BANDWIDTH_PLAN],
+      planInfoBandwidth: 40,
+      estimateBody: {
+        accountId: 7,
+        planId: 2,
+        gigabytes: 50,
+        simultaneousUserCount: 1,
+        bandwidth: 40,
+      },
+    });
+    await harness.detectChanges();
+
+    const element = harness.fixture.nativeElement as HTMLElement;
+
+    expect(component.bandwidthConstrained).toBeTrue();
+    expect(component.bandwidthOptions).toEqual([10, 20, 30, 40, 50, 60, 70, 80, 90, 100]);
+
+    // the account's current 40 Mbps seeds the axis (Docs/34 D9)
+    expect(component.selectedBandwidth).toBe(40);
+
+    // the fourth axis renders under its own label and both spread rows
+    // show their picks
+    const labels = Array.from(element.querySelectorAll('label')).map(label => label.textContent?.trim());
+    expect(labels).toContain('پهنای‌باند:');
+    const picked = Array.from(element.querySelectorAll<HTMLButtonElement>('.axis-row:not(.ribbon) button.axis-button.selected'))
+      .map(button => button.textContent?.trim());
+    expect(picked).toContain('40');
+    expect(picked).toContain('1');
+  });
+
+  it('picking a bandwidth option quotes on it', async () => {
+    const [harness, component] = await openRenewal(false, {
+      plans: [BANDWIDTH_PLAN],
+      estimateBody: {
+        accountId: 7,
+        planId: 2,
+        gigabytes: 50,
+        simultaneousUserCount: 1,
+        bandwidth: 10,
+      },
+    });
+    await harness.detectChanges();
+
+    // no plan-info bandwidth: the axis default is the plan's base
+    expect(component.selectedBandwidth).toBe(10);
+
+    const element = harness.fixture.nativeElement as HTMLElement;
+    const option = Array.from(element.querySelectorAll<HTMLButtonElement>('.axis-row:not(.ribbon) button.axis-button'))
+      .find(button => button.textContent?.trim() === '60')!;
+    option.click();
+
+    flushEstimate(410, 100, {
+      accountId: 7,
+      planId: 2,
+      gigabytes: 50,
+      simultaneousUserCount: 1,
+      bandwidth: 60,
+    });
+
+    expect(component.renewal.bandwidth).toBe(60);
+    expect(component.cost).toBe(printMoney(410));
+  });
+
+  it('the renewal payload carries the picked bandwidth axis (Docs/36)', async () => {
+    const [harness, component] = await openRenewal(false, {
+      plans: [BANDWIDTH_PLAN],
+      planInfoBandwidth: 40,
+      estimateBody: {
+        accountId: 7,
+        planId: 2,
+        gigabytes: 50,
+        simultaneousUserCount: 1,
+        bandwidth: 40,
+      },
+    });
+
+    component.submit();
+
+    const request = http.expectOne(
+      req => req.method === 'POST' && req.url === '/api/plan/renewal',
+    );
+    expect(request.request.body).toEqual({
+      accountId: 7,
+      planId: 2,
+      gigabytes: 50,
+      simultaneousUserCount: 1,
+      bandwidth: 40,
+    });
+
+    request.flush(
+      { code: 200, data: { invoiceCode: 9016, currentPrice: 230 } },
+      { status: 200, statusText: 'OK' },
+    );
+    await new Promise(resolve => setTimeout(resolve, 0));
+    await harness.fixture.whenStable();
+
+    expect(router.url).toBe('/payment?invoice=9016');
+  });
+
+  it('an open bandwidth axis renders no row and stays out of the payloads (Docs/36)', async () => {
+    const [harness, component] = await openRenewal();
+    await harness.detectChanges();
+
+    const element = harness.fixture.nativeElement as HTMLElement;
+
+    expect(component.bandwidthConstrained).toBeFalse();
+    expect(component.bandwidthOptions).toEqual([]);
+
+    // the axis form label never renders — only the plan card mentions the
+    // open axis in its range line
+    const labels = Array.from(element.querySelectorAll('label')).map(label => label.textContent?.trim());
+    expect(labels).not.toContain('پهنای‌باند:');
   });
 
   it('a first purchase estimates and submits with the realm and the plan (no account)', async () => {
@@ -621,10 +776,12 @@ describe('RenewalComponent', () => {
 
     expect(plan_card.textContent).toContain('ترافیکی');
     expect(plan_card.textContent).toContain('بسته ترافیک وب‌سایت');
-    // the website plan: traffic and users constrained, days open (Docs/34 D7)
+    // the website plan: traffic and users constrained, days and bandwidth
+    // open (Docs/34 D7, Docs/36)
     expect(plan_card.textContent).toContain('مدت: طبق پلن');
     expect(plan_card.textContent).toContain('ترافیک: ۲۵ GB تا ۳۰۰ GB');
     expect(plan_card.textContent).toContain('کاربر همزمان: 1 تا 8');
+    expect(plan_card.textContent).toContain('پهنای‌باند: طبق پلن');
   });
 
   it('submit is ignored while a renewal request is in flight (double-submit)', async () => {

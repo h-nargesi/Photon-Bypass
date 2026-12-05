@@ -91,7 +91,7 @@ public class RenewalRepositoryTest : OutSourceLevelServiceInitializer
         };
         await wallet_repo.Save(debit);
 
-        // the burst column (Docs/36): a TINYINT NULL that must survive the
+        // the burst column (Docs/37): a TINYINT NULL that must survive the
         // round trip — NULL meaning no burst
         await renewal_repo.Save(new RenewalEntity
         {

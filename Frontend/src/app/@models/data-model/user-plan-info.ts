@@ -22,8 +22,8 @@ export interface RenewalRequest {
   days?: number;
   gigabytes?: number;
   simultaneousUserCount?: number;
-  /// Docs/29: bandwidth limit in Mbps, and the chosen plan when the pricing
-  /// group offers more than one (the form does not send bandwidth yet).
+  /// Docs/36: bandwidth limit in Mbps — sent when the plan constrains the
+  /// axis, absent when the calculator decides it.
   bandwidth?: number;
   planId?: number;
 }
@@ -76,6 +76,9 @@ export interface PlanInfo {
   days: number;
   gigabytes: number;
   simultaneousUserCount: number;
+  /// Docs/36: the account's current rate limit in Mbps — the bandwidth
+  /// axis default when the plan constrains the axis.
+  bandwidth?: number | null;
   kind?: string | null;
   supportsOvpnCert?: boolean | null;
   supportsPasswordChange?: boolean | null;

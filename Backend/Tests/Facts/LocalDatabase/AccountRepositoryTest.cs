@@ -510,7 +510,7 @@ public class AccountRepositoryTest : OutSourceLevelServiceInitializer
         });
 
         // TotalPlanState repeats the burst column at every nesting level;
-        // PlanState and both overview reads must carry it (Docs/36)
+        // PlanState and both overview reads must carry it (Docs/37)
         var state = await provider.GetRequiredService<IPlanStateRepository>().GetPlanState(seeded.Account.Id);
 
         Assert.NotNull(state);

@@ -278,7 +278,7 @@ public class SyncUserActiveInactiveRemoveTest : OutSourceLevelServiceInitializer
         };
 
         // 40G is not a multiple of 25 — the removed adapter checks used to
-        // break this settlement right after the wallet CAS (Docs/36 bug 1)
+        // break this settlement right after the wallet CAS (Docs/37 bug 1)
         var renewal = new RenewalEntity
         {
             SimultaneousUser = 1,
@@ -295,7 +295,7 @@ public class SyncUserActiveInactiveRemoveTest : OutSourceLevelServiceInitializer
         using var connection = await handler.ConnectTo(Server);
 
         // the speed limitation carries the requested rate, not the old "2M"
-        // hardcode (Docs/36 bug 2) — RouterOS prints it back in its own
+        // hardcode (Docs/37 bug 2) — RouterOS prints it back in its own
         // canonical unit, so the value is compared, not the raw string
         Assert.True(connection.GetRateLimit(renewal.RateLimitInMeg.Value, renewal.RateLimitBurstInMeg, out var speed_limitation));
         Assert.NotNull(speed_limitation);
@@ -334,7 +334,7 @@ public class SyncUserActiveInactiveRemoveTest : OutSourceLevelServiceInitializer
         };
 
         // base 4 / burst 8: the shape of the operator's limit-speed-open-8to4
-        // row in Architecture/limitation-14050913-example.rsc (Docs/36 D6)
+        // row in Architecture/limitation-14050913-example.rsc (Docs/37 D6)
         var renewal = new RenewalEntity
         {
             SimultaneousUser = 1,

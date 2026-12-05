@@ -5,7 +5,7 @@ namespace PhotonBypass.Domain.Plan;
 /// Price is the catalog formula that used to live on the default price row,
 /// in Toman (Docs/35 money unit standard). A traffic axis the plan leaves
 /// open comes back null (unlimited), never a zero-byte quota. The burst axis
-/// is carried for the contract (Docs/36 D2) but the website plan has none:
+/// is carried for the contract (Docs/37 D2) but the website plan has none:
 /// null, like every pre-burst script's implicit value. The plan row is
 /// created manually (the SQL seed is gone), and the one SQL copy — the
 /// guarded refresh in <c>Database/LocalDatabase/PricingPlan.sql</c> — is

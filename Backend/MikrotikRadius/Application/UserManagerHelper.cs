@@ -10,7 +10,7 @@ namespace PhotonBypass.Mikrotik.Radius.Application;
 public static class UserManagerHelper
 {
     /// <summary>
-    /// D6 (Docs/36): the burst window, mirroring the operator's
+    /// D6 (Docs/37): the burst window, mirroring the operator's
     /// <c>limit-speed-open-8to4</c> row in
     /// <c>Architecture/limitation-14050913-example.rsc</c>.
     /// </summary>
@@ -37,7 +37,7 @@ public static class UserManagerHelper
 
     public static bool GetProfile(this ITikConnection connection, int? days, long? traffic, int? rate, int? burst, out ProfileModel profile)
     {
-        // D3 (Docs/36): names come from the decisive byte value — no whole-GB
+        // D3 (Docs/37): names come from the decisive byte value — no whole-GB
         // or 25-multiple requirement, no two byte values on one name
         var profile_name = "profile";
 
@@ -55,7 +55,7 @@ public static class UserManagerHelper
         {
             profile_name += $"-{rate.Value}M";
 
-            // D1 (Docs/36): the burst rides the profile name after its base
+            // D1 (Docs/37): the burst rides the profile name after its base
             if (burst.HasValue)
             {
                 profile_name += $"-{burst.Value}M";
@@ -184,7 +184,7 @@ public static class UserManagerHelper
 
     public static bool GetRateLimit(this ITikConnection connection, int rate, int? burst, out LimitationModel limitation)
     {
-        // D2/D6 (Docs/36): the burst never changes the base — same rate
+        // D2/D6 (Docs/37): the burst never changes the base — same rate
         // fields, plus burst = rate, threshold = base, time = 20s; the
         // symmetric rx/tx of the operator's open-8to4 row
         var limitation_name = $"limit-speed-{rate}M" + (burst.HasValue ? $"-{burst.Value}M" : string.Empty);

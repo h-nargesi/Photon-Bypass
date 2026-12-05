@@ -157,7 +157,7 @@ public class BillingP2Test : OutSourceLevelServiceInitializer
 
         // Docs/29: the quote is written once at issue time; NULL axes are
         // unlimited and must come back as NULL, never as 0. The burst twin
-        // rides the same snapshot (Docs/36) — an ordinary read must return
+        // rides the same snapshot (Docs/37) — an ordinary read must return
         // it (ReadColumns), never null it out
         Assert.Equal(1, await invoice_repo.Insert(new InvoiceEntity
         {

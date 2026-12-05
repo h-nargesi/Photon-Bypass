@@ -6,12 +6,12 @@ import { Subject, catchError, EMPTY, switchMap } from 'rxjs';
 import {
   BorderDirective,
   ButtonDirective,
+  FormControlDirective,
   CardBodyComponent,
   CardComponent,
   CardFooterComponent,
   CardHeaderComponent,
   ColComponent,
-  FormSelectDirective,
   PlaceholderAnimationDirective,
   PlaceholderDirective,
   RowComponent,
@@ -37,6 +37,7 @@ import {
   UserService,
 } from '../@services';
 import { ChoiceCard, ChoiceCardsComponent } from '../@components/choice-cards/choice-cards.component';
+import { AxisButtonsComponent } from '../@components/axis-buttons/axis-buttons.component';
 import { RenewalService } from './renewal.service';
 
 /// An axis is constrained only when its base and ceiling are both set
@@ -61,6 +62,20 @@ function axisOptions(base?: number | null, ceiling?: number | null, cap: number 
   return options;
 }
 
+/// The same multiples, as the min/max/step of a range input. The steps stay
+/// the plan's base, so the slider can only land on a value the request accepts.
+type AxisRange = { min: number; max: number; step: number };
+
+function axisRange(options: number[]): AxisRange | undefined {
+  if (options.length < 1) return undefined;
+
+  return {
+    min: options[0],
+    max: options[options.length - 1],
+    step: options.length > 1 ? options[1] - options[0] : 1,
+  };
+}
+
 @Component({
   selector: 'app-renewal',
   imports: [
@@ -74,11 +89,12 @@ function axisOptions(base?: number | null, ceiling?: number | null, cap: number 
     CardFooterComponent,
     ButtonDirective,
     BorderDirective,
-    FormSelectDirective,
+    FormControlDirective,
     PlaceholderDirective,
     PlaceholderAnimationDirective,
     TranslationPipe,
     ChoiceCardsComponent,
+    AxisButtonsComponent,
   ],
   templateUrl: './renewal.component.html',
   styleUrl: './renewal.component.scss',
@@ -96,6 +112,7 @@ export class RenewalComponent implements OnInit {
   selectedTime = 0;
   selectedTraffic = 0;
   selectedUserCount = 0;
+  selectedBandwidth = 0;
   cost: string = '--';
 
   renewal = {} as RenewalRequest;
@@ -123,7 +140,7 @@ export class RenewalComponent implements OnInit {
   estimate?: EstimateResult;
 
   /// The account's last plan values (plan-info) — the axis defaults.
-  private last_plan?: Pick<PlanInfo, 'days' | 'gigabytes' | 'simultaneousUserCount'>;
+  private last_plan?: Pick<PlanInfo, 'days' | 'gigabytes' | 'simultaneousUserCount' | 'bandwidth'>;
 
   private readonly estimate$ = new Subject<RenewalRequest>();
 
@@ -177,6 +194,13 @@ export class RenewalComponent implements OnInit {
     return constrained(this.selectedPlan?.connectionsBase, this.selectedPlan?.connectionsCeiling);
   }
 
+  /// Docs/36: the bandwidth axis is the fourth purchase axis — Mbps
+  /// integers, no unit conversion and no request-type cap (1..255 by the
+  /// calculator contract).
+  get bandwidthConstrained(): boolean {
+    return constrained(this.selectedPlan?.bandwidthBase, this.selectedPlan?.bandwidthCeiling);
+  }
+
   get daysOptions(): number[] {
     return axisOptions(this.selectedPlan?.daysBase, this.selectedPlan?.daysCeiling);
   }
@@ -189,8 +213,22 @@ export class RenewalComponent implements OnInit {
     );
   }
 
+  /// Traffic and duration use the template's range input; the other axes stay
+  /// button rows because their option lists are short.
+  get trafficRange(): AxisRange | undefined {
+    return axisRange(this.trafficOptions);
+  }
+
+  get daysRange(): AxisRange | undefined {
+    return axisRange(this.daysOptions);
+  }
+
   get usersOptions(): number[] {
     return axisOptions(this.selectedPlan?.connectionsBase, this.selectedPlan?.connectionsCeiling);
+  }
+
+  get bandwidthOptions(): number[] {
+    return axisOptions(this.selectedPlan?.bandwidthBase, this.selectedPlan?.bandwidthCeiling);
   }
 
   /// The disabled menu of an open axis shows the calculator's value once the
@@ -237,7 +275,8 @@ export class RenewalComponent implements OnInit {
       !!this.selectedPlan &&
       (!this.daysConstrained || !!this.renewal.days) &&
       (!this.trafficConstrained || !!this.renewal.gigabytes) &&
-      (!this.usersConstrained || !!this.renewal.simultaneousUserCount)
+      (!this.usersConstrained || !!this.renewal.simultaneousUserCount) &&
+      (!this.bandwidthConstrained || !!this.renewal.bandwidth)
     );
   }
 
@@ -348,28 +387,41 @@ export class RenewalComponent implements OnInit {
     this.selectedTime = this.axisDefault(this.daysOptions, this.last_plan?.days);
     this.selectedTraffic = this.axisDefault(this.trafficOptions, this.last_plan?.gigabytes);
     this.selectedUserCount = this.axisDefault(this.usersOptions, this.last_plan?.simultaneousUserCount);
+    this.selectedBandwidth = this.axisDefault(this.bandwidthOptions, this.last_plan?.bandwidth);
 
     this.syncAxisValues();
     this.fetchEstimate();
   }
 
-  setTime() {
-    if (!this.daysConstrained || this.selectedTime === 0 || this.renewal.days === this.selectedTime) return;
+  /// The axis rows report their clicked option (Docs/36); the guards of the
+  /// old selects stay — an open axis or a repeated pick changes nothing.
+  setTime(value: number) {
+    if (!this.daysConstrained || value === 0 || this.renewal.days === value) return;
+    this.selectedTime = value;
     this.color = 'primary';
-    this.renewal.days = this.selectedTime;
+    this.renewal.days = value;
     this.fetchEstimate();
   }
 
-  setTraffic() {
-    if (!this.trafficConstrained || this.selectedTraffic === 0 || this.renewal.gigabytes === this.selectedTraffic) return;
+  setTraffic(value: number) {
+    if (!this.trafficConstrained || value === 0 || this.renewal.gigabytes === value) return;
+    this.selectedTraffic = value;
     this.color = 'primary';
-    this.renewal.gigabytes = this.selectedTraffic;
+    this.renewal.gigabytes = value;
     this.fetchEstimate();
   }
 
-  setUserCount() {
-    if (!this.usersConstrained || this.selectedUserCount === 0 || this.renewal.simultaneousUserCount === this.selectedUserCount) return;
-    this.renewal.simultaneousUserCount = this.selectedUserCount;
+  setUserCount(value: number) {
+    if (!this.usersConstrained || value === 0 || this.renewal.simultaneousUserCount === value) return;
+    this.selectedUserCount = value;
+    this.renewal.simultaneousUserCount = value;
+    this.fetchEstimate();
+  }
+
+  setBandwidth(value: number) {
+    if (!this.bandwidthConstrained || value === 0 || this.renewal.bandwidth === value) return;
+    this.selectedBandwidth = value;
+    this.renewal.bandwidth = value;
     this.fetchEstimate();
   }
 
@@ -403,6 +455,7 @@ export class RenewalComponent implements OnInit {
       days: this.renewal.days,
       gigabytes: this.renewal.gigabytes,
       simultaneousUserCount: this.renewal.simultaneousUserCount,
+      bandwidth: this.renewal.bandwidth,
       planId: this.selectedPlan?.id,
     });
 
@@ -453,6 +506,7 @@ export class RenewalComponent implements OnInit {
     this.renewal.days = this.daysConstrained ? this.selectedTime : undefined;
     this.renewal.gigabytes = this.trafficConstrained ? this.selectedTraffic : undefined;
     this.renewal.simultaneousUserCount = this.usersConstrained ? this.selectedUserCount : undefined;
+    this.renewal.bandwidth = this.bandwidthConstrained ? this.selectedBandwidth : undefined;
   }
 
   private fetchEstimate() {
@@ -482,6 +536,7 @@ export class RenewalComponent implements OnInit {
       days: this.renewal.days,
       gigabytes: this.renewal.gigabytes,
       simultaneousUserCount: this.renewal.simultaneousUserCount,
+      bandwidth: this.renewal.bandwidth,
     };
 
     return RenewalComponent.withoutUndefined(
@@ -506,6 +561,7 @@ export class RenewalComponent implements OnInit {
         days: plan.days,
         gigabytes: plan.gigabytes,
         simultaneousUserCount: plan.simultaneousUserCount,
+        bandwidth: plan.bandwidth,
       };
 
       if (this.requiresRealmChoice) {
@@ -546,6 +602,7 @@ export class RenewalComponent implements OnInit {
     this.selectedTime = 0;
     this.selectedTraffic = 0;
     this.selectedUserCount = 0;
+    this.selectedBandwidth = 0;
   }
 
   private loadPrices() {
@@ -568,10 +625,15 @@ export class RenewalComponent implements OnInit {
       ? `${plan.connectionsBase} تا ${plan.connectionsCeiling}`
       : open;
 
+    const bandwidth = constrained(plan.bandwidthBase, plan.bandwidthCeiling)
+      ? `${plan.bandwidthBase} تا ${plan.bandwidthCeiling}`
+      : open;
+
     return [
       this.translation.translate('renewal.plan.range.days', [days]),
       this.translation.translate('renewal.plan.range.traffic', [traffic]),
       this.translation.translate('renewal.plan.range.users', [users]),
+      this.translation.translate('renewal.plan.range.bandwidth', [bandwidth]),
     ];
   }
 }

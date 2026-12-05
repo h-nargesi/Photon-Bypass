@@ -32,6 +32,9 @@ public class PlanInfoModel
 
     public int? SimultaneousUserCount { get; init; }
 
+    /// <summary>Bandwidth limit in Mbps — the renewal form's axis default when the plan constrains the axis (Docs/36).</summary>
+    public int? Bandwidth { get; init; }
+
     public string? Kind { get; init; }
 
     public bool? SupportsOvpnCert { get; init; }

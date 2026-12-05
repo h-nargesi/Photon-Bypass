@@ -351,7 +351,7 @@ describe('PlansComponent', () => {
     component.run_test();
 
     const request = http.expectOne((req) => req.method === 'POST' && req.url === '/api/pricing-plan/test');
-    // a combined plan (Docs/36): base 4 / burst 8
+    // a combined plan (Docs/37): base 4 / burst 8
     request.flush(
       { code: 200, data: { price: 120_000, days: 30, bandwidth: 4, bandwidthBurst: 8 } },
       ok,

@@ -30,7 +30,7 @@ public class PlanStateEntity : IRenewalEntity, IBaseEntity
 
     public int? RateLimitInMeg { get; set; }
 
-    /// <summary>Burst twin of <see cref="RateLimitInMeg"/> from the renewal (Docs/36); NULL = no burst.</summary>
+    /// <summary>Burst twin of <see cref="RateLimitInMeg"/> from the renewal (Docs/37); NULL = no burst.</summary>
     public int? RateLimitBurstInMeg { get; set; }
 
     // Last Usage Info

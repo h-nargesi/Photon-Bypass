@@ -211,6 +211,7 @@ public class PlanApplicationTest : UnitLevelServiceInitializer
         Assert.Null(plan_state.Data.SimultaneousUserCount);
         Assert.Null(plan_state.Data.Days);
         Assert.Null(plan_state.Data.Gigabytes);
+        Assert.Null(plan_state.Data.Bandwidth);
         Assert.Null(plan_state.Data.Kind);
         Assert.Null(plan_state.Data.SupportsOvpnCert);
         Assert.Null(plan_state.Data.SupportsPasswordChange);
@@ -222,6 +223,12 @@ public class PlanApplicationTest : UnitLevelServiceInitializer
     {
         using var scope = App.Services.CreateScope();
         var plan_app = scope.ServiceProvider.GetRequiredService<IPlanApplication>();
+        var plan_state_moq = scope.ServiceProvider.GetRequiredService<PlanStateRepositoryMoq>();
+
+        // Docs/36: the account's current rate limit becomes the bandwidth
+        // axis default of the renewal form
+        plan_state_moq.Data[99].RateLimitInMeg = 40;
+
         var plan_state = await plan_app.GetPlanInfo(99);
 
         Assert.NotNull(plan_state);
@@ -230,6 +237,7 @@ public class PlanApplicationTest : UnitLevelServiceInitializer
         Assert.Equal(1, plan_state.Data.SimultaneousUserCount);
         Assert.Equal(120, plan_state.Data.Days);
         Assert.Equal(1, plan_state.Data.Gigabytes);
+        Assert.Equal(40, plan_state.Data.Bandwidth);
         Assert.Equal("usermanager", plan_state.Data.Kind);
         Assert.True(plan_state.Data.SupportsOvpnCert);
         Assert.True(plan_state.Data.SupportsPasswordChange);
@@ -596,7 +604,7 @@ public class PlanApplicationTest : UnitLevelServiceInitializer
     private const int BurstPlanId = 31;
 
     /// <summary>
-    /// A burst plan (Docs/36 D2): the picker takes the base (4 or 8), the
+    /// A burst plan (Docs/37 D2): the picker takes the base (4 or 8), the
     /// burst is decided by the calculator alone — never a form input.
     /// </summary>
     private static void AddBurstPlan(IServiceProvider provider)
@@ -1244,7 +1252,7 @@ public class PlanApplicationTest : UnitLevelServiceInitializer
         Assert.Equal((short?)30, renewal.TimeLimitInDays);
         Assert.Equal(50 * StaticValues.BytesInGigLong, renewal.TrafficLimit);
         Assert.Null(renewal.RateLimitInMeg);
-        // the legacy action has no burst token (Docs/36 D1): pre-quote
+        // the legacy action has no burst token (Docs/37 D1): pre-quote
         // invoices settle without one
         Assert.Null(renewal.RateLimitBurstInMeg);
         Assert.Contains(wallet_moq.Data[99], w => w.InvoiceCode == 7002 && w.Direction == BalanceDirection.Debit && w.Amount == 300);
@@ -1453,7 +1461,7 @@ public class PlanApplicationTest : UnitLevelServiceInitializer
 
         // the invoice NewAccount issued carries the quote (Docs/29): 25GB/1u
         // prices as 60 + 30 - 0 = 90 days on the website formula, and the
-        // burst axis travels with its base (Docs/36)
+        // burst axis travels with its base (Docs/37)
         scope.ServiceProvider.GetRequiredService<InvoiceRepositoryMoq>().Data.Add(new InvoiceEntity
         {
             Code = 555,

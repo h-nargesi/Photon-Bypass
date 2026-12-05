@@ -228,7 +228,7 @@ public class PriceCalculatorTest : UnitLevelServiceInitializer
         "Price = 1, Days = null, Connections = null, TrafficBytes = 0, Bandwidth = null, BandwidthBurst = null",
         // Renewal.RateLimitInMeg is TINYINT
         "Price = 1, Days = null, Connections = null, TrafficBytes = null, Bandwidth = 256, BandwidthBurst = null",
-        // a burst only exists on top of a base and never below or beyond it (Docs/36 D2)
+        // a burst only exists on top of a base and never below or beyond it (Docs/37 D2)
         "Price = 1, Days = null, Connections = null, TrafficBytes = null, Bandwidth = null, BandwidthBurst = 8",
         "Price = 1, Days = null, Connections = null, TrafficBytes = null, Bandwidth = 8, BandwidthBurst = 4",
         "Price = 1, Days = null, Connections = null, TrafficBytes = null, Bandwidth = 4, BandwidthBurst = 256",
@@ -357,7 +357,7 @@ public class PriceCalculatorTest : UnitLevelServiceInitializer
         Assert.Equal((byte)3, quote.Connections);
         Assert.Equal(25L * 1073741824, quote.TrafficBytes);
         Assert.Equal(10, quote.Bandwidth);
-        // the state burst axis reaches the script (Docs/36 D8)
+        // the state burst axis reaches the script (Docs/37 D8)
         Assert.Equal(12, quote.BandwidthBurst);
         // the host stamps the plan id, never the script
         Assert.Equal(77, quote.PlanId);

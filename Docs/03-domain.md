@@ -1,6 +1,6 @@
 # Docs/03-domain.md — Domain model & rules
 
-> **English summary**: The `Domain` project holds entities (mapped to MSSQL tables), enums (mostly `[Flags]`), pure-static business helpers (`AccountBusiness`, `RenewalBusiness`, `PlanStateBusiness`, `WalletBusiness`), and stable repository/service interfaces. It references nothing outward. This file is the reference for entity↔table, enum values, and the exact business rules (time multiples of 30, deactivation thresholds 7/40 days; the traffic 25-multiple rule was removed with the burst change, Docs/36 D3).
+> **English summary**: The `Domain` project holds entities (mapped to MSSQL tables), enums (mostly `[Flags]`), pure-static business helpers (`AccountBusiness`, `RenewalBusiness`, `PlanStateBusiness`, `WalletBusiness`), and stable repository/service interfaces. It references nothing outward. This file is the reference for entity↔table, enum values, and the exact business rules (time multiples of 30, deactivation thresholds 7/40 days; the traffic 25-multiple rule was removed with the burst change, Docs/37 D3).
 
 ## Entities (نهادها)
 
@@ -13,8 +13,8 @@
 | `Domain/Account/Entity/WalletEntity.cs` | `Wallet` | Account | کیف پول؛ `Direction` (Credit/Debit)، `Status`، `InvoiceCode`، `Action` (رشته‌ی تمدید تعویق‌یافته). |
 | `Domain/Account/Entity/HistoryEntity.cs` | `History` | Account | لاگ رویدادها روی یک target. |
 | `Domain/Account/Entity/ResetPassEntity.cs` | `ResetPassword` | Account | توکن فراموشی پسورد. |
-| `Domain/Plan/Entity/RenewalEntity.cs` | `Renewal` | Plan | یک تمدید؛ `IRenewalEntity` را پیاده می‌کند. `RateLimitInMeg`/`RateLimitBurstInMeg` (TINYINT NULL) جفت پایه/burst پهنای‌باندند؛ NULL یعنی نامحدود/بی-burst (Docs/36 D1). |
-| `Domain/Plan/Entity/PlanStateEntity.cs` | `PlanState` | Plan | **view-based** (از `TotalPlanState` خوانده می‌شود)؛ خواص محاسباتی دارد؛ `RateLimitBurstInMeg` از view می‌آید (Docs/36). |
+| `Domain/Plan/Entity/RenewalEntity.cs` | `Renewal` | Plan | یک تمدید؛ `IRenewalEntity` را پیاده می‌کند. `RateLimitInMeg`/`RateLimitBurstInMeg` (TINYINT NULL) جفت پایه/burst پهنای‌باندند؛ NULL یعنی نامحدود/بی-burst (Docs/37 D1). |
+| `Domain/Plan/Entity/PlanStateEntity.cs` | `PlanState` | Plan | **view-based** (از `TotalPlanState` خوانده می‌شود)؛ خواص محاسباتی دارد؛ `RateLimitBurstInMeg` از view می‌آید (Docs/37). |
 | `Domain/Plan/Entity/TrafficDataEntity.cs` | `TrafficData` | Plan | رکورد ترافیک دوره‌ای از radius. |
 | `Domain/Plan/Entity/IRenewalEntity.cs` | — | Plan | رابط مشترک `Renewal` و `PlanState`. |
 | `Domain/Servers/Entity/ServerEntity.cs` | `Server` | Servers | سرور/روتر؛ `Features` (Flags)، `OsType`، `RealmId`؛ `CapacityBytes` = ترافیک ۳۰روزه‌ی قابل‌فروش **به بایت** (Docs/24 D1 — فقط فرم ادمین گیگابایت می‌گیرد). |

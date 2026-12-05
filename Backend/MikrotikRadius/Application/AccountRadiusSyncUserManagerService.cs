@@ -138,7 +138,7 @@ public class AccountRadiusSyncUserManagerService(ITik4NetHandler handler, Resour
 
         string profile_name;
 
-        // D5 (Docs/36): the limitation/profile/assignment rows are shared by
+        // D5 (Docs/37): the limitation/profile/assignment rows are shared by
         // every account of the server, and each step is a check-then-save —
         // the per-server token keeps two concurrent settlements from
         // interleaving their pairs. In-process only, uncapped wait, and a
