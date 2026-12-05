@@ -252,6 +252,14 @@ describe('RenewalComponent', () => {
 
     const element = harness.fixture.nativeElement as HTMLElement;
 
+    // Docs/38 phase 5: the mode toggle is a pair of btn-check radios and the
+    // checked one follows the component mode ('renew' for a loaded account)
+    const mode_radios = element.querySelectorAll<HTMLInputElement>('input[name="renewalMode"]');
+    expect(mode_radios.length).toBe(2);
+    expect(mode_radios[0].id).toBe('renewal-mode-renew');
+    expect(mode_radios[0].checked).toBeTrue();
+    expect(mode_radios[1].checked).toBeFalse();
+
     // traffic steps by the plan base (25) from 25 to the 300 GB ceiling
     const traffic = element.querySelector<HTMLInputElement>('#traffic-range')!;
     expect(traffic.type).toBe('range');
