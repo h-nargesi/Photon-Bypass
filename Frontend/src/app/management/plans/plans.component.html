@@ -103,10 +103,10 @@
       <label class="form-label">{{ "management.plans.fields.description" | translate }}</label>
       <input cFormControl [(ngModel)]="description" />
     </div>
-    <div class="form-check mb-3">
-      <input cFormCheckInput type="checkbox" id="plan-active" class="form-check-input" [(ngModel)]="active" />
+    <c-form-check [switch]="true" class="mb-3">
+      <input cFormCheckInput type="checkbox" id="plan-active" [(ngModel)]="active" />
       <label cFormCheckLabel for="plan-active">{{ "management.plans.fields.active" | translate }}</label>
-    </div>
+    </c-form-check>
 
     <div class="row mb-3 ltr">
       <div class="col-3">

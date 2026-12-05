@@ -259,11 +259,11 @@
         <label cLabel>{{ "management.servers.columns.features" | translate }}</label>
         <div class="d-flex flex-wrap gap-3">
           @for (flag of feature_flags; track flag) {
-            <div class="form-check">
-              <input cFormCheckInput class="mt-0" type="checkbox" [id]="'feature' + flag"
+            <c-form-check [switch]="true">
+              <input cFormCheckInput type="checkbox" [id]="'feature' + flag"
                 [(ngModel)]="feature_state[flag]" />
               <label cFormCheckLabel [for]="'feature' + flag">{{ featureTitle(flag) }}</label>
-            </div>
+            </c-form-check>
           }
         </div>
       </div>
@@ -400,10 +400,10 @@
       </div>
 
       <div class="col-12">
-        <div class="form-check">
-          <input cFormCheckInput class="mt-0" type="checkbox" id="realm-active" [(ngModel)]="realm_active" />
+        <c-form-check [switch]="true">
+          <input cFormCheckInput type="checkbox" id="realm-active" [(ngModel)]="realm_active" />
           <label cFormCheckLabel for="realm-active">{{ "management.servers.realms.active" | translate }}</label>
-        </div>
+        </c-form-check>
         <small class="d-block text-body-secondary mt-1">
           {{ "management.servers.realms.hints.active" | translate }}
         </small>

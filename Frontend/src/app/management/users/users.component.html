@@ -215,13 +215,13 @@
           [placeholder]="'management.users.fields.lastname' | translate" />
       </c-input-group>
 
-      <div class="form-check mb-3">
+      <c-form-check [switch]="true" class="mb-3">
         <input cFormCheckInput id="createSelfService" type="checkbox"
           [(ngModel)]="create_allow_self_service" [ngModelOptions]="{ standalone: true }" />
         <label cFormCheckLabel for="createSelfService">
           {{ "management.users.fields.self-service" | translate }}
         </label>
-      </div>
+      </c-form-check>
 
       @if (isAdmin) {
         <c-input-group class="mb-3">
