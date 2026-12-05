@@ -6,6 +6,7 @@ import { Subject, catchError, EMPTY, switchMap } from 'rxjs';
 import {
   BorderDirective,
   ButtonDirective,
+  FormControlDirective,
   CardBodyComponent,
   CardComponent,
   CardFooterComponent,
@@ -61,6 +62,20 @@ function axisOptions(base?: number | null, ceiling?: number | null, cap: number 
   return options;
 }
 
+/// The same multiples, as the min/max/step of a range input. The steps stay
+/// the plan's base, so the slider can only land on a value the request accepts.
+type AxisRange = { min: number; max: number; step: number };
+
+function axisRange(options: number[]): AxisRange | undefined {
+  if (options.length < 1) return undefined;
+
+  return {
+    min: options[0],
+    max: options[options.length - 1],
+    step: options.length > 1 ? options[1] - options[0] : 1,
+  };
+}
+
 @Component({
   selector: 'app-renewal',
   imports: [
@@ -74,6 +89,7 @@ function axisOptions(base?: number | null, ceiling?: number | null, cap: number 
     CardFooterComponent,
     ButtonDirective,
     BorderDirective,
+    FormControlDirective,
     PlaceholderDirective,
     PlaceholderAnimationDirective,
     TranslationPipe,
@@ -195,6 +211,16 @@ export class RenewalComponent implements OnInit {
       bytesToGigabytes(this.selectedPlan?.trafficCeilingBytes ?? 0),
       this.trafficOptionCap,
     );
+  }
+
+  /// Traffic and duration use the template's range input; the other axes stay
+  /// button rows because their option lists are short.
+  get trafficRange(): AxisRange | undefined {
+    return axisRange(this.trafficOptions);
+  }
+
+  get daysRange(): AxisRange | undefined {
+    return axisRange(this.daysOptions);
   }
 
   get usersOptions(): number[] {

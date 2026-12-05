@@ -246,15 +246,23 @@ describe('RenewalComponent', () => {
     expect(component.color).toBe('primary');
   });
 
-  it('the axes render as a colored ribbon and evenly spread buttons (Docs/36)', async () => {
+  it('the traffic axis renders as a range and the users axis as spread buttons (Docs/36)', async () => {
     const [harness] = await openRenewal();
     await harness.detectChanges();
 
     const element = harness.fixture.nativeElement as HTMLElement;
 
-    // the traffic axis renders its 12 options as the warning-toned ribbon
-    const ribbon_buttons = element.querySelectorAll('.axis-row.ribbon button.axis-button');
-    expect(ribbon_buttons.length).toBe(12);
+    // traffic steps by the plan base (25) from 25 to the 300 GB ceiling
+    const traffic = element.querySelector<HTMLInputElement>('#traffic-range')!;
+    expect(traffic.type).toBe('range');
+    expect(traffic.classList).toContain('range-warning');
+    expect(traffic.min).toBe('25');
+    expect(traffic.max).toBe('300');
+    expect(traffic.step).toBe('25');
+    expect(traffic.value).toBe('50');
+
+    // days stay open on this plan, so they keep the muted strip
+    expect(element.querySelector('#days-range')).toBeNull();
 
     // the users axis renders its 8 options as spread buttons
     const spread_buttons = element.querySelectorAll('.axis-row:not(.ribbon) button.axis-button');
@@ -274,14 +282,15 @@ describe('RenewalComponent', () => {
     expect(strips[0].textContent?.trim()).toContain('100 روز');
   });
 
-  it('clicking a ribbon option picks it and quotes on it', async () => {
+  it('moving the traffic range picks that step and quotes on it', async () => {
     const [harness, component] = await openRenewal();
     await harness.detectChanges();
 
     const element = harness.fixture.nativeElement as HTMLElement;
-    const option = Array.from(element.querySelectorAll<HTMLButtonElement>('.axis-row.ribbon button.axis-button'))
-      .find(button => button.textContent?.includes('75'))!;
-    option.click();
+    const traffic = element.querySelector<HTMLInputElement>('#traffic-range')!;
+    traffic.value = '75';
+    traffic.dispatchEvent(new Event('input'));
+    await harness.detectChanges();
 
     flushEstimate(310, 100, {
       accountId: 7,

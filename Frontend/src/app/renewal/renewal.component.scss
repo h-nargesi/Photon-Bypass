@@ -1,3 +1,50 @@
 .price {
   border-right: 1px solid var(--cui-border-color);
 }
+
+// The former ribbons: traffic was warning, duration was info, and the
+// picked option wore a primary ring.
+.range-warning {
+  --axis-tone: var(--cui-warning);
+}
+
+.range-info {
+  --axis-tone: var(--cui-info);
+}
+
+.range-warning,
+.range-info {
+  &::-webkit-slider-runnable-track {
+    background-color: var(--axis-tone);
+    background-image: none;
+  }
+
+  &::-moz-range-track {
+    background-color: var(--axis-tone);
+    background-image: none;
+  }
+
+  &::-webkit-slider-thumb {
+    background-color: var(--axis-tone);
+    background-image: none;
+    border: 2px solid var(--cui-primary);
+    box-shadow: 0 0 0 1px var(--cui-primary);
+
+    &:active {
+      background-color: var(--axis-tone);
+      background-image: none;
+    }
+  }
+
+  &::-moz-range-thumb {
+    background-color: var(--axis-tone);
+    background-image: none;
+    border: 2px solid var(--cui-primary);
+    box-shadow: 0 0 0 1px var(--cui-primary);
+
+    &:active {
+      background-color: var(--axis-tone);
+      background-image: none;
+    }
+  }
+}

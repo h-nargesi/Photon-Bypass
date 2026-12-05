@@ -23,7 +23,7 @@
                 </div>
             </c-card-body>
             @if (mode === 'unavailable') {
-            <c-card-body>
+            <c-card-body class="d-flex">
                 <p class="mx-5 mb-0">{{ 'renewal.labels.no-accounts' | translate }}</p>
             </c-card-body>
             }
@@ -41,7 +41,7 @@
             </c-card-body>
             }
             @if (mode === 'new-account') {
-            <c-card-body>
+            <c-card-body class="d-flex">
                 <div class="w-100 mx-5 mb-3">
                     <label>{{ 'renewal.labels.vpn-username' | translate }}</label>
                     <input class="ltr" cText [(ngModel)]="newAccount.username!" />
@@ -49,7 +49,7 @@
             </c-card-body>
             }
             @if (requiresRealmChoice) {
-            <c-card-body>
+            <c-card-body class="d-flex">
                 <div class="w-100 mx-5">
                     <label>{{ 'renewal.labels.realm-repick' | translate }}</label>
                     <app-choice-cards class="d-block mt-2" [items]="realmCards" [selectedId]="selectedRealmId"
@@ -57,7 +57,7 @@
                 </div>
             </c-card-body>
             } @else if (mode === 'new-account') {
-            <c-card-body>
+            <c-card-body class="d-flex">
                 <div class="w-100 mx-5">
                     <label>{{ 'renewal.labels.realm' | translate }}</label>
                     <app-choice-cards class="d-block mt-2" [items]="realmCards" [selectedId]="selectedRealmId"
@@ -66,7 +66,7 @@
             </c-card-body>
             }
             @if (mode !== 'unavailable') {
-            <c-card-body>
+            <c-card-body class="d-flex">
                 <div class="w-100 mx-5">
                     <label>{{ 'renewal.labels.plan' | translate }}</label>
                     @if (plans.length > 0) {
@@ -83,9 +83,17 @@
                 <div class="w-50">
                     <div class="m-auto p-3 px-5">
                         <label>{{ 'renewal.labels.traffic.title' | translate }}</label>
-                        @if (trafficConstrained) {
-                        <app-axis-buttons class="d-block mt-2" layout="ribbon" tone="warning" [options]="trafficOptions"
-                            [selected]="selectedTraffic" [unit]="trafficUnit" (selectedChange)="setTraffic($event)" />
+                        @if (trafficRange; as range) {
+                        <div class="mt-2">
+                            <div class="d-flex justify-content-between align-items-center small">
+                                <span>{{ range.min }}</span>
+                                <span class="badge text-bg-warning">{{ selectedTraffic }} {{ trafficUnit }}</span>
+                                <span>{{ range.max }}</span>
+                            </div>
+                            <input cFormControl id="traffic-range" class="range-warning" type="range"
+                                [min]="range.min" [max]="range.max" [step]="range.step"
+                                [ngModel]="selectedTraffic" (ngModelChange)="setTraffic(+$event)" />
+                        </div>
                         } @else {
                         <app-axis-buttons class="d-block mt-2" [disabledLabel]="trafficDisplay" />
                         }
@@ -94,9 +102,17 @@
                 <div class="w-50">
                     <div class="m-auto p-3 px-5">
                         <label>{{ 'renewal.labels.monthly.title' | translate }}</label>
-                        @if (daysConstrained) {
-                        <app-axis-buttons class="d-block mt-2" layout="ribbon" tone="info" [options]="daysOptions"
-                            [selected]="selectedTime" [unit]="timeUnit" (selectedChange)="setTime($event)" />
+                        @if (daysRange; as range) {
+                        <div class="mt-2">
+                            <div class="d-flex justify-content-between align-items-center small">
+                                <span>{{ range.min }}</span>
+                                <span class="badge text-bg-info">{{ selectedTime }} {{ timeUnit }}</span>
+                                <span>{{ range.max }}</span>
+                            </div>
+                            <input cFormControl id="days-range" class="range-info" type="range"
+                                [min]="range.min" [max]="range.max" [step]="range.step"
+                                [ngModel]="selectedTime" (ngModelChange)="setTime(+$event)" />
+                        </div>
                         } @else {
                         <app-axis-buttons class="d-block mt-2" [disabledLabel]="timeDisplay" />
                         }
