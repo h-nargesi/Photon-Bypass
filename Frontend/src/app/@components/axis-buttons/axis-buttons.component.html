@@ -1,0 +1,20 @@
+@if (disabledLabel) {
+<div class="axis-open text-body-secondary">{{ disabledLabel }}</div>
+} @else {
+<div class="axis-row" [class.ribbon]="ribbon">
+    @for (value of options; track value) {
+    <div class="axis-cell">
+        <button type="button" class="axis-button"
+            [class.selected]="value === selected"
+            [class.text-bg-warning]="ribbon && tone === 'warning'"
+            [class.text-bg-info]="ribbon && tone === 'info'"
+            (click)="pick(value)">
+            <span>{{ value }}</span>
+            @if (unit) {
+            <small class="axis-unit">{{ unit }}</small>
+            }
+        </button>
+    </div>
+    }
+</div>
+}
