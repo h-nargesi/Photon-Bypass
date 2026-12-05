@@ -44,6 +44,10 @@ describe('GroupsComponent', () => {
 
     expect(component.rows.length).toBe(1);
     expect(component.rows[0].isSystem).toBeTrue();
+
+    // Docs/38 phase 4 (D4): the page hint renders as a neutral callout
+    expect(fixture.nativeElement.querySelector('c-callout.callout-secondary')?.textContent)
+      .toContain('گروه فقط برای ادمین است');
   });
 
   it('saves a new group without a threshold', () => {

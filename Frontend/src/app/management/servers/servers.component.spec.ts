@@ -152,6 +152,12 @@ describe('ServersComponent (Docs/20 phase 6)', () => {
     expect(name_label.getAttribute('for')).toBe('serverName');
     expect(name_label.getBoundingClientRect().bottom).toBeLessThanOrEqual(name_input.getBoundingClientRect().top);
 
+    // Docs/38 phase 4 (D4): the create form's block hints render as callouts —
+    // the capacity hint and the config-after-create note
+    const callouts = modal.querySelectorAll('c-callout');
+    expect(callouts.length).toBe(2);
+    expect(callouts[0]!.classList).toContain('callout-secondary');
+
     component.feature_state[ServerFeature.Xui] = true;
     fixture.detectChanges();
     expect(fixture.nativeElement.textContent).toContain('سقف تعداد کاربر');
@@ -194,7 +200,7 @@ describe('ServersComponent (Docs/20 phase 6)', () => {
     expect(fieldRect.top).toBeGreaterThanOrEqual(contentRect.top);
 
     body.scrollTop = body.scrollHeight;
-    const hints = modal.querySelectorAll('small.text-body-secondary');
+    const hints = modal.querySelectorAll('c-callout');
     const hint = hints[hints.length - 1]!.getBoundingClientRect();
 
     expect(hint.bottom).toBeLessThanOrEqual(contentRect.bottom + 2);
@@ -704,6 +710,8 @@ describe('ServersComponent (Docs/20 phase 6)', () => {
     expect(text).toContain('کانفیگ سرور');
     expect(text).toContain('مقدار •••••• یعنی همان راز ذخیره‌شده');
     expect(text).toContain('ذخیره‌شده: config/7.key');
+    // Docs/38 phase 4 (D4): the stored key is reported by a success-tinted callout
+    expect(modal.querySelectorAll('c-callout.callout-success').length).toBe(1);
     expect(text).toContain('حذف کلید');
     expect(text).toContain('ذخیره‌ی کانفیگ');
     // ngModel writes the model into the DOM after a microtask
@@ -728,7 +736,7 @@ describe('ServersComponent (Docs/20 phase 6)', () => {
     let modal: HTMLElement = fixture.nativeElement.querySelector('c-modal.server-config');
 
     expect(modal.textContent).toContain('بدون کلید');
-    expect(modal.querySelector('.alert-warning')).toBeNull();
+    expect(modal.querySelector('.callout-warning')).toBeNull();
 
     // Docs/20 D6: stored but unreadable → re-enter it here
     openConfig({ hasConfig: true, hasSshKey: false, config: null });
@@ -739,7 +747,7 @@ describe('ServersComponent (Docs/20 phase 6)', () => {
     expect(component.transport).toBe(ServerTransport.Direct);
 
     modal = fixture.nativeElement.querySelector('c-modal.server-config');
-    expect((modal.querySelector('.alert-warning') as HTMLElement).textContent).toContain('قابل خواندن نیست');
+    expect((modal.querySelector('.callout-warning') as HTMLElement).textContent).toContain('قابل خواندن نیست');
     expect((modal.querySelector('textarea') as HTMLTextAreaElement).value).toBe('');
   });
 

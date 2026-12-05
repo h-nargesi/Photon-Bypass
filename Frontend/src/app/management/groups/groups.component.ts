@@ -4,6 +4,7 @@ import { MatTableModule } from '@angular/material/table';
 import {
   ButtonCloseDirective,
   ButtonDirective,
+  CalloutComponent,
   CardBodyComponent,
   CardComponent,
   CardHeaderComponent,
@@ -27,6 +28,7 @@ import { GroupsService, SaveUserGroup, UserGroupRow } from './groups.service';
     CardComponent,
     CardHeaderComponent,
     CardBodyComponent,
+    CalloutComponent,
     ButtonDirective,
     ButtonCloseDirective,
     FormControlDirective,

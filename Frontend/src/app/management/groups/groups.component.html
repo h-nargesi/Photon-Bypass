@@ -6,7 +6,7 @@
     </button>
   </c-card-header>
   <c-card-body>
-    <p class="text-body-secondary">{{ "management.groups.hint" | translate }}</p>
+    <c-callout color="secondary">{{ "management.groups.hint" | translate }}</c-callout>
     <table mat-table [dataSource]="rows" class="w-100">
       <ng-container matColumnDef="code">
         <th mat-header-cell *matHeaderCellDef>{{ "management.groups.columns.code" | translate }}</th>

@@ -6,7 +6,7 @@
     </button>
   </c-card-header>
   <c-card-body>
-    <p class="text-body-secondary">{{ "management.plans.hint" | translate }}</p>
+    <c-callout color="secondary">{{ "management.plans.hint" | translate }}</c-callout>
     <table mat-table [dataSource]="rows" class="w-100">
       <ng-container matColumnDef="name">
         <th mat-header-cell *matHeaderCellDef>{{ "management.plans.columns.name" | translate }}</th>
@@ -108,7 +108,7 @@
       <label cFormCheckLabel for="plan-active">{{ "management.plans.fields.active" | translate }}</label>
     </c-form-check>
 
-    <div class="row mb-3 ltr">
+    <div class="row ltr">
       <div class="col-3">
         <label class="form-label">{{ "management.plans.fields.days" | translate }}</label>
         <input cFormControl type="number" min="1" placeholder="—" [(ngModel)]="days_base" />
@@ -129,10 +129,11 @@
         <input cFormControl type="number" min="1" max="255" placeholder="—" [(ngModel)]="bandwidth_base" />
         <input cFormControl type="number" class="mt-1" min="1" max="255" placeholder="—" [(ngModel)]="bandwidth_ceiling" />
       </div>
-      <div class="col-12 text-body-secondary small">
-        {{ "management.plans.fields.base" | translate }} / {{ "management.plans.fields.ceiling" | translate }}
-      </div>
     </div>
+
+    <c-callout color="secondary">
+      {{ "management.plans.fields.base" | translate }} / {{ "management.plans.fields.ceiling" | translate }}
+    </c-callout>
 
     <div class="mb-3">
       <label class="form-label">{{ "management.plans.fields.realms" | translate }}</label>
@@ -156,7 +157,9 @@
       <label class="form-label">{{ "management.plans.fields.calculator" | translate }}</label>
       <textarea cFormControl rows="12" class="ltr font-monospace" [(ngModel)]="calculator_code"></textarea>
     </div>
-    <div class="text-body-secondary small">{{ "management.plans.fields.calculator-hint" | translate }}</div>
+    <c-callout color="secondary" class="mb-0">
+      {{ "management.plans.fields.calculator-hint" | translate }}
+    </c-callout>
 
     <div class="mt-3">
       <button cButton color="secondary" size="sm" [disabled]="testing" (click)="tester_open = !tester_open">
@@ -166,7 +169,9 @@
 
     @if (tester_open) {
       <div class="border rounded p-3 mt-2">
-        <div class="text-body-secondary small mb-2">{{ "management.plans.tester.hint" | translate }}</div>
+        <c-callout color="secondary" class="mt-0 mb-2">
+          {{ "management.plans.tester.hint" | translate }}
+        </c-callout>
         <div class="text-body-secondary small mb-2 ltr font-monospace">
           {{ "management.plans.tester.context" | translate }}: #{{ tester_plan_id }} · {{ tester_group_code }}
         </div>
