@@ -257,6 +257,16 @@ describe('UsersComponent (Docs/20 phase 6)', () => {
     flushList();
 
     component.openCreate();
+    fixture.detectChanges();
+
+    // Docs/38 phase 3: the admin block is pattern C — a form-label above
+    // each field, a real form-select, and the conditional group field rendered
+    const el = fixture.nativeElement as HTMLElement;
+    expect(el.querySelector('label[for="createUserRole"]')?.classList.contains('form-label')).toBeTrue();
+    expect(el.querySelector('#createUserRole')?.classList.contains('form-select')).toBeTrue();
+    expect(el.querySelector('label[for="createUserOwner"]')).not.toBeNull();
+    expect(el.querySelector('#createUserGroup')).not.toBeNull();
+
     component.create_form.controls['username'].setValue('newuser');
     component.create_form.controls['password'].setValue('Passw0rd1');
     component.create_form.controls['email'].setValue('new@test.local');

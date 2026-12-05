@@ -224,39 +224,35 @@
       </c-form-check>
 
       @if (isAdmin) {
-        <c-input-group class="mb-3">
-          <span cInputGroupText>
-            {{ "management.users.fields.role" | translate }}
-          </span>
-          <select cFormControl [(ngModel)]="create_role" [ngModelOptions]="{ standalone: true }">
-            @for (role of roles; track role) {
-              <option [ngValue]="role">{{ roleTitle(role) }}</option>
-            }
-          </select>
-        </c-input-group>
-
-        <c-input-group class="ltr">
-          <span cInputGroupText>
-            {{ "management.users.fields.owner" | translate }}
-          </span>
-          <input cFormControl type="text" [(ngModel)]="create_owner"
-            [ngModelOptions]="{ standalone: true }"
-            [placeholder]="'management.users.fields.owner-holder' | translate" />
-        </c-input-group>
-
-        @if (!create_owner.trim()) {
-          <c-input-group class="mt-3">
-            <span cInputGroupText>
-              {{ "management.users.fields.group" | translate }}
-            </span>
-            <select cFormControl [(ngModel)]="create_group_id" [ngModelOptions]="{ standalone: true }">
-              <option [ngValue]="null">website</option>
-              @for (group of groups; track group.id) {
-                <option [ngValue]="group.id">{{ group.title }}</option>
+        <div class="row g-3">
+          <div class="col-md-6">
+            <label cLabel for="createUserRole">{{ "management.users.fields.role" | translate }}</label>
+            <select cSelect id="createUserRole" [(ngModel)]="create_role" [ngModelOptions]="{ standalone: true }">
+              @for (role of roles; track role) {
+                <option [ngValue]="role">{{ roleTitle(role) }}</option>
               }
             </select>
-          </c-input-group>
-        }
+          </div>
+
+          <div class="col-md-6">
+            <label cLabel for="createUserOwner">{{ "management.users.fields.owner" | translate }}</label>
+            <input cFormControl id="createUserOwner" class="ltr" type="text" [(ngModel)]="create_owner"
+              [ngModelOptions]="{ standalone: true }"
+              [placeholder]="'management.users.fields.owner-holder' | translate" />
+          </div>
+
+          @if (!create_owner.trim()) {
+            <div class="col-12">
+              <label cLabel for="createUserGroup">{{ "management.users.fields.group" | translate }}</label>
+              <select cSelect id="createUserGroup" [(ngModel)]="create_group_id" [ngModelOptions]="{ standalone: true }">
+                <option [ngValue]="null">website</option>
+                @for (group of groups; track group.id) {
+                  <option [ngValue]="group.id">{{ group.title }}</option>
+                }
+              </select>
+            </div>
+          }
+        </div>
       }
     </form>
   </c-modal-body>
@@ -301,7 +297,7 @@
   </c-modal-header>
   <c-modal-body>
     <p>{{ "management.users.modals.role-caption" | translate : [selected?.username ?? ''] }}</p>
-    <select cFormControl [(ngModel)]="new_role">
+    <select cSelect [(ngModel)]="new_role">
       @for (role of roles; track role) {
         <option [ngValue]="role">{{ roleTitle(role) }}</option>
       }
@@ -325,7 +321,7 @@
   </c-modal-header>
   <c-modal-body>
     <p>{{ "management.users.modals.group-caption" | translate : [selected?.username ?? ''] }}</p>
-    <select cFormControl [(ngModel)]="new_group_id">
+    <select cSelect [(ngModel)]="new_group_id">
       @for (group of groups; track group.id) {
         <option [ngValue]="group.id">{{ group.title }}</option>
       }
