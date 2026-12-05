@@ -132,6 +132,7 @@ class PlanApplication(
             SimultaneousUserCount = renew?.SimultaneousUser,
             Days = renew?.TimeLimitInDays,
             Gigabytes = renew?.GetTrafficLimitInGig(),
+            Bandwidth = renew?.RateLimitInMeg,
             Kind = data_plane_info?.Kind,
             SupportsOvpnCert = data_plane_info?.SupportsOvpnCert,
             SupportsPasswordChange = data_plane_info?.SupportsPasswordChange,

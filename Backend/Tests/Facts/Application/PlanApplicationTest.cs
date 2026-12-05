@@ -211,6 +211,7 @@ public class PlanApplicationTest : UnitLevelServiceInitializer
         Assert.Null(plan_state.Data.SimultaneousUserCount);
         Assert.Null(plan_state.Data.Days);
         Assert.Null(plan_state.Data.Gigabytes);
+        Assert.Null(plan_state.Data.Bandwidth);
         Assert.Null(plan_state.Data.Kind);
         Assert.Null(plan_state.Data.SupportsOvpnCert);
         Assert.Null(plan_state.Data.SupportsPasswordChange);
@@ -222,6 +223,12 @@ public class PlanApplicationTest : UnitLevelServiceInitializer
     {
         using var scope = App.Services.CreateScope();
         var plan_app = scope.ServiceProvider.GetRequiredService<IPlanApplication>();
+        var plan_state_moq = scope.ServiceProvider.GetRequiredService<PlanStateRepositoryMoq>();
+
+        // Docs/36: the account's current rate limit becomes the bandwidth
+        // axis default of the renewal form
+        plan_state_moq.Data[99].RateLimitInMeg = 40;
+
         var plan_state = await plan_app.GetPlanInfo(99);
 
         Assert.NotNull(plan_state);
@@ -230,6 +237,7 @@ public class PlanApplicationTest : UnitLevelServiceInitializer
         Assert.Equal(1, plan_state.Data.SimultaneousUserCount);
         Assert.Equal(120, plan_state.Data.Days);
         Assert.Equal(1, plan_state.Data.Gigabytes);
+        Assert.Equal(40, plan_state.Data.Bandwidth);
         Assert.Equal("usermanager", plan_state.Data.Kind);
         Assert.True(plan_state.Data.SupportsOvpnCert);
         Assert.True(plan_state.Data.SupportsPasswordChange);
