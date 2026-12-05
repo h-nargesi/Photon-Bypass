@@ -234,6 +234,13 @@ cd Frontend && yarn test --watch=false --browsers=FirefoxHeadless --code-coverag
 | محور پهنای‌باند (نمونهٔ چهارم): گزینه‌ها از کرانه‌ها، پیش‌فرض seed از plan-info، payloadهای estimate/ثبت | Docs/36 D4 | فرانت: «a bandwidth-constrained plan renders the fourth axis seeded from the account» (seed ۴۰)، «picking a bandwidth option quotes on it» (پیش‌فرض base)، «the renewal payload carries the picked bandwidth axis»؛ بک‌اند: `PlanApplicationTest.GetPlanInfo_User1` (Bandwidth=40 از RateLimitInMeg)، `GetPlanInfo_WithoutPlan` (null) | ✅ | مسیر کامل بک‌اند bandwidth از قبل تست داشت (Docs/29/34) |
 | کارت‌ها: فیکس بیرون‌زدگی (`min-width: min(10rem,100%)`) + tint خانوادهٔ سایدبار | Docs/36 D5 | بدون تست رفتاری — تغییر CSS خالص؛ رندر کارت‌ها از مسیر تست‌های realm/plan card موجود پوشش غیرمستقیم دارد | ✅ | رنگ/سرریز ویژوال است |
 
+### Docs/38 (یکپارچه‌سازی تم CoreUI)
+
+| تصمیم | مرجع | تست‌ها | وضعیت | یادداشت |
+|---|---|---|---|---|
+| فیلدهای فرم الگوی کانونی: مودال‌های ادمین = لیبل `form-label` بالای `cFormControl`/`cSelect` بدون برچسب داخل input-group (سرورها فاز ۲، بلوک ادمین ساخت کاربر فاز ۳)؛ فیلد نام کاربری VPN = input-group با جای prepend پیشوند (فاز ۱) | Docs/38 D1 | `servers.component.spec.ts` (الگوی C فرم ساخت: ۰ input-group، ۷ `label.form-label`، `for="serverName"`)، `users.component.spec.ts` (بلوک ادمین: `label[for="createUserRole"].form-label` + `#createUserRole.form-select` + رندر گروه شرطی)، `renewal.component.spec.ts` (فیلد نام کاربری در تست خرید اول) | ✅ | فازهای ۴–۱۱ صف‌اند؛ ردیف با هر فاز گسترش می‌یابد |
+| تولبار و فرم درون‌صفحه‌ای (D6، فاز ۳): جستجوی متنی = input-group + placeholder + آیکون کلیک‌پذیر؛ select تکی = input-group + برچسب prepend + `cSelect`؛ سطر adjust کیف پول = گرید C؛ جاروی ۱۰ select بی‌اثر `cFormControl`→`cSelect` | Docs/38 D6 | `renewals.component.spec.ts` (دو input-group + placeholder «جستجوی اکانت…» + آیکون + `select.form-select`)، `wallet.component.spec.ts` (۰ input-group + `label[for="walletTarget"].form-label` + `#walletDirection.form-select`) | ✅ | receipts = مرجع بدون تغییر قالب |
+
 ### Docs/16 + Docs/17 (چند-سرور / x-ui)
 
 | تصمیم | مرجع | تست‌ها | وضعیت | یادداشت |
