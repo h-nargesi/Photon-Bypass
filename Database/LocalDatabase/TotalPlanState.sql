@@ -61,14 +61,14 @@ LEFT JOIN (
             , rn.SimultaneousUser
             , rn.TrafficLimit
             , rn.TimeLimitInDays
-        , rn.RateLimitInMeg
-        , rn.RateLimitBurstInMeg
-        , rn.TrafficLimitRangeStart
-        , rn.TrafficLimit + rn.TrafficLimitRangeStart AS TrafficLimitRangeEnd
-        , rn.ExpirationDate
-        , rn.FirstAuth
-        , rn.ActivationDate
-        , rn.Created
+            , rn.RateLimitInMeg
+            , rn.RateLimitBurstInMeg
+            , rn.TrafficLimitRangeStart
+            , rn.TrafficLimit + rn.TrafficLimitRangeStart AS TrafficLimitRangeEnd
+            , rn.ExpirationDate
+            , rn.FirstAuth
+            , rn.ActivationDate
+            , rn.Created
         FROM (
             SELECT rn.Id
                 , rn.VpnAccountId
