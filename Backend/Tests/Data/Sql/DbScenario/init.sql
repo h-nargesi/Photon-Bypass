@@ -72,5 +72,6 @@ from Realm
 -- same committed PBKDF2 test-fixture family as the dev appsettings fixtures).
 -- production never seeds an admin: DeployCli creates it at deploy time (Docs/19).
 -- Docs/22 D9: a panel user is seeded bare — VPN accounts arrive with purchases.
-insert into PanelUser (Username, Password, [Type])
-values ('admin', '$PBKDF2$v1$210000$o5kj88mA9pISrUSyKVsJqQ==$Ve055Dx3OaviuxbhfnsnGj/hHb3UFWFYTOrIHbYyN88=', 4)
+-- Docs/42: the admin gets the default account prefix (= its username).
+insert into PanelUser (Username, Password, [Type], AccountPrefix)
+values ('admin', '$PBKDF2$v1$210000$o5kj88mA9pISrUSyKVsJqQ==$Ve055Dx3OaviuxbhfnsnGj/hHb3UFWFYTOrIHbYyN88=', 4, 'admin')

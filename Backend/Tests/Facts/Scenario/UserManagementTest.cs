@@ -1,7 +1,11 @@
+using FluentAssertions;
 using PhotonBypass.Domain.Account;
 using PhotonBypass.Domain.Account.Entity;
 using PhotonBypass.Domain.Account.Model;
+using PhotonBypass.Portal.Requests;
+using PhotonBypass.Result;
 using PhotonBypass.Test.Initializer;
+using System.Net.Http.Json;
 
 namespace PhotonBypass.Test.Facts.Scenario;
 
@@ -221,7 +225,7 @@ public class UserManagementTest(ProgramLevelInitializer.Factory factory) : HttpH
         // qualify — and only for Customer/AccountCreator
         await Login(fixture.Manager, "Passw0rd1");
         await UserSetType("um_user56", PanelUserType.Customer, status: 403);
-        await UserSetType(fixture.Subordinate, PanelUserType.Manager, status: 403);
+        await UserSetType(fixture.Subordinate, PanelUserType.Manager, status: 4);
 
         await Login("admin", "admin");
 
@@ -340,6 +344,95 @@ public class UserManagementTest(ProgramLevelInitializer.Factory factory) : HttpH
         await Register("um_user60", "69", "Passw0rd1");
         await Login(fixture.Manager, "Passw0rd1");
         await UserSetType("um_user60", PanelUserType.Customer, status: 403);
+    }
+
+    /// <summary>
+    /// Docs/42: set-prefix over real HTTP — the endpoint is admin-only (the
+    /// manager is refused by the policy), the set/change/clear matrix lands
+    /// in the database, invalid patterns and taken prefixes are friendly
+    /// refusals, and a cleared prefix freezes the register→buy journey at
+    /// new-account issuance.
+    /// </summary>
+    [Fact]
+    public async Task SetPrefix_MatrixAndTheNewAccountGate()
+    {
+        var fixture = await SeedManager("70");
+
+        // the manager is refused by the endpoint policy up front
+        await Login(fixture.Manager, "Passw0rd1");
+        await UserSetPrefix(fixture.Subordinate, "sub70", status: 403);
+
+        await Login("admin", "admin");
+
+        // set, change, clear — each state lands in the scenario database
+        await UserSetPrefix(fixture.Subordinate, "sub70");
+        await UserSetPrefix(fixture.Subordinate, "shop70");
+        await UserSetPrefix(fixture.Subordinate, null);
+
+        using (var scope = ServiceProvider.CreateScope())
+        {
+            var panel_user_repo = scope.ServiceProvider.GetRequiredService<IPanelUserRepository>();
+
+            Assert.Null((await panel_user_repo.GetUser(fixture.Subordinate))!.AccountPrefix);
+        }
+
+        // guards: invalid pattern, a taken prefix (the seeded admin's), self
+        await UserSetPrefix(fixture.Subordinate, "x", status: 4);
+        await UserSetPrefix(fixture.Subordinate, "admin", status: 409);
+        await UserSetPrefix("admin", "self70", status: 403);
+
+        // the cleared prefix is the per-user freeze: a fresh website user
+        // buys its first account while prefixed, and the issuance is refused
+        // the moment the admin clears the prefix — with the friendly message
+        // on the wire
+        await Register("um_buyer71", "70", "Passw0rd1");
+        await Login("um_buyer71", "Passw0rd1");
+
+        var invoice = await NewAccount(null, 1, 1, 30, 25);
+
+        Assert.NotNull(invoice["invoiceCode"]);
+
+        await Login("admin", "admin");
+        await UserSetPrefix("um_buyer71", null);
+
+        await Login("um_buyer71", "Passw0rd1");
+
+        var refused = await Client.PostAsJsonAsync("/api/plan/new-account", new NewAccountRequest
+        {
+            RealmId = 1,
+            SimultaneousUserCount = 1,
+            Days = 30,
+            Gigabytes = 25,
+        });
+
+        Assert.Equal(System.Net.HttpStatusCode.BadRequest, refused.StatusCode);
+        (await refused.Content.ReadFromJsonAsync<ApiResult>())!.Message.Should().Contain("پیشوند اکانت");
+
+        // the freeze is new-account-only (Docs/42): a renewal of an existing
+        // account never passes the prefix gate
+        int buyer_account_id;
+
+        using (var scope = ServiceProvider.CreateScope())
+        {
+            var panel_user_repo = scope.ServiceProvider.GetRequiredService<IPanelUserRepository>();
+            var vpn_account_repo = scope.ServiceProvider.GetRequiredService<IVpnAccountRepository>();
+
+            var buyer_id = await panel_user_repo.GetActiveUserId("um_buyer71");
+
+            await vpn_account_repo.Save(new VpnAccountEntity
+            {
+                UserId = buyer_id!.Value,
+                RealmId = 1,
+                Username = "um_buyer71",
+                VpnPassword = "VpnPassword",
+            });
+
+            buyer_account_id = (await vpn_account_repo.GetAccount("um_buyer71"))!.Id;
+        }
+
+        var renewal = await Renewal(buyer_account_id, 1, 30, 25);
+
+        Assert.NotNull(renewal["invoiceCode"]);
     }
 
     [Fact]

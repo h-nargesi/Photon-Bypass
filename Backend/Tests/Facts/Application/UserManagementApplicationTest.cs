@@ -255,6 +255,117 @@ public class UserManagementApplicationTest : UnitLevelServiceInitializer
         Assert.Contains("گروه", missing.UserMessage);
     }
 
+    /// <summary>
+    /// Docs/42: the admin-only set-prefix matrix — set/change/clear on any
+    /// non-admin target, friendly 409 on a taken prefix, pattern validation
+    /// before anything is written, self/admin-target/manager/plain-user
+    /// refusals — and the History rows for each transition.
+    /// </summary>
+    [Fact]
+    public async Task SetPrefix_AdminMatrixAndGuards()
+    {
+        using var scope = App.Services.CreateScope();
+        var job_context = scope.ServiceProvider.GetRequiredService<IJobContext>();
+        var account_moq = scope.ServiceProvider.GetRequiredService<PanelUserRepositoryMoq>();
+        var history_moq = scope.ServiceProvider.GetRequiredService<HistoryRepositoryMoq>();
+        var application = scope.ServiceProvider.GetRequiredService<IUserManagementApplication>();
+
+        account_moq.Data["User99"].Type = PanelUserType.Admin;
+        account_moq.Data["User5"].Type = PanelUserType.Manager;
+        job_context.InjectJobContext(99, "User99", "User99");
+
+        var history_target = account_moq.Data["User5"].Id;
+        var history_before = history_moq.Data.Count(history => history.Target == history_target);
+
+        // set, then change
+        var set = await application.SetPrefix("User5", "sales5");
+        Assert.Equal(2, set.Code / 100);
+        Assert.Equal("sales5", account_moq.Data["User5"].AccountPrefix);
+
+        await application.SetPrefix("User5", "shop5");
+        Assert.Equal("shop5", account_moq.Data["User5"].AccountPrefix);
+
+        // clear — null and blank behave the same, and the message says what
+        // the freeze means for the target
+        var cleared = await application.SetPrefix("User5", " ");
+        Assert.Equal(2, cleared.Code / 100);
+        Assert.Null(account_moq.Data["User5"].AccountPrefix);
+
+        // History: one row per transition (set / change / clear)
+        var prefix_rows = history_moq.Data.Where(history => history.Target == history_target).Skip(history_before).ToList();
+        Assert.Equal(3, prefix_rows.Count);
+        Assert.Contains(prefix_rows, row => row.Description!.Contains("«sales5»"));
+        Assert.Contains(prefix_rows, row => row.Description!.Contains("«shop5»"));
+        Assert.Contains(prefix_rows, row => row.Description!.Contains("مسدود"));
+
+        // invalid values are refused before anything is written
+        (await Assert.ThrowsAsync<UserException>(() => application.SetPrefix("User2", "no")))
+            .UserMessage.Should().Contain("پیشوند اکانت");
+        (await Assert.ThrowsAsync<UserException>(() => application.SetPrefix("User2", "9start")))
+            .UserMessage.Should().Contain("پیشوند اکانت");
+
+        // a prefix carried by another user → friendly 409
+        (await Assert.ThrowsAsync<UserException>(() => application.SetPrefix("User5", "User3")))
+            .HttpCode.Should().Be(409);
+
+        // the target's own prefix never blocks re-asserting it
+        account_moq.Data["User5"].AccountPrefix = "shop5";
+        var keep = await application.SetPrefix("User5", "shop5");
+        Assert.Equal(2, keep.Code / 100);
+
+        // self and the admin account are out of scope (D9 shape)
+        (await Assert.ThrowsAsync<UserException>(() => application.SetPrefix("User99", "me99")))
+            .UserMessage.Should().Contain("خود");
+        account_moq.Data["User4"].Type = PanelUserType.Admin;
+        (await Assert.ThrowsAsync<UserException>(() => application.SetPrefix("User4", "other4")))
+            .UserMessage.Should().Contain("ادمین");
+
+        // only the admin: a manager — even over its own subordinate — and a
+        // plain user are refused
+        job_context.InjectJobContext(5, "User5", "User5");
+        (await Assert.ThrowsAsync<UserException>(() => application.SetPrefix("User6", "sub6")))
+            .HttpCode.Should().Be(403);
+
+        job_context.InjectJobContext(2, "User2", "User2");
+        (await Assert.ThrowsAsync<UserException>(() => application.SetPrefix("User3", "p3")))
+            .HttpCode.Should().Be(403);
+    }
+
+    /// <summary>
+    /// Docs/42: the user list carries the prefix, and the derived
+    /// canCreateAccount follows the ladder <c>and</c> the namespace root —
+    /// a cleared prefix closes the capability without touching the type.
+    /// </summary>
+    [Fact]
+    public async Task GetList_CarriesThePrefix_TheDerivedCapabilityNeedsIt()
+    {
+        using var scope = App.Services.CreateScope();
+        var job_context = scope.ServiceProvider.GetRequiredService<IJobContext>();
+        var account_moq = scope.ServiceProvider.GetRequiredService<PanelUserRepositoryMoq>();
+        var application = scope.ServiceProvider.GetRequiredService<IUserManagementApplication>();
+
+        account_moq.Data["User99"].Type = PanelUserType.Admin;
+        job_context.InjectJobContext(99, "User99", "User99");
+
+        var row = (await application.GetList(null, 1)).Data!.Items.Single(row => row.Username == "User10");
+
+        // the fixture default: prefix = panel username
+        Assert.Equal("User10", row.AccountPrefix);
+
+        account_moq.Data["User10"].Type = PanelUserType.AccountCreator;
+
+        var capable = (await application.GetList(null, 1)).Data!.Items.Single(row => row.Username == "User10");
+        Assert.True(capable.CanCreateAccount);
+
+        account_moq.Data["User10"].AccountPrefix = null;
+
+        var frozen = (await application.GetList(null, 1)).Data!.Items.Single(row => row.Username == "User10");
+        Assert.Null(frozen.AccountPrefix);
+        Assert.False(frozen.CanCreateAccount);
+        // the type itself is untouched — the freeze is orthogonal to the ladder
+        Assert.Equal(PanelUserType.AccountCreator, frozen.Type);
+    }
+
     [Fact]
     public async Task SetType_DemoteGuardAndD9()
     {

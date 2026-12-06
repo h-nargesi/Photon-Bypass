@@ -69,6 +69,9 @@ public class AuthAppTest : UnitLevelServiceInitializer
         Assert.Equal(PanelUserType.Customer, result.Data.Type);
         Assert.True(result.Data.CanRenew);
         Assert.False(result.Data.CanCreateAccount);
+        // Docs/42: the login answer carries the namespace root (the
+        // fixture's default = the panel username)
+        Assert.Equal("User99", result.Data.AccountPrefix);
 
         // Docs/22 §3.5: the login answer carries the account list for the switcher
         var account = Assert.Single(result.Data.Accounts);
@@ -116,6 +119,34 @@ public class AuthAppTest : UnitLevelServiceInitializer
         Assert.Equal("User4", result.Data.Username);
         Assert.NotNull(result.Data.TargetArea);
         Assert.Empty(result.Data.TargetArea);
+    }
+
+    /// <summary>
+    /// Docs/42 decision 7: the ladder alone does not make a login capable of
+    /// new accounts — the derived canCreateAccount needs the namespace root
+    /// too, so an admin-cleared prefix closes the buy-new-account mode.
+    /// </summary>
+    [Fact]
+    public async Task CheckUserPassword_CanCreateAccountNeedsAPrefix()
+    {
+        using var scope = App.Services.CreateScope();
+        var auth_app = scope.ServiceProvider.GetRequiredService<IAuthApplication>();
+        var account_moq = scope.ServiceProvider.GetRequiredService<PanelUserRepositoryMoq>();
+
+        account_moq.Data["User99"].Type = PanelUserType.AccountCreator;
+        account_moq.Data["User99"].AccountPrefix = null;
+
+        var frozen = await auth_app.CheckUserPassword("User99", "abc");
+
+        Assert.False(frozen.Data!.CanCreateAccount);
+        Assert.Null(frozen.Data.AccountPrefix);
+
+        account_moq.Data["User99"].AccountPrefix = "User99";
+
+        var capable = await auth_app.CheckUserPassword("User99", "abc");
+
+        Assert.True(capable.Data!.CanCreateAccount);
+        Assert.Equal("User99", capable.Data.AccountPrefix);
     }
 
     [Fact]
@@ -763,8 +794,14 @@ public class AuthAppTest : UnitLevelServiceInitializer
         var account_mock = scope.ServiceProvider.GetRequiredService<PanelUserRepositoryMoq>();
 
         // Docs/40 D6: the first purchase of a website user is a new account,
-        // so registration lands on AccountCreator — not plain Customer
-        account_mock.OnSave += account => Assert.Equal(PanelUserType.AccountCreator, account.Type);
+        // so registration lands on AccountCreator — not plain Customer.
+        // Docs/42 D3: the default account prefix is the panel username, so
+        // the website purchase funnel stays exactly as it was.
+        account_mock.OnSave += account =>
+        {
+            Assert.Equal(PanelUserType.AccountCreator, account.Type);
+            Assert.Equal("username10", account.AccountPrefix);
+        };
 
         var result = await auth_app.Register(new RegisterModel
         {

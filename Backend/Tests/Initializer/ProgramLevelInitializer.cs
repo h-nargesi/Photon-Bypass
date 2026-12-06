@@ -178,11 +178,6 @@ public abstract class ProgramLevelInitializer(Factory factory) : IClassFixture<F
             // default (off, Docs/20 D11) must not disable them
             settings["ManagementOptions:AllowRegistration"] = "true";
 
-            // same posture for the new-account sales freeze (Docs/42): the
-            // scenario journey buys its first account, the production default
-            // (off) must not freeze it
-            settings["ManagementOptions:AllowNewAccount"] = "true";
-
             // The initializer drops and recreates this catalog. The host must
             // use the same name; otherwise repositories stay on the connection
             // string's database.

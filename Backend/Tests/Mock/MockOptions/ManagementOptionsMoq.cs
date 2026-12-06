@@ -17,6 +17,9 @@ internal class ManagementOptionsMoq : Mock<IOptions<ManagementOptions>>, IUnitLe
         UnmeteredPlanDemandGigabytes = 25,
         MinUuidRotationMinutes = 60,
         AllowRegistration = true,
+        // Docs/42: the unit-level purchase paths stay open (the production
+        // first-release default is off)
+        AllowNewAccount = true,
     };
 
     public ManagementOptionsMoq()

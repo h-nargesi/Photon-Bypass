@@ -351,6 +351,13 @@ public partial class HttpHandler(ProgramLevelInitializer.Factory factory) : Prog
         await CheckResponse(response, status);
     }
 
+    /// <summary>Sets (or clears with null) the target's account prefix (Docs/42) — admin-only.</summary>
+    protected async Task UserSetPrefix(string target, string? prefix, int status = 2)
+    {
+        var response = await Client.PostAsJsonAsync("/api/user/set-prefix", new { target, prefix });
+        await CheckResponse(response, status);
+    }
+
     protected async Task UserSetStatus(string target, PanelUserStatus status, int http_status = 2)
     {
         var response = await Client.PostAsJsonAsync("/api/user/set-status", new { target, status });
@@ -424,6 +431,9 @@ public partial class HttpHandler(ProgramLevelInitializer.Factory factory) : Prog
         await panel_user_repo.Save(new PanelUserEntity
         {
             Username = username,
+            // Docs/42: the register/create default — every seeded user stays
+            // new-account-capable at its ladder level
+            AccountPrefix = username,
             Password = PasswordHasher.Hash("Passw0rd1"),
             Email = $"{username}@gmail.com",
             Mobile = $"+9891{seed % 100_000_000:D8}",
