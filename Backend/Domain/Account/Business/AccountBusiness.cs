@@ -1,4 +1,5 @@
-﻿using System.Text.RegularExpressions;
+﻿using System.Diagnostics.CodeAnalysis;
+using System.Text.RegularExpressions;
 using PhotonBypass.Domain.Account.Entity;
 using PhotonBypass.Domain.Account.Model;
 using PhotonBypass.ErrorHandler;
@@ -29,7 +30,7 @@ public static partial class AccountBusiness
     /// the admin/manager set-password — must call this so bypassing the UI
     /// cannot produce a weak or empty password.
     /// </summary>
-    public static void ValidatePassword(string? password)
+    public static void ValidatePassword([NotNull] string? password)
     {
         if (string.IsNullOrWhiteSpace(password) ||
             password.Length is < PasswordMinLength or > PasswordMaxLength ||

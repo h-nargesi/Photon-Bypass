@@ -201,7 +201,7 @@ internal class AccountMonitoringService(
             {
                 dispatches.Add((account, owner, WarnHistory(plan, remains_title), Dispatch(
                     () => EmailSrv.Value.FinishServiceAlert(
-                        owner.Fullname, plan.Username, owner.EmailAddress, plan.GetPlanTitle(), remains_title))));
+                        owner.Fullname, plan.Username, owner.EmailAddress, plan.GetPlanTitle(), remains_title ?? string.Empty))));
 
                 continue;
             }
@@ -277,9 +277,11 @@ internal class AccountMonitoringService(
     /// </summary>
     private async Task SendFinishServiceAlert(PanelUserEntity owner, string vpn_username, PlanStateEntity plan, string? remains_title)
     {
+        remains_title ??= string.Empty;
+
         try
         {
-            await SocialSrv.Value.FinishServiceAlert(owner, plan.GetPlanTitle(), remains_title ?? string.Empty);
+            await SocialSrv.Value.FinishServiceAlert(owner, plan.GetPlanTitle(), remains_title);
         }
         catch (Exception social_error)
         {
