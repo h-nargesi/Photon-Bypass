@@ -53,6 +53,11 @@
         <div class="nav-item py-1">
           <div class="vr h-100 mx-2 text-body text-opacity-75"></div>
         </div>
+        @if (isManager) {
+          <a cNavLink routerLink="/users" [cTooltip]="'global.header.navbar.users' | translate">
+            <svg [cIcon]="icons.cilPeople" class="my-1" size="lg"></svg>
+          </a>
+        }
         @if (isSelfService) {
           <c-alert class="m-0 me-2 digits pointer wallet-chip" [cModalToggle]="paymentModal" color="light">
             <span>{{ "global.header.walet.title" | translate }}</span>
@@ -63,15 +68,7 @@
             <svg [cIcon]="icons.cilCreditCard" class="my-1" size="lg"></svg>
           </a>
         }
-        @if (isManager) {
-          <a cNavLink routerLink="/users" [cTooltip]="'global.header.navbar.users' | translate">
-            <svg [cIcon]="icons.cilPeople" class="my-1" size="lg"></svg>
-          </a>
-        }
         @if (isAdmin) {
-          <a cNavLink routerLink="/servers" [cTooltip]="'global.header.navbar.servers' | translate">
-            <svg [cIcon]="icons.cilLayers" class="my-1" size="lg"></svg>
-          </a>
           <a cNavLink routerLink="/wallet" [cTooltip]="'global.header.navbar.wallet' | translate">
             <svg [cIcon]="icons.cilDollar" class="my-1" size="lg"></svg>
           </a>
@@ -81,11 +78,14 @@
           <a cNavLink routerLink="/renewals" [cTooltip]="'global.header.navbar.renewals' | translate">
             <svg [cIcon]="icons.cilList" class="my-1" size="lg"></svg>
           </a>
-          <a cNavLink routerLink="/groups" [cTooltip]="'global.header.navbar.groups' | translate">
-            <svg [cIcon]="icons.cilApplicationsSettings" class="my-1" size="lg"></svg>
-          </a>
           <a cNavLink routerLink="/plans" [cTooltip]="'global.header.navbar.plans' | translate">
             <svg [cIcon]="icons.cilTags" class="my-1" size="lg"></svg>
+          </a>
+          <a cNavLink routerLink="/servers" [cTooltip]="'global.header.navbar.servers' | translate">
+            <svg [cIcon]="icons.cilLayers" class="my-1" size="lg"></svg>
+          </a>
+          <a cNavLink routerLink="/groups" [cTooltip]="'global.header.navbar.groups' | translate">
+            <svg [cIcon]="icons.cilApplicationsSettings" class="my-1" size="lg"></svg>
           </a>
         }
       }
