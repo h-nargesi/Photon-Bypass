@@ -89,6 +89,22 @@ public class UserController(
         return SafeApiResult(result);
     }
 
+    /// <summary>
+    /// Sets (or clears) the target's account prefix — the namespace root of
+    /// its future VPN usernames (Docs/42). Admin-only; a cleared prefix
+    /// freezes new-account creation for the target.
+    /// </summary>
+    [Authorize(Policy = ServiceFactory.AdminPolicy)]
+    [HttpPost("set-prefix")]
+    public async Task<ApiResult> SetPrefix([FromBody] SetPrefixRequest request)
+    {
+        await LoadJobContextAsync();
+
+        var result = await application.SetPrefix(request.Target!, request.Prefix);
+
+        return SafeApiResult(result);
+    }
+
     [Authorize(Policy = ServiceFactory.AdminPolicy)]
     [HttpPost("set-group")]
     public async Task<ApiResult> SetGroup([FromBody] SetGroupRequest request)
