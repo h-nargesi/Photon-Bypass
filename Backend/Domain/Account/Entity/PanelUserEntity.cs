@@ -71,4 +71,13 @@ public class PanelUserEntity : IBaseEntity
     /// the database CHECK and the application keep that invariant.
     /// </summary>
     public PanelUserType Type { get; set; } = PanelUserType.Dependent;
+
+    /// <summary>
+    /// Namespace root of this user's future VPN usernames (Docs/42): a new
+    /// username = <c>AccountPrefix</c> + suffix. Register, Create and the
+    /// migration default it to <see cref="Username"/>; NULL only ever comes
+    /// from the admin's deliberate clear (set-prefix) and freezes new-account
+    /// creation for this user. Existing VPN account names never change.
+    /// </summary>
+    public string? AccountPrefix { get; set; }
 }

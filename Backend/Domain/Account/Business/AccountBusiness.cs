@@ -23,6 +23,13 @@ public static partial class AccountBusiness
     public const int VpnUsernameMaxLength = 32;
 
     /// <summary>
+    /// Upper bound of the account-prefix column (Docs/42): the 3..18 window
+    /// of <see cref="AccountPrefixPattern"/> covers every possible panel
+    /// username, so the default prefix (= the username) always fits.
+    /// </summary>
+    public const int AccountPrefixMaxLength = 18;
+
+    /// <summary>
     /// Enforces the portal-password policy server-side. The frontend already
     /// applies the very same contract (register/change-password forms use
     /// <c>PasswordValidators.ValidationPattern</c> with an 8..48 length window);
@@ -146,40 +153,85 @@ public static partial class AccountBusiness
     }
 
     /// <summary>
-    /// Validates a VPN username against the D3 rule (Docs/22): it must start
-    /// with the owner's panel username, the suffix may only use the username
-    /// charset, and the total length stays within <see cref="VpnUsernameMaxLength"/>.
-    /// An empty suffix (VPN username == panel username) is allowed — the first
+    /// Validates an account prefix (Docs/42): 3..<see cref="AccountPrefixMaxLength"/>
+    /// chars, letter-start, username charset. The window covers the panel
+    /// username pattern, so the register/create default (= the username)
+    /// always passes.
+    /// </summary>
+    public static void ValidateAccountPrefix(string? prefix)
+    {
+        if (string.IsNullOrWhiteSpace(prefix) ||
+            prefix.Length > AccountPrefixMaxLength ||
+            !AccountPrefixPattern().Match(prefix).Success)
+        {
+            throw new UserException(
+                $"پیشوند اکانت باید بین ۳ تا {AccountPrefixMaxLength} کاراکتر، با حرف انگلیسی شروع شود و فقط شامل حروف انگلیسی، رقم، خط تیره و زیرخط باشد!",
+                $"Invalid account prefix (Docs/42): value={prefix}");
+        }
+    }
+
+    [GeneratedRegex("^[a-zA-Z][a-zA-Z0-9_-]{1,16}[a-zA-Z0-9]$")]
+    private static partial Regex AccountPrefixPattern();
+
+    /// <summary>
+    /// Validates a VPN username against the D3 rule (Docs/22, base amended
+    /// by Docs/42): it must start with the owner's account prefix (formerly
+    /// the panel username), the suffix may only use the username charset,
+    /// and the total length stays within <see cref="VpnUsernameMaxLength"/>.
+    /// An empty suffix (VPN username == prefix) is allowed — the first
     /// account of a user defaults to it.
     /// </summary>
-    public static void ValidateVpnUsername(string panel_username, string vpn_username)
+    public static void ValidateVpnUsername(string base_username, string vpn_username)
     {
         if (string.IsNullOrWhiteSpace(vpn_username) ||
             vpn_username.Length > VpnUsernameMaxLength ||
-            !vpn_username.StartsWith(panel_username, StringComparison.Ordinal) ||
-            !VpnUsernameSuffixPattern().Match(vpn_username[panel_username.Length..]).Success)
+            !vpn_username.StartsWith(base_username, StringComparison.Ordinal) ||
+            !VpnUsernameSuffixPattern().Match(vpn_username[base_username.Length..]).Success)
         {
             throw new UserException(
-                $"نام کاربری VPN باید با «{panel_username}» شروع شود، حداکثر {VpnUsernameMaxLength} کاراکتر و فقط شامل حروف انگلیسی، رقم، خط تیره و زیرخط باشد!",
-                $"Invalid VPN username (Docs/22 D3): owner={panel_username}, value={vpn_username}");
+                $"نام کاربری VPN باید با «{base_username}» شروع شود، حداکثر {VpnUsernameMaxLength} کاراکتر و فقط شامل حروف انگلیسی، رقم، خط تیره و زیرخط باشد!",
+                $"Invalid VPN username (Docs/22 D3): base={base_username}, value={vpn_username}");
         }
     }
+
+    /// <summary>
+    /// The shape every VPN username carries regardless of its base
+    /// (Docs/42 D6): letter-start, username charset, within
+    /// <see cref="VpnUsernameMaxLength"/>. The settlement of an issued
+    /// invoice checks exactly this — never the base, which the owner may
+    /// have changed or cleared between issue and settlement.
+    /// </summary>
+    public static void ValidateVpnUsernameShape(string vpn_username)
+    {
+        if (string.IsNullOrWhiteSpace(vpn_username) ||
+            vpn_username.Length > VpnUsernameMaxLength ||
+            !VpnUsernameShapePattern().Match(vpn_username).Success)
+        {
+            throw new UserException(
+                $"نام کاربری VPN حداکثر {VpnUsernameMaxLength} کاراکتر و فقط شامل حروف انگلیسی، رقم، خط تیره و زیرخط و با حرف انگلیسی شروع شود!",
+                $"Invalid VPN username shape (Docs/22 D3): value={vpn_username}");
+        }
+    }
+
+    [GeneratedRegex("^[a-zA-Z][a-zA-Z0-9_-]*$")]
+    private static partial Regex VpnUsernameShapePattern();
 
     [GeneratedRegex("^[a-zA-Z0-9_-]*$")]
     private static partial Regex VpnUsernameSuffixPattern();
 
     /// <summary>
-    /// D3 system suggestion: the bare panel username first, then the first
-    /// free incremental numeric suffix. The caller re-checks uniqueness at
-    /// insert time — a concurrent claim is settled by the unique index.
+    /// D3 system suggestion: the bare base (the owner's account prefix
+    /// since Docs/42) first, then the first free incremental numeric
+    /// suffix. The caller re-checks uniqueness at insert time — a
+    /// concurrent claim is settled by the unique index.
     /// </summary>
-    public static IEnumerable<string> SuggestVpnUsernameSequence(string panel_username)
+    public static IEnumerable<string> SuggestVpnUsernameSequence(string base_username)
     {
-        yield return panel_username;
+        yield return base_username;
 
         for (var suffix = 2; ; suffix++)
         {
-            var candidate = panel_username + suffix;
+            var candidate = base_username + suffix;
 
             if (candidate.Length > VpnUsernameMaxLength)
             {
