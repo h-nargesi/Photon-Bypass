@@ -1,6 +1,6 @@
 # 34 — انتخاب پلن/قلمرو در فرم تمدید + اصلاحات جریان فاکتور و پرداخت
 
-> **English summary**: The renewal form's plan picker (idea 1, slice 2) plus the flow audit fixes. `GET /api/plan/plans` lists the pricing group's active plans for a realm with their axis bounds (`PricingPlanChoice` grew the six bound columns; a null pair is an open axis — the calculator decides it). The form renders realms and plans as cards (`ChoiceCardsComponent`); a stale renewal picks realm then plan, a normal renewal only the plan, a first purchase realm then plan. The axis menus (days/traffic/users) derive from the chosen plan's bounds — multiples of the base up to the ceiling, disabled and calculator-valued when open — and the request carries only the constrained axes. Estimate was reworked to price exactly like the purchase: the stale re-picked realm, the live plan state (`State*`), the account-less first-purchase path, and realm selectability at issue time. Flow-audit fixes: a wallet-settled invoice now ends `Completed` (was stuck `Canceled`), a top-up no longer cancels a pending plan invoice, a payable above the total shows its debt line, and a realm sent on a non-stale renewal is dropped (settlement ignores it there too). Deferred: receipt-amount reconciliation, pending-invoice expiry, slice-3 remainder (the bandwidth axis UI closed with Docs/36).
+> **English summary**: The renewal form's plan picker (idea 1, slice 2) plus the flow audit fixes. `GET /api/plan/plans` lists the pricing group's active plans for a realm with their axis bounds (`PricingPlanChoice` grew the six bound columns; a null pair is an open axis — the calculator decides it). The form renders realms and plans as cards (`ChoiceCardsComponent`); a stale renewal picks realm then plan, a normal renewal only the plan, a first purchase realm then plan. The axis menus (days/traffic/users) derive from the chosen plan's bounds — multiples of the base up to the ceiling, disabled and calculator-valued when open — and the request carries only the constrained axes. Estimate was reworked to price exactly like the purchase: the stale re-picked realm, the live plan state (`State*`), the account-less first-purchase path, and realm selectability at issue time. Flow-audit fixes: a wallet-settled invoice now ends `Completed` (was stuck `Canceled`), a top-up no longer cancels a pending plan invoice, a payable above the total shows its debt line, and a realm sent on a non-stale renewal is dropped (settlement ignores it there too). A 2026-12-06 audit fix (A10): the first error on the renewal form no longer locks the submit button — API errors travel as `next(null)` through the HTTP layer, so `finishPurchase` guards the null result (re-arms `submitting`) and a failed estimate shows `--` without killing the quote stream. Deferred: receipt-amount reconciliation, pending-invoice expiry, slice-3 remainder (the bandwidth axis UI closed with Docs/36).
 
 تاریخ: ۱۴۰۵/۰۹/۱۳ (2026-12-04). پیاده‌سازی در همین release.
 
@@ -10,7 +10,7 @@
 
 ## بازبینی جریان (تمدید → صدور فاکتور → پرداخت)
 
-یافته‌های پیش از پیاده‌سازی — همهٔ ردیف‌های ۱ تا ۸ + کپ گزینه‌ها (۹) در همین تغییر تعمیر شدند:
+یافته‌های پیش از پیاده‌سازی — ردیف‌های ۱ تا ۸ + کپ گزینه‌ها (۹) در همین تغییر و A10 (بازبینی ۲۰۲۶-۱۲-۰۶) تعمیر شدند:
 
 | # | یافته | تعمیر |
 |---|---|---|
@@ -23,6 +23,7 @@
 | A7 | estimate با `state: null` نقل‌قول می‌زد در حالی که تمدید state واقعی می‌دهد | estimate همان `GetPlanState` را می‌دهد (قیمت «روز مؤثر» دوباره صادق است) |
 | A8 | بدهی در «قابل پرداخت» بی‌توضیح بود (payable = قیمت + بدهی) | آیتم «تسویه بدهی قبلی» وقتی `Payable > TotalPrice` |
 | A9 | سقف ترافیک پلن در DB بی‌کران ولی محور `Gigabytes` در wire عدد صحیح ≤ 32767 | فرم گزینه‌ها را به 32767 کپ می‌کند (پایین: CHECK در DB) |
+| A10 | (۲۰۲۶-۱۲-۰۶) اولین خطای ثبت، دکمهٔ تایید فرم تمدید را برای همیشه قفل می‌کرد: لایهٔ HTTP خطا را به نتیجهٔ عادی تبدیل می‌کند (`HttpClientHandler.errorHandler` → `of(result)` و `postData` → `data ?? null`)، پس `error:` کامپوننت هرگز fire نمی‌شود و `finishPurchase(null)` روی `result.payer` می‌شکست — داخل متد async → rejected promise بی‌صدا و `submitting = true` می‌ماند؛ در مسیر estimate هم `printMoney(cost.price)` روی `cost = null` استریم نقل‌قول را می‌کشت | گارد null در ابتدای `finishPurchase` (reset `submitting` و return) + نمایش `--` در estimate خط‌خورده؛ اسپک‌های مسیر خطا (رد ۴۰۰ renewal/new-account + زنده‌ماندن استریم estimate) در `renewal.component.spec.ts` |
 
 صحت‌سنجی‌شده و عمداً دست‌نخورده: اجرای تمدید همان لحظهٔ ثبت رسید + آبشار بدهی در Reject (Docs/15)، raceهای RegisterReceipt/SettleWallet (transitionهای rowcount-guarded + `AccountSettlementGate`)، گارد D11 فقط روی صدور نه برآورد، قانون ردیف‌شمارش کیف (Verifying می‌شمارد تا ردِ خرید نباشد). به‌علاوه: `UPDATE` مردهٔ wallet در `CancelPreviousPending` حذف شد (ردیف wallet هیچ‌وقت Pending نمی‌گیرد).
 
@@ -46,7 +47,7 @@
 - **unit (backend)**: `PlanApplicationTest.Plans_*` (کرانه‌ها روی wire، فیلتر realm اکانت/دوباره‌انتخاب، شاخهٔ بدون اکانت، 403 وابسته)، `Estimate_StaleAccount_UsesTheRepickedRealm`، `Estimate_NonStaleAccount_DropsTheSentRealm`، `Estimate_WithoutAccount_QuotesTheNewAccountPath`، `Estimate_PassesTheCurrentPlanState` (اسکریپت test که از `StateDays` قیمت می‌گیرد)، `Renewal_NonStaleAccount_DropsTheSentRealm` (action بدون توکن realm)، `Renewal_StaleRepickRealmNotSelectable_IsRefusedAtIssue`.
 - **unit (billing)**: `IssueTopUp_DoesNotCancelAPendingPlanInvoice`، `GetInvoice_NegativeBalance_ShowsTheDebtLine`؛ `SettleWallet_Success`/`_ParallelOnSameAccount_...` حالت `Completed` را assert می‌کنند.
 - **DB واقعی**: `PricingPlanRepositoryTest` کرانه‌های `GetForPurchase` را pin می‌کند.
-- **فرانت**: `renewal.component.spec.ts` بازنویسی شد — preselect تک‌پلن، گزینه‌های مشتق از کرانه‌ها، محور بازِ غیرفعال با مقدار محاسبه‌شده، کارت‌های realm (فقط عنوان + غیرفعالی)، کارت پلن با بازه‌ها، payloadهای estimate/ثبت با پلن (تمدید stale با realm، خرید اول بدون accountId)، on-behalf و double-submit مثل قبل.
+- **فرانت**: `renewal.component.spec.ts` بازنویسی شد — preselect تک‌پلن، گزینه‌های مشتق از کرانه‌ها، محور بازِ غیرفعال با مقدار محاسبه‌شده، کارت‌های realm (فقط عنوان + غیرفعالی)، کارت پلن با بازه‌ها، payloadهای estimate/ثبت با پلن (تمدید stale با realm، خرید اول بدون accountId)، on-behalf و double-submit مثل قبل. (۲۰۲۶-۱۲-۰۶، A10:) مسیرهای خطا — رد ۴۰۰ تمدید/خرید اول دکمه را re-arm می‌کند (`submitting` false، بدون ناوبری) و estimate خط‌خورده `--` می‌گذارد بدون کشتن استریم نقل‌قول.
 
 ## باز (عمداً)
 

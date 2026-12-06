@@ -311,7 +311,7 @@ export class RenewalComponent implements OnInit {
       .subscribe((cost) => {
         this.estimate = cost;
         this.color = cost ? 'primary' : 'secondary';
-        this.cost = printMoney(cost.price);
+        this.cost = cost ? printMoney(cost.price) : '--';
       });
   }
 
@@ -484,6 +484,15 @@ export class RenewalComponent implements OnInit {
   /// acting user's own balance display is refreshed from the response.
   private async finishPurchase(result: RenewalResult) {
     this.result = result;
+
+    // A failed issue never reaches the subscriber's `error` callback — the
+    // HTTP layer converts every API error into a result object, so it arrives
+    // here as `next(null)` (the toast already showed the message). The form
+    // must re-arm instead of dereferencing the null result.
+    if (!result) {
+      this.submitting = false;
+      return;
+    }
 
     const current_user = await this.user_service.user();
     const self = !result.payer || result.payer === current_user.username;

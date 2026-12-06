@@ -340,6 +340,143 @@ describe('RenewalComponent', () => {
     expect(component.submitting).toBeFalse();
   });
 
+  it('a rejected renewal re-arms the submit button (the error arrives as next(null))', async () => {
+    const [harness, component] = await openRenewal();
+
+    component.submit();
+
+    // Docs/32: a UserException answers 400 with an in-band ApiResult and no
+    // data — the HTTP layer converts it to a normal emission, so the
+    // subscriber's `error` callback never fires
+    http.expectOne(
+      req => req.method === 'POST' && req.url === '/api/plan/renewal',
+    ).flush(
+      { code: 400, message: 'پلن شما هنوز شروع نشده؛ ابتدا اتصال برقرار کنید' },
+      { status: 400, statusText: 'Bad Request' },
+    );
+    await new Promise(resolve => setTimeout(resolve, 0));
+    await harness.fixture.whenStable();
+
+    expect(router.url).toBe('/renewal');
+    expect(component.submitting).toBeFalse();
+
+    // the form stays re-submittable: the retry posts again and completes
+    component.submit();
+    http.expectOne(
+      req => req.method === 'POST' && req.url === '/api/plan/renewal',
+    ).flush(
+      { code: 200, data: { invoiceCode: 9017, currentPrice: 230 } },
+      { status: 200, statusText: 'OK' },
+    );
+    await new Promise(resolve => setTimeout(resolve, 0));
+    await harness.fixture.whenStable();
+
+    expect(router.url).toBe('/payment?invoice=9017');
+  });
+
+  it('a rejected first purchase re-arms the submit button the same way', async () => {
+    const harness = await RouterTestingHarness.create();
+    const component = await harness.navigateByUrl('/renewal', RenewalComponent);
+
+    // a panel user without a VPN account buys the first one (Docs/22 D9)
+    http.expectOne('/api/account/get-user').flush(
+      {
+        code: 200,
+        data: {
+          username: 'main',
+          fullname: 'Main',
+          email: 'main@test.local',
+          balance: 0,
+          targetArea: { main: { username: 'main', fullname: 'Main', email: 'm@t.l' } },
+          accounts: [],
+        },
+      },
+      { status: 200, statusText: 'OK' },
+    );
+    await drain();
+
+    http.expectOne('/api/plan/suggest-username').flush(
+      { code: 200, data: 'main' },
+      { status: 200, statusText: 'OK' },
+    );
+    http.expectOne('/api/plan/realms').flush(
+      { code: 200, data: [{ id: 1, name: 'R1', title: 'سرور یکم', isSelectable: true }] },
+      { status: 200, statusText: 'OK' },
+    );
+    http.expectOne('/api/basics/prices').flush(
+      { code: 200, data: [] },
+      { status: 200, statusText: 'OK' },
+    );
+    await drain();
+
+    component.selectRealm(1);
+
+    http.expectOne(
+      req => req.url === '/api/plan/plans' && req.params.get('realmId') === '1' && !req.params.has('accountId'),
+    ).flush({ code: 200, data: [WEBSITE_PLAN] }, { status: 200, statusText: 'OK' });
+    await drain();
+
+    flushEstimate(180, 100, {
+      realmId: 1,
+      planId: 1,
+      gigabytes: 25,
+      simultaneousUserCount: 1,
+    });
+
+    component.submit();
+
+    http.expectOne(
+      req => req.method === 'POST' && req.url === '/api/plan/new-account',
+    ).flush(
+      { code: 400, message: 'نام کاربری تکراری است!' },
+      { status: 400, statusText: 'Bad Request' },
+    );
+    await new Promise(resolve => setTimeout(resolve, 0));
+    await harness.fixture.whenStable();
+
+    expect(router.url).toBe('/renewal');
+    expect(component.submitting).toBeFalse();
+  });
+
+  it('a failed estimate resets the display and the quote stream survives it', async () => {
+    const [harness, component] = await openRenewal();
+    await harness.detectChanges();
+
+    const element = harness.fixture.nativeElement as HTMLElement;
+    const userOption = (label: string) =>
+      Array.from(element.querySelectorAll<HTMLButtonElement>('.axis-row:not(.ribbon) button.axis-button'))
+        .find(button => button.textContent?.trim() === label)!;
+
+    // the re-quote fails (Docs/39 D5: a pending activation refuses it) —
+    // the button disarms and the price display resets
+    userOption('2').click();
+
+    http.expectOne(
+      req => req.method === 'POST' && req.url === '/api/plan/estimate',
+    ).flush(
+      { code: 400, message: 'پلن شما هنوز شروع نشده؛ ابتدا اتصال برقرار کنید' },
+      { status: 400, statusText: 'Bad Request' },
+    );
+    await drain();
+
+    expect(component.color).toBe('secondary');
+    expect(component.cost).toBe('--');
+
+    // the stream survived the error: the next pick quotes again
+    userOption('3').click();
+
+    flushEstimate(310, 100, {
+      accountId: 7,
+      planId: 1,
+      gigabytes: 50,
+      simultaneousUserCount: 3,
+    });
+
+    expect(component.renewal.simultaneousUserCount).toBe(3);
+    expect(component.cost).toBe(printMoney(310));
+    expect(component.color).toBe('primary');
+  });
+
   it('a bandwidth-constrained plan renders the fourth axis seeded from the account (Docs/36)', async () => {
     const [harness, component] = await openRenewal(false, {
       plans: [BANDWIDTH_PLAN],
