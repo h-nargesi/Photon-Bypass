@@ -49,16 +49,17 @@ public class ReceiptReviewScenarioTest(ProgramLevelInitializer.Factory factory) 
     }
 
     /// <summary>
-    /// A fresh user whose unreviewed 5000 receipt already counts (note 4) and
+    /// A fresh user whose unreviewed 200000 receipt already counts (note 4) and
     /// pays a first plan through the wallet settlement — the purchase the
-    /// rejection will revoke.
+    /// rejection will revoke. The amount covers the Toman-era website price of
+    /// the 50G purchase with a buffer (Docs/35) so the wallet settlement passes.
     /// </summary>
     private async Task<(string Username, int AccountId, int Price, int ReceiptCode)> BuyWithUnverifiedMoney(string username, string phone)
     {
         await Register(username, phone);
         await Login(username, "Passw0rd1");
 
-        var receipt = (await Pay(5_000))!.Value;
+        var receipt = (await Pay(200_000))!.Value;
         await RegisterReceipt(receipt, text: "card-to-card 5678");
 
         var realm_id = int.Parse((await Realms()).Single(realm => realm["isSelectable"] == "True")["id"]!);
@@ -178,8 +179,9 @@ public class ReceiptReviewScenarioTest(ProgramLevelInitializer.Factory factory) 
         await UserSetAccountStatus(account_id, VpnAccountStatus.Blocked, 4);
         Assert.Equal(VpnAccountStatus.Blocked, await AccountStatus(account_id));
 
-        // D6: real money restores the purchase and opens the account
-        await WalletAdjust(username, 1, 5_000, "پرداخت حضوری");
+        // D6: real money restores the purchase and opens the account — the
+        // credit covers the rejected purchase price (Toman era, Docs/35)
+        await WalletAdjust(username, 1, 200_000, "پرداخت حضوری");
 
         Assert.Equal(VpnAccountStatus.Active, await AccountStatus(account_id));
         Assert.False(await UserDisabledOnRouter(username));
@@ -188,7 +190,7 @@ public class ReceiptReviewScenarioTest(ProgramLevelInitializer.Factory factory) 
         using (var scope = ServiceProvider.CreateScope())
         {
             var user = await scope.ServiceProvider.GetRequiredService<IPanelUserRepository>().GetUser(username);
-            Assert.Equal(5_000 - price, await scope.ServiceProvider.GetRequiredService<IWalletRepository>().GetBalance(user!.Id));
+            Assert.Equal(200_000 - price, await scope.ServiceProvider.GetRequiredService<IWalletRepository>().GetBalance(user!.Id));
         }
 
         // and the renewal works again

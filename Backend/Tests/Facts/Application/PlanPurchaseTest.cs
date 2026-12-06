@@ -17,6 +17,73 @@ public class PlanPurchaseTest : UnitLevelServiceInitializer
 {
     private const int ConstrainedPlanId = 2;
 
+    private const int FirstAuthPlanId = 3;
+
+    /// <summary>A calculator that leaves days unlimited — the fa contract break (Docs/39 D11).</summary>
+    private const string UnlimitedDaysScript = """
+        using PhotonBypass.Domain.Plan;
+
+        public class Calculator : IPlanCalculator
+        {
+            public PlanQuote Compute(PlanCalcInput input)
+            {
+                return new PlanQuote
+                {
+                    Price = 1000,
+                    Days = null,
+                    TrafficBytes = null,
+                    Connections = 1,
+                    Bandwidth = null,
+                    BandwidthBurst = null,
+                };
+            }
+        }
+        """;
+
+    [Fact]
+    public async Task Quote_FirstAuthPlan_StampsThePlanRow()
+    {
+        using var scope = App.Services.CreateScope();
+        var purchase = scope.ServiceProvider.GetRequiredService<IPlanPurchase>();
+        var (actor, target) = Users(scope.ServiceProvider);
+        AddFirstAuthPlan(scope.ServiceProvider, WebsitePlanCalculator.Source);
+
+        // the website calculator's days are open: the quote still carries them
+        var quote = await purchase.Quote(actor, target, null, FirstAuthPlanId, null, null, null, null, null);
+
+        Assert.True(quote.StartsOnFirstAuth);
+        Assert.Equal((short?)14, quote.ActivationDeadlineDays);
+        Assert.NotNull(quote.Days);
+    }
+
+    [Fact]
+    public async Task Quote_FirstAuthPlanWithoutADaysAxis_IsRefused()
+    {
+        using var scope = App.Services.CreateScope();
+        var purchase = scope.ServiceProvider.GetRequiredService<IPlanPurchase>();
+        var (actor, target) = Users(scope.ServiceProvider);
+        AddFirstAuthPlan(scope.ServiceProvider, UnlimitedDaysScript);
+
+        // Docs/39 D11: fa without a finite time window is a contract break
+        var error = await Assert.ThrowsAsync<UserException>(() =>
+            purchase.Quote(actor, target, null, FirstAuthPlanId, null, null, null, null, null));
+
+        Assert.Equal("پلن «شروع با اولین اتصال» باید مدت زمان محدود داشته باشد!", error.UserMessage);
+    }
+
+    [Fact]
+    public async Task Quote_NormalPlan_LeavesTheFirstAuthFieldsUnset()
+    {
+        using var scope = App.Services.CreateScope();
+        var purchase = scope.ServiceProvider.GetRequiredService<IPlanPurchase>();
+        var (actor, target) = Users(scope.ServiceProvider);
+
+        var quote = await purchase.Quote(actor, target, null, 1, 2, 30, 50, null, null);
+
+        Assert.False(quote.StartsOnFirstAuth);
+        Assert.Null(quote.ActivationDeadlineDays);
+    }
+
     [Fact]
     public async Task Quote_ConstrainedAxis_TakesTheClientsValue()
     {
@@ -114,6 +181,22 @@ public class PlanPurchaseTest : UnitLevelServiceInitializer
             DaysCeiling = 360,
             BandwidthBase = 10,
             BandwidthCeiling = 100,
+        });
+    }
+
+    private static void AddFirstAuthPlan(IServiceProvider provider, string calculator_code)
+    {
+        provider.GetRequiredService<PricingPlanRepositoryMoq>().Data.Add(new PricingPlanEntity
+        {
+            Id = FirstAuthPlanId,
+            GroupId = 1,
+            Name = "first-auth",
+            Title = "شروع با اولین اتصال",
+            Description = "",
+            CalculatorCode = calculator_code,
+            // Docs/39 D2: the plan carries the flag and its activation deadline
+            StartsOnFirstAuth = true,
+            ActivationDeadlineDays = 14,
         });
     }
 }
