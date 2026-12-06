@@ -239,9 +239,8 @@
 
           <div class="col-md-6">
             <label cLabel for="createUserOwner">{{ "management.users.fields.owner" | translate }}</label>
-            <input cFormControl id="createUserOwner" class="ltr" type="text" [(ngModel)]="create_owner"
-              [ngModelOptions]="{ standalone: true }"
-              [placeholder]="'management.users.fields.owner-holder' | translate" />
+            <app-user-picker id="createUserOwner" [(ngModel)]="create_owner"
+              [ngModelOptions]="{ standalone: true }" />
           </div>
 
           @if (!create_owner.trim()) {
@@ -348,8 +347,8 @@
   </c-modal-header>
   <c-modal-body>
     <p>{{ "management.users.modals.owner-caption" | translate : [selected?.username ?? ''] }}</p>
-    <input cFormControl type="text" class="ltr" [(ngModel)]="new_owner"
-      [placeholder]="'management.users.fields.owner-holder' | translate" (keyup.enter)="submitOwner()" />
+    <label cLabel for="setOwnerPicker">{{ "management.users.fields.owner" | translate }}</label>
+    <app-user-picker id="setOwnerPicker" [(ngModel)]="new_owner" />
   </c-modal-body>
   <c-modal-footer>
     <button cButton color="secondary" (click)="owner_visible = false">

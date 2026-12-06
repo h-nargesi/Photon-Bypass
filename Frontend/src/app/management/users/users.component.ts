@@ -50,6 +50,7 @@ import {
 } from '@coreui/angular';
 import { IconDirective } from '@coreui/icons-angular';
 import { ICON_SUBSET } from '../../@icons';
+import { UserPickerComponent } from '../../@components/user-picker/user-picker.component';
 import {
   AccountRole,
   PanelUserStatus,
@@ -116,6 +117,7 @@ const dialog_actions = new Set(['password', 'role', 'owner', 'group']);
     DropdownItemDirective,
     UserAccountRowComponent,
     UserDetailModalComponent,
+    UserPickerComponent,
     MatFormFieldModule,
     MatInputModule,
     MatTableModule,
