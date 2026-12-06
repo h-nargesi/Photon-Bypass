@@ -31,6 +31,14 @@ public interface IUserManagementApplication
     /// <summary>Attach (<paramref name="owner"/> set) or detach (null) the target's owner — a Dependent target only (Docs/40 D2). Does not move the group (Docs/28).</summary>
     Task<ApiResult> SetOwner(string target, string? owner);
 
+    /// <summary>
+    /// Docs/42: sets (or clears with null) the target's account prefix — the
+    /// namespace root of its future VPN usernames. Admin-only; clearing
+    /// freezes new-account creation for the target without touching its
+    /// type. Existing VPN account names never change.
+    /// </summary>
+    Task<ApiResult> SetPrefix(string target, string? prefix);
+
     /// <summary>Moves one non-admin user to a group. Admin only (Docs/28).</summary>
     Task<ApiResult> SetGroup(string target, int group_id);
 

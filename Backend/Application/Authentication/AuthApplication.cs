@@ -130,8 +130,9 @@ class AuthApplication(
                 Fullname = account.Fullname,
                 Email = account.Email,
                 Type = account.Type,
+                AccountPrefix = account.AccountPrefix,
                 CanRenew = account.Type.AtLeast(PanelUserType.Customer),
-                CanCreateAccount = account.Type.AtLeast(PanelUserType.AccountCreator),
+                CanCreateAccount = account.Type.AtLeast(PanelUserType.AccountCreator) && account.AccountPrefix != null,
                 IsManager = account.Type.AtLeast(PanelUserType.Manager),
                 IsAdmin = account.Type == PanelUserType.Admin,
                 TargetArea = target_area,
@@ -432,6 +433,9 @@ class AuthApplication(
         // so registration lands on AccountCreator — a plain Customer could
         // not buy its first plan.
         account.Type = PanelUserType.AccountCreator;
+        // Docs/42 D3: the default prefix (= the panel username) keeps the
+        // website purchase funnel exactly as it was
+        account.AccountPrefix = account.Username;
         await group_assignment.AssignOnCreate(account, actor: null, explicit_group_id: null);
 
         await PanelUserRepo.Save(account);

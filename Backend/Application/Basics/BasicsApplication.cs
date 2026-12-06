@@ -36,6 +36,7 @@ class BasicsApplication(IPriceRepository price_repo, IOptions<ManagementOptions>
         return Task.FromResult(ApiResult<AppConfigModel>.Success(new AppConfigModel
         {
             AllowRegistration = Options.Value.AllowRegistration,
+            AllowNewAccount = Options.Value.AllowNewAccount,
             SupportContactInfo = SupportContactInfo,
             SupportDescription = SupportDescription,
         }));

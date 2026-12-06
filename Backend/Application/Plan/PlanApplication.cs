@@ -88,7 +88,13 @@ class PlanApplication(
     {
         var actor = await SelfServiceGuard.Value.ResolveActor();
 
-        return ApiResult<string>.Success(await VpnAccountRepo.Value.SuggestUsername(actor.Username));
+        // the suggestion previews a real purchase, so the issue-time gates
+        // apply here too (Docs/40 D5, Docs/42) — the endpoint never proposes
+        // a username the purchase would refuse
+        EnsureCanCreateAccount(actor);
+        EnsureNewAccountsAllowed(actor);
+
+        return ApiResult<string>.Success(await VpnAccountRepo.Value.SuggestUsername(EnsureAccountPrefix(actor)));
     }
 
     public async Task<ApiResult<PlanStateModel>> GetPlanState(int account_id)
@@ -219,9 +225,11 @@ class PlanApplication(
         }
 
         // first purchase (Docs/22 D9): NewAccount's quote path without the
-        // account — the realm is the picker's choice. The actor gate mirrors
-        // NewAccount (Docs/40 D5): only an AccountCreator or above.
+        // account — the realm is the picker's choice. The actor gates mirror
+        // NewAccount (Docs/40 D5 + Docs/42): the ladder, the sales freeze,
+        // then the owner's prefix rule.
         EnsureCanCreateAccount(actor);
+        EnsureNewAccountsAllowed(actor);
 
         if (realm_id is not int realm)
         {
@@ -230,6 +238,10 @@ class PlanApplication(
         }
 
         var owner_user = target is string username ? await GetOwnerUser(username) : actor;
+
+        // Docs/42: an estimate prices exactly what the purchase would issue —
+        // an owner without a prefix is refused here as well
+        _ = EnsureAccountPrefix(owner_user);
 
         await EnsureRealmSelectable(realm);
 
@@ -317,12 +329,20 @@ class PlanApplication(
         // for itself or on behalf of anyone
         EnsureCanCreateAccount(actor);
 
+        // Docs/42: the global sales freeze — the admin on behalf is exempt
+        EnsureNewAccountsAllowed(actor);
+
         // Docs/20 on-behalf: the account belongs to the target user.
         // The payer follows the Docs/40 D3 matrix — the target's manager for
         // a dependent, the target itself otherwise.
         var owner = string.IsNullOrWhiteSpace(target)
             ? actor
             : await GetOwnerUser(target);
+
+        // Docs/42: the namespace root of the new username — the owner must
+        // carry a prefix (issue-time gate; the settlement never re-checks it)
+        _ = EnsureAccountPrefix(owner);
+
         var payer = await PayingUser(actor, owner);
 
         await EnsureAtOrAboveFloor(payer);
@@ -416,9 +436,11 @@ class PlanApplication(
     {
         // D9: the VPN account and its first renewal are created together, in
         // one transaction with the radius sync — no VPN account without a plan.
-        // The username follows the owner's D3 rule, as it did when the invoice
-        // was issued — the payer may be someone else.
-        var resolved_username = await ResolveNewUsername(owner, vpn_username);
+        // Docs/42 D6: the username was fixed when the invoice was issued —
+        // the settlement re-checks only its shape and global uniqueness,
+        // never its base (the owner's prefix may have changed or been
+        // cleared mid-flight; a paid invoice must still deliver).
+        var resolved_username = await ResolveSettlementUsername(vpn_username);
 
         if (realm_id is not int new_realm)
         {
@@ -1010,20 +1032,23 @@ class PlanApplication(
     }
 
     /// <summary>
-    /// Resolves the VPN username for a new account (D3): validates the
-    /// user-supplied value or falls back to the system suggestion. The rule
-    /// follows the <paramref name="owner"/> the account is created for. The
-    /// uniqueness re-check happens at insert time through the unique index —
-    /// a concurrent claim surfaces as a friendly 409.
+    /// Resolves the VPN username for a new account (D3, base = the owner's
+    /// account prefix since Docs/42): validates the user-supplied value or
+    /// falls back to the system suggestion. The rule follows the
+    /// <paramref name="owner"/> the account is created for. The uniqueness
+    /// re-check happens at insert time through the unique index — a
+    /// concurrent claim surfaces as a friendly 409.
     /// </summary>
     private async Task<string> ResolveNewUsername(PanelUserEntity owner, string? username)
     {
+        var prefix = EnsureAccountPrefix(owner);
+
         if (string.IsNullOrWhiteSpace(username))
         {
-            return await VpnAccountRepo.Value.SuggestUsername(owner.Username);
+            return await VpnAccountRepo.Value.SuggestUsername(prefix);
         }
 
-        AccountBusiness.ValidateVpnUsername(owner.Username, username);
+        AccountBusiness.ValidateVpnUsername(prefix, username);
 
         if (await VpnAccountRepo.Value.GetAccount(username) != null)
         {
@@ -1032,6 +1057,25 @@ class PlanApplication(
         }
 
         return username;
+    }
+
+    /// <summary>
+    /// Docs/42 D6: the settlement of an issued new-account invoice takes the
+    /// username the invoice carries — its shape and global uniqueness are
+    /// re-checked, its base never: a prefix change (or clear) between issue
+    /// and settlement must not break a paid delivery.
+    /// </summary>
+    private async Task<string> ResolveSettlementUsername(string vpn_username)
+    {
+        AccountBusiness.ValidateVpnUsernameShape(vpn_username);
+
+        if (await VpnAccountRepo.Value.GetAccount(vpn_username) != null)
+        {
+            throw new UserException("این نام کاربری VPN قبلا استفاده شده است!",
+                $"VPN username already taken (Docs/22 D3): {vpn_username}", 409);
+        }
+
+        return vpn_username;
     }
 
     /// <summary>
@@ -1088,6 +1132,35 @@ class PlanApplication(
             throw new UserException("ساخت اکانت جدید برای این حساب فعال نیست!",
                 $"A new VPN account needs an AccountCreator (Docs/40 D5): actor={actor.Username}, type={actor.Type}", 403);
         }
+    }
+
+    /// <summary>
+    /// Docs/42: the global new-account sales freeze. While
+    /// <c>ManagementOptions:AllowNewAccount</c> is off, issuing a new VPN
+    /// account (first or additional, self or on behalf) is refused for every
+    /// non-admin actor — the admin keeps the on-behalf tool. Renewals,
+    /// top-ups and the settlement of issued invoices never pass here.
+    /// </summary>
+    private void EnsureNewAccountsAllowed(PanelUserEntity actor)
+    {
+        if (actor.Type != PanelUserType.Admin && !Options.Value.AllowNewAccount)
+        {
+            throw new UserException("ساخت اکانت جدید در حال حاضر غیرفعال است!",
+                $"New-account purchases are frozen (ManagementOptions:AllowNewAccount, Docs/42): actor={actor.Username}, type={actor.Type}", 403);
+        }
+    }
+
+    /// <summary>
+    /// Docs/42: the owner's namespace root — a new VPN account needs the
+    /// account owner to carry a prefix. NULL is the admin's deliberate
+    /// freeze (set-prefix), orthogonal to the ladder: a capable actor with a
+    /// cleared prefix buys nothing new, but keeps renewing.
+    /// </summary>
+    private static string EnsureAccountPrefix(PanelUserEntity user)
+    {
+        return user.AccountPrefix ?? throw new UserException(
+            "برای ساخت اکانت جدید، ادمین باید برای این کاربر پیشوند اکانت تعیین کند!",
+            $"The account owner has no account prefix (Docs/42): user={user.Username}");
     }
 
     /// <summary>

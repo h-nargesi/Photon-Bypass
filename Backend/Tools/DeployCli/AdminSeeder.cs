@@ -35,8 +35,8 @@ public static class AdminSeeder
                 SET @status = 'admin-exists';
             ELSE
             BEGIN
-                INSERT INTO dbo.PanelUser (Username, Password, [Type])
-                VALUES (@username, @hash, @type);
+                INSERT INTO dbo.PanelUser (Username, Password, [Type], AccountPrefix)
+                VALUES (@username, @hash, @type, @username);
                 SET @status = 'created';
             END
             SELECT @status;

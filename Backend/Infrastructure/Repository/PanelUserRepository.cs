@@ -174,7 +174,8 @@ class PanelUserRepository(LocalDbContext context) : EditableRepository<PanelUser
         var sql = $"""
                    select ac.{nameof(PanelUserEntity.Id)}
                           , ac.{nameof(PanelUserEntity.Username)}
-                           , ac.{nameof(PanelUserEntity.Name)}
+                           , ac.{nameof(PanelUserEntity.AccountPrefix)}
+                            , ac.{nameof(PanelUserEntity.Name)}
                            , ac.{nameof(PanelUserEntity.Surname)}
                            , ac.{nameof(PanelUserEntity.Email)}
                            , ac.{nameof(PanelUserEntity.Mobile)}
@@ -200,6 +201,18 @@ class PanelUserRepository(LocalDbContext context) : EditableRepository<PanelUser
         var rows = await QueryAsync<UserOverviewModel>(sql, parameters);
 
         return ([.. rows], total);
+    }
+
+    public Task<bool> IsPrefixTaken(string prefix, int exclude_user_id)
+    {
+        var sql = $"""
+                   select top 1 1
+                   from {TableName}
+                   where {nameof(PanelUserEntity.AccountPrefix)} = @prefix
+                         and {nameof(PanelUserEntity.Id)} <> @exclude_user_id
+                   """;
+
+        return ExecuteScalarAsync<bool>(sql, new { prefix, exclude_user_id });
     }
 
     public Task<bool> HasActiveSubordinate(int manager_id)

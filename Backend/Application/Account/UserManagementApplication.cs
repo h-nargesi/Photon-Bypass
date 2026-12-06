@@ -100,8 +100,9 @@ class UserManagementApplication(
             IsEmailValid = row.IsEmailValid,
             IsMobileValid = row.IsMobileValid,
             Type = row.Type,
+            AccountPrefix = row.AccountPrefix,
             CanRenew = row.Type.AtLeast(PanelUserType.Customer),
-            CanCreateAccount = row.Type.AtLeast(PanelUserType.AccountCreator),
+            CanCreateAccount = row.Type.AtLeast(PanelUserType.AccountCreator) && row.AccountPrefix != null,
             Status = row.Status,
             Owner = row.Owner,
             GroupId = actor.Type == PanelUserType.Admin ? row.GroupId : null,
@@ -214,6 +215,10 @@ class UserManagementApplication(
                 account.Owner = (await ResolveManagerOwner(model.Owner, exclude: null)).Id;
             }
         }
+
+        // Docs/42 D3: the default namespace root is the panel username —
+        // the admin may change or clear it later (set-prefix)
+        account.AccountPrefix = account.Username;
 
         // Docs/22 D9: a panel user is created bare — its VPN account (and
         // credentials) arrive with the first purchase
@@ -395,6 +400,52 @@ class UserManagementApplication(
         Log.Information("Owner changed by {0}: target={1}, owner={2}", actor.Username, account.Username, new_owner?.Username);
 
         return ApiResult.Success(new_owner == null ? "کاربر از زیر دست جدا شد." : "کاربر به مدیر جدید منتقل شد.");
+    }
+
+    public async Task<ApiResult> SetPrefix(string target, string? prefix)
+    {
+        // Docs/42: admin-only — a manager asks the admin for its dependents
+        // (the default prefix of a created dependent keeps the funnel open)
+        var actor = await RequireAdmin();
+
+        var account = await GetTarget(target);
+
+        EnsureNotSelf(actor, account, "تغییر پیشوند اکانت خود مجاز نیست!");
+        EnsureNotAdmin(account, "حساب ادمین پیشوند اکانت ندارد!");
+
+        var new_prefix = string.IsNullOrWhiteSpace(prefix) ? null : prefix.Trim();
+
+        if (new_prefix != null)
+        {
+            AccountBusiness.ValidateAccountPrefix(new_prefix);
+
+            if (await PanelUserRepo.IsPrefixTaken(new_prefix, account.Id))
+            {
+                throw new UserException("این پیشوند اکانت قبلا استفاده شده است!",
+                    $"Account prefix already taken (Docs/42): prefix={new_prefix}, target={account.Username}", 409);
+            }
+        }
+
+        var was_prefix = account.AccountPrefix;
+
+        account.AccountPrefix = new_prefix;
+
+        await PanelUserRepo.Save(account);
+
+        await SaveHistory(account.Id, new_prefix switch
+        {
+            null => "پیشوند اکانت حذف شد؛ ساخت اکانت جدید برای این کاربر مسدود می‌شود.",
+            _ => was_prefix == null
+                ? $"پیشوند اکانت «{new_prefix}» تنظیم شد."
+                : $"پیشوند اکانت به «{new_prefix}» تغییر کرد.",
+        });
+
+        Log.Information("Account prefix changed by {0}: target={1}, prefix={2} -> {3}",
+            actor.Username, account.Username, was_prefix ?? "<none>", new_prefix ?? "<cleared>");
+
+        return ApiResult.Success(new_prefix == null
+            ? "پیشوند اکانت حذف شد؛ ساخت اکانت جدید برای این کاربر مسدود شد."
+            : "پیشوند اکانت تغییر کرد.");
     }
 
     public async Task<ApiResult> SetGroup(string target, int group_id)
