@@ -200,19 +200,22 @@ class UserManagementApplication(
                     "Admin creation is refused (Docs/20 D9: exactly one admin, no promotion path).");
             }
 
-            account.Type = model.Type ?? PanelUserType.Customer;
-
             if (!string.IsNullOrWhiteSpace(model.Owner))
             {
-                // Docs/40 D2: an owned user is always a dependent — the owner
-                // fixes the type, exactly like the database CHECK does
-                if (account.Type != PanelUserType.Dependent)
+                // Docs/40 D2: an owned user is always a dependent. An explicit
+                // non-Dependent choice is refused; the default follows the owner.
+                if (model.Type is { } requested && requested != PanelUserType.Dependent)
                 {
                     throw new UserException("کاربرِ دارای مدیر باید «وابسته» باشد!",
-                        $"A created user with an owner must be a Dependent (Docs/40 D2): type={account.Type}, owner={model.Owner}");
+                        $"A created user with an owner must be a Dependent (Docs/40 D2): type={requested}, owner={model.Owner}");
                 }
 
+                account.Type = PanelUserType.Dependent;
                 account.Owner = (await ResolveManagerOwner(model.Owner, exclude: null)).Id;
+            }
+            else
+            {
+                account.Type = model.Type ?? PanelUserType.Customer;
             }
         }
 

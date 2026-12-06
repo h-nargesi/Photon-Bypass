@@ -1,6 +1,6 @@
-insert into PanelUser (Username, Password, UserType)
-values ('RenewA', 'password', 4)
-    , ('RenewB', 'password', 4)
+insert into PanelUser (Username, Password, [Type])
+values ('RenewA', 'password', 1)
+    , ('RenewB', 'password', 1)
 
 -- Docs/22: renewals stack per VpnAccount (RealmId NOT NULL, username = the
 -- owner's panel username — D3 empty suffix)

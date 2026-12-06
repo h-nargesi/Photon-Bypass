@@ -1,6 +1,6 @@
-insert into PanelUser (Username, Password, UserType)
-values ('Alpha', 'password', 4)
-    , ('Beta', 'password', 4)
+insert into PanelUser (Username, Password, [Type])
+values ('Alpha', 'password', 1)
+    , ('Beta', 'password', 1)
 
 insert into Wallet (UserId, Amount, Direction, Status, Description, InvoiceCode)
 select a.Id, 1000, 1, 1, 'T-alpha-credit', 6100 from PanelUser a where a.Username = 'Alpha' union all
