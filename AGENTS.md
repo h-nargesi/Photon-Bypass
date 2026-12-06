@@ -82,7 +82,7 @@ yarn build        # production build
 **Test**
 
 ```bash
-dotnet test Backend/Photon-Bypass.sln        # xUnit + Moq + FluentAssertions
+dotnet test Backend/Photon-Bypass.sln        # xUnit + Moq + FluentAssertions (use DOTNET_USE_POLLING_FILE_WATCHER=true for a full run on this host — Docs/18 §3)
 cd Frontend && yarn test                      # Karma + Jasmine
 # backend by the infrastructure a test class needs (single quotes: ! is history expansion in bash)
 dotnet test Backend/Tests/Tests.csproj --filter 'Prerequisite!=Vm'                      # everything but the VirtualBox tier
