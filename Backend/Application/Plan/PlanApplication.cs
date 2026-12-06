@@ -159,7 +159,16 @@ class PlanApplication(
 
         // an account prices on its own realm unless the request re-picks one
         // (a stale renewal); a first purchase always names its realm
-        var choices = await PlanPurchase.List(actor, owner, realm_id ?? account?.RealmId);
+        var effective_realm = realm_id ?? account?.RealmId;
+        var choices = await PlanPurchase.List(actor, owner, effective_realm);
+
+        // Docs/39 D9: the x-ui data plane has no first-auth semantics — the
+        // picker never offers such a plan there; the quote-time guard is the backstop
+        if (effective_realm is int realm &&
+            (await ServerMngSrv.Value.GetDataPlaneInfo(realm))?.Kind == DataPlaneKind.Xui)
+        {
+            choices.RemoveAll(choice => choice.StartsOnFirstAuth);
+        }
 
         return ApiResult<List<PlanChoiceModel>>.Success([.. choices.Select(ChoiceOf)]);
     }
@@ -177,6 +186,7 @@ class PlanApplication(
         ConnectionsCeiling = plan.ConnectionsCeiling,
         BandwidthBase = plan.BandwidthBase,
         BandwidthCeiling = plan.BandwidthCeiling,
+        StartsOnFirstAuth = plan.StartsOnFirstAuth,
     };
 
     public async Task<ApiResult<EstimateResult>> Estimate(int? account_id, int? realm_id = null, string? target = null, byte? users = null,
@@ -194,9 +204,15 @@ class PlanApplication(
             var owner = await GetOwner(account);
             var (stale, _) = await LoadStaleness(account);
 
-            var quote = await PlanPurchase.Quote(payer, owner,
-                await EffectiveRenewalRealm(account, realm_id, stale), plan_id,
-                users, days, gigabytes, bandwidth, await PlanRepo.Value.GetPlanState(account.Id));
+            var renewal_realm = await EffectiveRenewalRealm(account, realm_id, stale);
+            var state = await PlanRepo.Value.GetPlanState(account.Id);
+
+            EnsureNotPendingActivation(account, state);
+
+            var quote = await PlanPurchase.Quote(payer, owner, renewal_realm, plan_id,
+                users, days, gigabytes, bandwidth, state);
+
+            await EnsurePlanSupportedByRealm(quote, renewal_realm);
 
             return EstimateOf(quote);
         }
@@ -215,6 +231,8 @@ class PlanApplication(
 
         var new_quote = await PlanPurchase.Quote(payer, owner_user, realm, plan_id,
             users, days, gigabytes, bandwidth, state: null);
+
+        await EnsurePlanSupportedByRealm(new_quote, realm);
 
         return EstimateOf(new_quote);
     }
@@ -251,8 +269,17 @@ class PlanApplication(
         }
 
         var state = await PlanRepo.Value.GetPlanState(account.Id);
-        var quote = await PlanPurchase.Quote(actor, owner, await EffectiveRenewalRealm(account, realm_id, stale), plan_id,
+
+        // Docs/39 D5: a pending first-auth activation is refused before the
+        // invoice exists — the settlement guard is the defensive twin
+        EnsureNotPendingActivation(account, state);
+
+        var realm = await EffectiveRenewalRealm(account, realm_id, stale);
+
+        var quote = await PlanPurchase.Quote(actor, owner, realm, plan_id,
             count, days, gigabytes, bandwidth, state);
+
+        await EnsurePlanSupportedByRealm(quote, realm);
 
         var action = PurchaseActionBuilder.Renewal(account.Username, stale ? realm_id : null);
 
@@ -297,6 +324,8 @@ class PlanApplication(
         await EnsureRealmSelectable(realm_id);
 
         var quote = await PlanPurchase.Quote(actor, owner, realm_id, plan_id, count, days, gigabytes, bandwidth, state: null);
+
+        await EnsurePlanSupportedByRealm(quote, realm_id);
 
         JobContext.Value.InjectJobContext(payer.Id, payer.Username, owner.Username);
 
@@ -408,12 +437,19 @@ class PlanApplication(
             RateLimitBurstInMeg = limits.Burst,
             SimultaneousUser = limits.Users,
             WalletCredit = payment_id,
+            FirstAuth = limits.StartsOnFirstAuth,
         };
 
-        // first plan of the account: expiry starts now, the quota is its own share
-        renewal.ExpirationDate = renewal.TimeLimitInDays.HasValue
-            ? DateTime.Now.AddDays(renewal.TimeLimitInDays.Value)
-            : null;
+        EnsureFirstAuthLimits(limits);
+
+        // first plan of the account: expiry starts now, the quota is its own share;
+        // Docs/39 D1: a first-auth plan starts as the activation deadline instead —
+        // the real expiry is corrected once from the router's end-time
+        renewal.ExpirationDate = renewal.FirstAuth
+            ? DateTime.Now.AddDays(limits.ActivationDeadlineDays!.Value)
+            : renewal.TimeLimitInDays.HasValue
+                ? DateTime.Now.AddDays(renewal.TimeLimitInDays.Value)
+                : null;
         renewal.CumulativeTrafficLeft = renewal.TrafficLimit;
 
         // the price was fixed when the invoice was issued (Docs/29): the
@@ -533,6 +569,10 @@ class PlanApplication(
 
         var current_state = await PlanRepo.Value.GetPlanState(account.Id);
 
+        // Docs/39 D5, defensive: the issue-time refusal keeps a pending
+        // activation out of the invoice; this guard covers one that slipped past
+        EnsureNotPendingActivation(account, current_state);
+
         var renew = new RenewalEntity
         {
             VpnAccountId = account.Id,
@@ -542,7 +582,10 @@ class PlanApplication(
             RateLimitBurstInMeg = limits.Burst,
             SimultaneousUser = limits.Users,
             WalletCredit = payment_id,
+            FirstAuth = limits.StartsOnFirstAuth,
         };
+
+        EnsureFirstAuthLimits(limits);
 
         var (stale, _) = await LoadStaleness(account);
 
@@ -564,18 +607,25 @@ class PlanApplication(
             // reader only read them. Expiry stacks on the still-running plan, the
             // traffic quota on the cumulative remaining (view TrafficLeft of the
             // current band); NULL means "no limit" on either axis.
-            renew.ExpirationDate = renew.TimeLimitInDays.HasValue
-                ? LaterOf(DateTime.Now, current_state.ExpirationDate).AddDays(renew.TimeLimitInDays.Value)
-                : null;
+            // Docs/39 D1: a first-auth plan stacks the activation deadline
+            // instead — the real expiry is corrected once from the router's
+            // end-time after the first authentication.
+            renew.ExpirationDate = renew.FirstAuth
+                ? LaterOf(DateTime.Now, current_state.ExpirationDate).AddDays(limits.ActivationDeadlineDays!.Value)
+                : renew.TimeLimitInDays.HasValue
+                    ? LaterOf(DateTime.Now, current_state.ExpirationDate).AddDays(renew.TimeLimitInDays.Value)
+                    : null;
             renew.CumulativeTrafficLeft = StackRemainingTraffic(current_state, renew.TrafficLimit);
         }
         else
         {
             // the first plan of an account that predates the split or lost its
             // plan rows: treat like a fresh purchase
-            renew.ExpirationDate = renew.TimeLimitInDays.HasValue
-                ? DateTime.Now.AddDays(renew.TimeLimitInDays.Value)
-                : null;
+            renew.ExpirationDate = renew.FirstAuth
+                ? DateTime.Now.AddDays(limits.ActivationDeadlineDays!.Value)
+                : renew.TimeLimitInDays.HasValue
+                    ? DateTime.Now.AddDays(renew.TimeLimitInDays.Value)
+                    : null;
             renew.CumulativeTrafficLeft = renew.TrafficLimit;
         }
 
@@ -798,15 +848,67 @@ class PlanApplication(
             // (Docs/20 payer=actor)
             if (payer.EmailAddress != null)
             {
+                // Docs/39 D8: a pending first-auth plan has no expiry yet — the
+                // email says what starts it and the deadline it must start by
+                var expiry_title = renew.FirstAuth && renew.ActivationDate == null
+                    ? $"شروع با اولین اتصال (مهلت تا {renew.ExpirationDate:yyyy/MM/dd HH:mm})"
+                    : renew.ExpirationDate?.ToString("yyyy/MM/dd HH:mm") ?? string.Empty;
+
                 await EmailSrv.Value.SendRenewalSuccessEmail(payer.Fullname, payer.EmailAddress,
-                    renew.GetPlanTitle(), estimate,
-                    renew.ExpirationDate?.ToString("yyyy/MM/dd HH:mm") ?? string.Empty);
+                    renew.GetPlanTitle(), estimate, expiry_title);
             }
         }
         catch (Exception post_commit_error)
         {
             Log.Error(post_commit_error,
                 "Sending renewal success email failed: target={0}", payer.Username);
+        }
+    }
+
+    /// <summary>
+    /// Docs/39 D5: a renewal (or its estimate) is refused while the account's
+    /// latest first-auth plan is still waiting for its activation — that plan
+    /// has not started, so stacking onto it is meaningless.
+    /// </summary>
+    private static void EnsureNotPendingActivation(VpnAccountEntity account, PlanStateEntity? state)
+    {
+        if (state is { FirstAuth: true, ActivationDate: null })
+        {
+            throw new UserException("پلن شما هنوز شروع نشده؛ ابتدا اتصال برقرار کنید!",
+                $"Renewal refused while the first-auth activation is pending (Docs/39 D5): account-id={account.Id}, user={account.Username}");
+        }
+    }
+
+    /// <summary>
+    /// Docs/39 D11: the quote snapshot must be complete for a first-auth
+    /// settlement — a finite time window and the activation deadline.
+    /// </summary>
+    private static void EnsureFirstAuthLimits(PurchaseLimits limits)
+    {
+        if (!limits.StartsOnFirstAuth) return;
+
+        if (limits.Days == null || limits.ActivationDeadlineDays is not { } deadline || deadline < 1)
+        {
+            throw new UserException("اطلاعات پلن «شروع با اولین اتصال» کامل نیست!",
+                $"A first-auth settlement needs finite Days and an activation deadline (Docs/39 D11): days={limits.Days}, deadline={limits.ActivationDeadlineDays}");
+        }
+    }
+
+    /// <summary>
+    /// Docs/39 D9: the x-ui data plane has no first-auth semantics — the plan
+    /// is refused before the invoice is issued; the adapter throw is the last
+    /// line of defense.
+    /// </summary>
+    private async Task EnsurePlanSupportedByRealm(PlanQuote quote, int realm_id)
+    {
+        if (!quote.StartsOnFirstAuth) return;
+
+        var kind = (await ServerMngSrv.Value.GetDataPlaneInfo(realm_id))?.Kind;
+
+        if (kind == DataPlaneKind.Xui)
+        {
+            throw new UserException("پلن «شروع با اولین اتصال» روی سرورهای x-ui قابل خرید نیست!",
+                $"A first-auth plan cannot be purchased on an x-ui realm (Docs/39 D9): realm-id={realm_id}, plan={quote.PlanId}");
         }
     }
 

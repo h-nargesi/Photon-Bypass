@@ -1,0 +1,164 @@
+# 39 — first-auth (شروع با اولین اتصال) + مهلت فعال‌سازی: تصمیمات
+
+> **English summary**: Decision record for idea 7 — Mikrotik User Manager renewals whose
+> time window starts at the user's **first successful authentication** (`starts-when=first-auth`).
+> The activation-**deadline** interpretation was chosen over an unbounded window: the settlement
+> writes the deadline as the renewal's initial `ExpirationDate` (D1), RouterOS enforces the real
+> window, and the hourly job corrects the date once from the router's `user-profile.end-time`
+> (D7 — a second writer to the D16 column). A never-activated account rides the existing
+> abandonment lifecycle with **no new enforcement code** (D6). The flag lives on the plan
+> (`PricingPlan.StartsOnFirstAuth` + `ActivationDeadlineDays`) and travels the established
+> quote-snapshot pipeline; the UM profile name gets an `-fa` suffix (D4); x-ui refuses the flag
+> at issue time and in the adapter (D9); a renewal/estimate on a pending activation is refused
+> (D5). Probes on the test VM (phase 0) pin the RouterOS facts the design stands on.
+
+منبع: `IDEAS.md` ایده ۷. سند اجرا: plan `.kilo/plans/1796490918848-first-auth-activation-deadline.md`.
+
+## ۱. زمینه
+
+- `ProfileModel.StartsWhen` از قبل `FirstAuth` را مدل می‌کند ولی `UserManagerHelper.GetProfile`
+  همیشه `Assigned` می‌نویسد.
+- `Renewal.ExpirationDate` یک‌بار در تسویه فریز می‌شود (Docs/17 D16) و NULL یعنی نامحدود —
+  با first-auth، تاریخ واقعی تا اولین auth معلوم نیست.
+- ایده‌ی اولیه‌ی مالک (انقضای «تخمینی» + تصحیح) در جلسه‌ی 2026-12-05 به **مهلت فعال‌سازی**
+  بازچارچوب شد: مقدار اولیهْ deadline واقعی است، نه حدس — «اگر تا X وصل نشوی، پلن باطل می‌شود».
+
+## ۲. تصمیم‌ها
+
+### D1 — مقدار اولیه = مهلت فعال‌سازی ✅
+
+در تسویه: `ExpirationDate = LaterOf(now, current_expiry) + ActivationDeadlineDays`
+(تمدید: مهلت از پایان پلن جاری؛ خرید اول: از الان). بعد از اولین auth یک‌بار تصحیح:
+`ExpirationDate = end_time`، `ActivationDate = end_time − TimeLimitInDays`.
+
+### D2 — تعریف روی پلن ✅
+
+`PricingPlan.StartsOnFirstAuth BIT NOT NULL DEFAULT 0` + `ActivationDeadlineDays SMALLINT NULL`؛
+`CK_PricingPlan_FirstAuth`: `StartsOnFirstAuth = 0 OR (ActivationDeadlineDays BETWEEN 1 AND 365)`.
+فرم ادمین قبل از CHECK پیام دوستانه می‌دهد (الگوی Docs/33). first-auth ویژگی قرارداد
+محصول است، نه محور انتخاب مشتری و نه خروجی محاسبه‌گر — سابقه‌ی burst-only-in-calculator
+(Docs/37 D2) اینجا تعمیم نمی‌یابد: burst خروجی شکل‌دهی سهمیه است، این بولینِ چرخه‌ی عمر
+به‌علاوه‌ی پارامتر عملیاتی ادمین است.
+
+### D3 — مسیر پرچم ✅
+
+plan → `PlanQuote` (مهر هاست، **غیر `required`** — قرارداد اسکریپت‌های Roslyn موجود
+نمی‌شکند؛ مثل `PlanId`) → snapshot فاکتور `Invoice.QuoteStartsOnFirstAuth`/
+`QuoteActivationDeadlineDays` (Docs/29: تسویه دوباره محاسبه نمی‌کند) → `PurchaseLimits`
+→ `Renewal.FirstAuth + ActivationDate`. `PurchaseAction` فقط مسیریابی می‌ماند.
+
+### D4 — نام پروفایل ✅
+
+پسوند `-fa` روی طرح Docs/37 D1/D3: `profile-{traffic}B-{days}d-{rate}M[-{burst}M]-fa` با
+`StartsWhen = FirstAuth`؛ همان `Validity` و limitation-assignment های name-keyed؛ ساخت زیر
+قفل `user-manager-config:{radius.Id}` (Docs/37 D5). پروفایل‌های assigned موجود دست نمی‌خورند.
+`NameForUsers` پسوند `", starts on first use"` می‌گیرد تا اپراتور دوقلوها را اشتباه نگیرد.
+
+### D5 — تمدید/تخمین روی pending رد می‌شود ✅
+
+اگر آخرین renewal اکانت fa و `ActivationDate IS NULL` باشد: «پلن شما هنوز شروع نشده؛
+ابتدا اتصال برقرار کنید» — در issue (`Renewal`/`Estimate`) و دفاعی در `RenewalCore`.
+دلیل: رفتار RouterOS با دو پروفایل waiting برای یک کاربر نامعلوم است و نیازی واقعی به
+انباشت روی پلنِ شروع‌نشده نیست. این رد تضمین می‌کند تنها renewal آخرِ هر اکانت می‌تواند
+pending باشد.
+
+### D6 — اجرای مهلت توسط sweep موجود ✅ (بدون کد اجرایی جدید)
+
+`InactiveAbandonedUsers` شرط `expiration <= now` را می‌گیرد؛ ساعت بی‌فعالیتی برای اکانت
+هرگز-وصل‌نشده به `VpnAccount.Created` برمی‌گردد (7 روز → غیرفعال روی روتر؛ 40 روز از
+Created → `Deactivated` + `RemoveUsers`). ثبت رفتار مؤثر:
+- مهلت ≥ ۴۰ روز → حذف مستقیم در اولین sweep بعد از مهلت؛ مهلت ۳۰ روزه → غیرفعال ~روز ۳۰،
+  حذف روز ۴۰ (= «مهلت + ۱۰ روز»).
+- **مرز نرم ~۱ ساعته**: auth بعد از مهلت ولی قبل از اجرای job ساعتی → RouterOS پنجره‌ی
+  کامل می‌دهد، `end-time` می‌نشیند، تصحیح بالا می‌رود و sweep فایر نمی‌شود.
+- احیای Docs/31 شیر اطمینان می‌ماند (تمدیدِ اکانت Deactivated دوباره provisioning می‌کند).
+- پیام کهنه‌ی «دو ماه» در `AccountMonitoringService` با ثابت ۷ روز ناسازگار بود — در همین
+  تغییر رفع شد.
+
+### D7 — تصحیح idempotent؛ نویسنده‌ی دوم ✅ (اصلاح Docs/17 D16)
+
+نویسنده‌ی اول `PlanApplication` (مهلت)، نویسنده‌ی دوم job ساعتی `FirstAuthActivationSync`؛
+فقط وقتی `ActivationDate IS NULL`؛ تراکنش per-batch. **دو منبع به ترتیب اعتبار:**
+1. `end-time` ردیف `user-manager/user-profile` روتر (محاسبه‌ی خود روتر؛ دقیق) —
+   `ActivationDate = end_time − TimeLimitInDays`، `ExpirationDate = end_time`.
+2. **Fallback پنل-محور**: `PlanState.LastConnectTime` (فقط اگر ≥ `Renewal.Created` —
+   اکانتِ احیاشده نشست‌های قدیمی دارد) → `ActivationDate = LastConnectTime`،
+   `ExpirationDate = ActivationDate + TimeLimitInDays`. دلیل: probe روی 7.20.6 (§probe)
+   نشان داد پروفایل fa هرگز از `waiting` خارج نمی‌شود — منبع ۱ هرگز پاسخ نمی‌دهد.
+منبع دوم از `started` نشست‌ها جدا مستقیماً خوانده نمی‌شود — همان LastConnectTime از view؛
+از دقت ساعتی job برخوردار است (همان بازه‌ی منبع ۱).
+
+### D8 — گیت‌های نمایش/هشدار هنگام pending ✅
+
+Predicate `ActivationPending` (has_plan && FirstAuth && ActivationDate IS NULL)؛
+`IsExhausted` پارامتر pending می‌گیرد (display-only؛ sweep شرط inline خودش را دارد و
+بدون گیت می‌ماند — مهلت باید فایر شود)؛ `NotifSendServices` pending را skip می‌کند.
+Badge: حالت ششمِ derived «شروع نشده» بر «اتمام پلن» مقدم است تا وقتی status = Active.
+`RemainsTitle` هنگام pending = «شروع با اولین اتصال» + تاریخ مهلت.
+
+### D9 — x-ui رد می‌کند ✅ (الزام صریح ایده)
+
+(الف) `Plans()` پلن‌های fa را برای realm با دیتاپلین xui از لیست حذف می‌کند؛ (ب) گارد
+post-quote در PlanApplication قبل از `IssuePlanInvoice` (`GetDataPlaneInfo(realm).Kind ==
+Xui` → `UserException`؛ quote محاسبه‌ی خالص است)؛ (ج) throw دفاعی در
+`AccountRadiusSyncXuiService.SyncUserAndActive`. مقدار منفی `expiryTime` (که x-ui می‌فهمد)
+عمداً استفاده نمی‌شود — تصمیم مالک.
+
+### D10 — probe قبل از schema ✅ — اجرا شد (۲۰۲۶-۱۲-۰۵، VM تست Mikrotik-Base، RouterOS **7.20.6 stable**)
+
+`FirstAuthProfileProbeTest` (VM tier، `PROBE-FA`، مسیر production یعنی
+`SyncUserAndActive` با renewal واقعی fa + FakeNas). فکت‌های pin شده:
+- **assignment**: ردیف fa واقعاً `state=waiting` و `end-time=not-yet-running` است —
+  فرض D1 برقرار؛ مهلتِ نوشته‌شده در پنل تنها تاریخ موجود است.
+- **binding**: مقدار `not-yet-running` رشته است، نه تاریخ — `UserProfileModel.EndTime`
+  به `string?` تغییر کرد و همه‌ی مصرف‌کننده‌ها از طریق `EndTimeAsDate()` پارس می‌کنند
+  (binding مستقیم `DateTime?` روی ردیف waiting می‌شکند).
+- **auth**: پروفایل waiting بااین‌حال Access-Accept می‌دهد (code=2) و نشست ساخته
+  می‌شود — کاربر قبل از شروع پنجره می‌تواند وصل شود؛ نشست همان سیگنال فعال‌سازی
+  پنل-محور است.
+- **فعال‌سازی هرگز رخ نمی‌دهد (7.20.6)**: بعد از auth، Accounting-Start، Interim و
+  Stop (چرخه‌ی کامل نشست)، ردیف fa همچنان `waiting/not-yet-running` ماند → منبع ۱ِ
+  D7 بی‌پاسخ است و fallback پنل-محور (منبع ۲) عملاً منبعِ کار روی این نسخه است.
+  اگر روزی probe روی RouterOS جدیدتر سبزِ «فعال شد» بدهد، منبع ۱ دوباره primary
+  می‌شود (پین probe همین را می‌گوید).
+- **نام‌گذاری production**: `profile-26843545600B-10d-fa` با `starts-when=first-auth`
+  روی روتر ساخته شد (D4 روی مسیر واقعی تأیید شد).
+- **حالت mixed** (ثبت اولین اجرا): وقتی پروفایل assigned دیگریِ همان کاربر در حال
+  اجراست، ردیف fa از طریق auth/accounting فعال نمی‌شود — پروفایل running به درخواست
+  جواب می‌دهد؛ حالت خالص (فقط fa) همین نتیجه را دارد روی این نسخه.
+- فیلتر API بر اساس `user` + `profile` کار می‌کند (بدون فیلتر تاریخ — Docs/27 F5).
+
+### D11 — گارد قرارداد ✅
+
+quote با `StartsOnFirstAuth && Days == null` → `UserException` (fa بدون پنجره‌ی زمانی
+متناقض است)؛ دفاعی مشابه در تسویه.
+
+### D12 — عنوان پلن ✅
+
+`GetPlanTitle` (روی `IRenewalEntity`) پسوند «(شروع با اولین اتصال)» — فاکتور/History/
+توضیح debit کیف پول خوانا می‌شود.
+
+## ۳. زنجیره‌ی ستون‌ها
+
+```
+PricingPlan(StartsOnFirstAuth, ActivationDeadlineDays)
+  → PricingPlanChoice/PlanChoiceModel (برچسب کارت خرید)
+  → PlanQuote(StartsOnFirstAuth, ActivationDeadlineDays) [host-stamped]
+  → Invoice(QuoteStartsOnFirstAuth, QuoteActivationDeadlineDays)
+  → PurchaseLimits → Renewal(FirstAuth, ActivationDate)
+  → TotalPlanState → PlanState → GetAccountsOverview → UserAccountOverviewModel
+  → UserVpnAccountModel(ActivationPending) → account-status.ts («شروع نشده»)
+```
+
+## ۴. بازخوانی ساعتی
+
+`IRenewalRepository.GetPendingFirstAuth()` (آخرین renewal هر اکانت: fa و pending، join
+VpnAccount برای Status=Active و RealmId) → گروه per realm → `SessionRadiusSrv` متد جدید →
+آداپتور UM ردیف‌های user-profile را با فیلتر `user` می‌خواند (فقط ردیف‌های دارای
+end-time) → تراکنش: stamp `ActivationDate`/`ExpirationDate`. وصل به `JobInterval` بعد از
+`UpdateTrafficData`، داخل try/catch جدا.
+
+## ۵. خارج از دامنه
+
+پشتیبانی x-ui (D9)؛ ایمیل/پیام «فعال شد» پس از تصحیح؛ ستون وضعیت فعال‌سازی در گزارش
+تمدید ادمین.

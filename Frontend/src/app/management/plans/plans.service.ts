@@ -16,6 +16,10 @@ export interface PricingPlanRow {
   calculatorCode: string;
   active: boolean;
   isSystem: boolean;
+  /// Docs/39: the time window starts at the first authentication.
+  startsOnFirstAuth: boolean;
+  /// Use-it-or-lose-it bound in days (Docs/39 D2); null when not first-auth.
+  activationDeadlineDays?: number | null;
   daysBase?: number | null;
   daysCeiling?: number | null;
   trafficBase?: number | null;
@@ -38,6 +42,9 @@ export interface SavePricingPlan {
   description: string;
   calculatorCode: string;
   active: boolean;
+  /// Docs/39: the first-auth lifecycle and its activation deadline.
+  startsOnFirstAuth: boolean;
+  activationDeadlineDays?: number | null;
   daysBase?: number | null;
   daysCeiling?: number | null;
   trafficBase?: number | null;

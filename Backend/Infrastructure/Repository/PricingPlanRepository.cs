@@ -26,9 +26,10 @@ class PricingPlanRepository(LocalDbContext context) : EditableRepository<Pricing
                         , p.{nameof(PricingPlanChoice.TrafficCeiling)}
                         , p.{nameof(PricingPlanChoice.ConnectionsBase)}
                         , p.{nameof(PricingPlanChoice.ConnectionsCeiling)}
-                        , p.{nameof(PricingPlanChoice.BandwidthBase)}
-                        , p.{nameof(PricingPlanChoice.BandwidthCeiling)}
-                   FROM {TableName} p
+                         , p.{nameof(PricingPlanChoice.BandwidthBase)}
+                         , p.{nameof(PricingPlanChoice.BandwidthCeiling)}
+                         , p.{nameof(PricingPlanChoice.StartsOnFirstAuth)}
+                    FROM {TableName} p
                    WHERE p.{nameof(PricingPlanEntity.GroupId)} = @group_id
                      AND p.{nameof(PricingPlanEntity.Active)} = 1
                      AND (@realm_id IS NULL

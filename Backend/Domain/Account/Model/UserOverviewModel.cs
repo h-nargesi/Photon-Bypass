@@ -93,5 +93,11 @@ public class UserAccountOverviewModel
     /// <summary>Burst twin of <see cref="RateLimitInMeg"/> (Docs/37); null = no burst.</summary>
     public int? RateLimitBurstInMeg { get; set; }
 
+    /// <summary>First-auth lifecycle of the latest renewal (Docs/39).</summary>
+    public bool FirstAuth { get; set; }
+
+    /// <summary>NULL = the first-auth activation is still pending (Docs/39 D8).</summary>
+    public DateTime? ActivationDate { get; set; }
+
     public DateTime? LastConnectTime { get; set; }
 }

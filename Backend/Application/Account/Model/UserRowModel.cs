@@ -77,6 +77,9 @@ public class UserAccountRowModel
     /// <summary>Derived «اتمام پلن» state (Docs/31 D2) — time or traffic spent, status still Active.</summary>
     public bool PlanExhausted { get; set; }
 
+    /// <summary>Derived «شروع نشده» state (Docs/39 D8) — first-auth activation still pending.</summary>
+    public bool ActivationPending { get; set; }
+
     public byte? SimultaneousUser { get; set; }
 
     [JsonConverter(typeof(UnixTimestampConverter))]

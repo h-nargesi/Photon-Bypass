@@ -29,4 +29,9 @@ public class SessionRadiusSyncRadiusDeskService(RadWebApiOptionContext web_web_a
     {
         throw new NotImplementedException();
     }
+
+    public Task<List<FirstAuthEndTimesBinding>> GetFirstAuthEndTimes(ServerEntity radius, IEnumerable<FirstAuthQuery> queries)
+    {
+        throw new NotImplementedException();
+    }
 }

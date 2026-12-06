@@ -11,6 +11,11 @@ CREATE TABLE PricingPlan (
 	-- C# source: Unicode, so a Persian message inside a script survives the round trip
 	CalculatorCode		NVARCHAR(MAX)	NOT NULL,
 	Active				BIT				NOT NULL	CONSTRAINT DF_PricingPlan_Active DEFAULT 1,
+	-- First-auth lifecycle (Docs/39): the time window starts at the user's first
+	-- successful authentication; ActivationDeadlineDays is the panel-enforced
+	-- use-it-or-lose-it bound written as the renewal's initial ExpirationDate.
+	StartsOnFirstAuth	BIT				NOT NULL	CONSTRAINT DF_PricingPlan_StartsOnFirstAuth DEFAULT 0,
+	ActivationDeadlineDays SMALLINT		NULL,
 	DaysBase			INT					NULL,
 	DaysCeiling			INT					NULL,
 	TrafficBase			BIGINT				NULL,
@@ -35,6 +40,8 @@ CREATE TABLE PricingPlan (
 		(BandwidthBase >= 1 AND BandwidthCeiling >= BandwidthBase AND BandwidthCeiling % BandwidthBase = 0)),
 	CONSTRAINT CK_PricingPlan_SomeAxis CHECK (
 		DaysBase IS NOT NULL OR TrafficBase IS NOT NULL OR ConnectionsBase IS NOT NULL OR BandwidthBase IS NOT NULL),
+	CONSTRAINT CK_PricingPlan_FirstAuth CHECK (
+		StartsOnFirstAuth = 0 OR (ActivationDeadlineDays >= 1 AND ActivationDeadlineDays <= 365)),
 	-- the renewal columns are SMALLINT / TINYINT: a larger ceiling would overflow at settlement
 	CONSTRAINT CK_PricingPlan_AxisRanges CHECK (
 		(DaysCeiling IS NULL OR DaysCeiling <= 32767) AND
@@ -52,10 +59,24 @@ GO
 
 IF OBJECT_ID('PricingPlan') IS NOT NULL
    AND NOT EXISTS (SELECT 1 FROM sys.check_constraints
-                   WHERE name = 'CK_PricingPlan_AxisRanges' AND parent_object_id = OBJECT_ID('PricingPlan'))
+                    WHERE name = 'CK_PricingPlan_AxisRanges' AND parent_object_id = OBJECT_ID('PricingPlan'))
 ALTER TABLE PricingPlan ADD CONSTRAINT CK_PricingPlan_AxisRanges CHECK (
 	(DaysCeiling IS NULL OR DaysCeiling <= 32767) AND
 	(BandwidthCeiling IS NULL OR BandwidthCeiling <= 255))
+GO
+
+-- First-auth lifecycle (Docs/39): existing rows keep the assigned semantics.
+IF COL_LENGTH('PricingPlan', 'StartsOnFirstAuth') IS NULL
+ALTER TABLE PricingPlan ADD
+	StartsOnFirstAuth	BIT				NOT NULL	CONSTRAINT DF_PricingPlan_StartsOnFirstAuth DEFAULT 0,
+	ActivationDeadlineDays SMALLINT		NULL
+GO
+
+IF OBJECT_ID('PricingPlan') IS NOT NULL
+   AND NOT EXISTS (SELECT 1 FROM sys.check_constraints
+                    WHERE name = 'CK_PricingPlan_FirstAuth' AND parent_object_id = OBJECT_ID('PricingPlan'))
+ALTER TABLE PricingPlan ADD CONSTRAINT CK_PricingPlan_FirstAuth CHECK (
+	StartsOnFirstAuth = 0 OR (ActivationDeadlineDays >= 1 AND ActivationDeadlineDays <= 365))
 GO
 
 IF OBJECT_ID('PricingPlanRealm') IS NULL

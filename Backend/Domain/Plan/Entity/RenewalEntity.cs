@@ -38,11 +38,23 @@ public class RenewalEntity : IRenewalEntity, IBaseEntity
 
     public DateTime? LastActiveTime { get; set; }
 
-    // Stacked plan state (Docs/17 D16): frozen once at purchase time by
-    // PlanApplication.Renewal — the sole writer; NULL = no limit.
+    // Stacked plan state (Docs/17 D16, amended Docs/39 D7): frozen once at
+    // purchase time by PlanApplication.Renewal — the first writer; the hourly
+    // activation job is the second (a FirstAuth renewal's date starts as the
+    // activation deadline and is corrected once from the router end-time);
+    // NULL = no limit.
     public DateTime? ExpirationDate { get; set; }
 
     public long? CumulativeTrafficLeft { get; set; }
+
+    /// <summary>
+    /// First-auth lifecycle (Docs/39): the time window starts at the first
+    /// successful authentication — the profile carries starts-when=first-auth.
+    /// </summary>
+    public bool FirstAuth { get; set; }
+
+    /// <summary>Stamped when the router's end-time is first observed (Docs/39 D7); NULL = activation pending.</summary>
+    public DateTime? ActivationDate { get; set; }
 
     public DateTime Created { get; init; } = DateTime.Now;
 }

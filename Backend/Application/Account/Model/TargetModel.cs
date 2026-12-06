@@ -37,6 +37,12 @@ public class UserVpnAccountModel
     /// </summary>
     public bool PlanExhausted { get; set; }
 
+    /// <summary>
+    /// Derived «شروع نشده» state (Docs/39 D8): the latest plan is first-auth
+    /// and its activation is still pending.
+    /// </summary>
+    public bool ActivationPending { get; set; }
+
     public DateTime Created { get; set; }
 
     /// <summary>
@@ -47,6 +53,8 @@ public class UserVpnAccountModel
     /// </summary>
     public static UserVpnAccountModel Of(UserAccountOverviewModel row)
     {
+        var activation_pending = PlanStateBusiness.IsActivationPending(row.HasPlan, row.FirstAuth, row.ActivationDate);
+
         return new UserVpnAccountModel
         {
             Id = row.AccountId,
@@ -56,7 +64,8 @@ public class UserVpnAccountModel
             // RealmEntity.DisplayTitle semantics (Docs/24 D6): trimmed Title, else Name
             RealmTitle = string.IsNullOrWhiteSpace(row.RealmTitle) ? row.RealmName : row.RealmTitle.Trim(),
             Status = (int)row.Status,
-            PlanExhausted = PlanStateBusiness.IsExhausted(row.HasPlan, row.ExpirationDate, row.TrafficLeft),
+            PlanExhausted = PlanStateBusiness.IsExhausted(row.HasPlan, row.ExpirationDate, row.TrafficLeft, activation_pending),
+            ActivationPending = activation_pending,
             Created = row.Created,
         };
     }

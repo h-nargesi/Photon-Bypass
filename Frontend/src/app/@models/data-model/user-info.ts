@@ -34,6 +34,8 @@ export interface UserVpnAccount {
   /// Derived «اتمام پلن» state (Docs/31 D2) — time or traffic spent while
   /// the stored status is still Active.
   planExhausted?: boolean;
+  /// Derived «شروع نشده» state (Docs/39 D8) — first-auth activation pending.
+  activationPending?: boolean;
   created: number;
 }
 

@@ -46,6 +46,12 @@ public class InvoiceEntity : IBaseEntity
     /// <summary>Burst twin of <see cref="QuoteBandwidth"/> (Docs/37): null = no burst.</summary>
     public int? QuoteBandwidthBurst { get; set; }
 
+    /// <summary>First-auth twin of the quote snapshot (Docs/39): null = a normal assigned plan.</summary>
+    public bool? QuoteStartsOnFirstAuth { get; set; }
+
+    /// <summary>Activation deadline the settlement writes as the initial expiry (Docs/39 D1).</summary>
+    public short? QuoteActivationDeadlineDays { get; set; }
+
     /// <summary>The logged-in user who issued the invoice. Differs from <see cref="UserId"/> when an admin pays for someone.</summary>
     public int? ActorId { get; set; }
 

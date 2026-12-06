@@ -109,25 +109,33 @@ class UserManagementApplication(
             Created = row.Created,
             CreatedTitle = row.Created.ToPersianString(),
             Accounts = accounts.Where(account => account.Owner == row.Username)
-                .Select(account => new UserAccountRowModel
+                .Select(account =>
                 {
-                    Id = account.AccountId,
-                    Username = account.Username,
-                    RealmId = account.RealmId,
-                    RealmName = account.RealmName,
-                    Status = account.Status,
-                    Created = account.Created,
-                    HasPlan = account.HasPlan,
-                    PlanExhausted = PlanStateBusiness.IsExhausted(account.HasPlan, account.ExpirationDate, account.TrafficLeft),
-                    SimultaneousUser = account.SimultaneousUser,
-                    ExpirationDate = account.ExpirationDate,
-                    TrafficLimit = account.TrafficLimit,
-                    TrafficLeft = account.TrafficLeft,
-                    TrafficUsed = account.TrafficUsed,
-                    TimeLimitInDays = account.TimeLimitInDays,
-                    RateLimitInMeg = account.RateLimitInMeg,
-                    RateLimitBurstInMeg = account.RateLimitBurstInMeg,
-                    LastConnectTime = account.LastConnectTime,
+                    // Docs/39 D8: a pending first-auth plan shows «شروع نشده» and
+                    // keeps its time axis out of the exhaustion derivation
+                    var activation_pending = PlanStateBusiness.IsActivationPending(account.HasPlan, account.FirstAuth, account.ActivationDate);
+
+                    return new UserAccountRowModel
+                    {
+                        Id = account.AccountId,
+                        Username = account.Username,
+                        RealmId = account.RealmId,
+                        RealmName = account.RealmName,
+                        Status = account.Status,
+                        Created = account.Created,
+                        HasPlan = account.HasPlan,
+                        ActivationPending = activation_pending,
+                        PlanExhausted = PlanStateBusiness.IsExhausted(account.HasPlan, account.ExpirationDate, account.TrafficLeft, activation_pending),
+                        SimultaneousUser = account.SimultaneousUser,
+                        ExpirationDate = account.ExpirationDate,
+                        TrafficLimit = account.TrafficLimit,
+                        TrafficLeft = account.TrafficLeft,
+                        TrafficUsed = account.TrafficUsed,
+                        TimeLimitInDays = account.TimeLimitInDays,
+                        RateLimitInMeg = account.RateLimitInMeg,
+                        RateLimitBurstInMeg = account.RateLimitBurstInMeg,
+                        LastConnectTime = account.LastConnectTime,
+                    };
                 })
                 .ToList(),
         });

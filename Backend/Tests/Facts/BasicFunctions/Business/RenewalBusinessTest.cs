@@ -40,6 +40,21 @@ public class RenewalBusinessTest
         Assert.Equal("1 کاربره", renewal.GetPlanTitle());
     }
 
+    [Fact]
+    public void GetPlanTitle_FirstAuth_AppendsTheLifecycleSuffix()
+    {
+        // Docs/39 D12: every plan title carries the lifecycle flag
+        var renewal = new RenewalEntity
+        {
+            TrafficLimit = 25 * StaticValues.BytesInGigLong,
+            TimeLimitInDays = 30,
+            SimultaneousUser = 2,
+            FirstAuth = true,
+        };
+
+        Assert.Equal("25 گیگی و 30 روزه و 2 کاربره (شروع با اولین اتصال)", renewal.GetPlanTitle());
+    }
+
     [Theory]
     [InlineData(25 * 1073741824L, 25d)]
     [InlineData(null, null)]

@@ -21,6 +21,10 @@ CREATE TABLE Invoice (
 	QuoteTraffic		BIGINT				NULL,
 	QuoteBandwidth		INT					NULL,
 	QuoteBandwidthBurst	INT					NULL,
+	-- First-auth twin of the quote snapshot (Docs/39): the plan's lifecycle flag
+	-- and its activation deadline, fixed at issue like every Quote column.
+	QuoteStartsOnFirstAuth BIT				NULL,
+	QuoteActivationDeadlineDays SMALLINT	NULL,
 	ActorId				INT					NULL,
 	Status				TINYINT			NOT NULL	CONSTRAINT DF_Invoice_Status DEFAULT 0,
 	ReceiptImage		VARBINARY(MAX)		NULL,
@@ -49,4 +53,11 @@ GO
 IF COL_LENGTH('Invoice', 'QuoteBandwidthBurst') IS NULL
 ALTER TABLE Invoice ADD
 	QuoteBandwidthBurst	INT					NULL
+GO
+
+-- First-auth twin of the quote snapshot (Docs/39): pre-fa invoices stay NULL.
+IF COL_LENGTH('Invoice', 'QuoteStartsOnFirstAuth') IS NULL
+ALTER TABLE Invoice ADD
+	QuoteStartsOnFirstAuth BIT				NULL,
+	QuoteActivationDeadlineDays SMALLINT	NULL
 GO

@@ -269,6 +269,8 @@ export class RenewalComponent implements OnInit {
       title: plan.title,
       subtitle: [
         ...(plan.description ? [plan.description] : []),
+        // Docs/39: the lifecycle label rides the card before the axis ranges
+        ...(plan.startsOnFirstAuth ? [this.translation.translate('renewal.labels.first-auth')] : []),
         ...this.planRangeLines(plan),
       ],
     }));

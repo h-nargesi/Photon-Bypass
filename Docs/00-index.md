@@ -47,6 +47,7 @@
 | 36 | [Docs/36-renewal-axis-ui.md](36-renewal-axis-ui.md) | محورهای دکمه‌ای فرم تمدید + محور پهنای‌باند (D1–D6): کامپوننت مشترک `AxisButtonsComponent` (نوار رنگی زمان/ترافیک + دکمه‌های پخش‌شدهٔ کاربران/پهنای‌باند، تک‌ردیف با اسکرول افقی)، ماندن الگوی D9 برای محورهای باز و پنهان‌شدن ردیف bandwidth وقتی باز است، محور چهارم با پیش‌فرض از `PlanInfoModel.Bandwidth`، فیکس بیرون‌زدگی کارت‌ها + tint خانوادهٔ سایدبار. |
 | 37 | [Docs/37-combined-bandwidth-burst.md](37-combined-bandwidth-burst.md) | پهنای‌باند ترکیبی (ایده ۱۰، D1–D10): محور burst فقط در محاسبه‌گر، snapshot فاکتور + ستون Renewal + viewها، limitation ترکیبی User Manager (threshold=پایه/time=20s)، قفل write پیکربندی، حذف چک‌های ۲۵/GB و هاردکد 2M، گارد refresh پیش-burst، seedهای Simorgh 4/8. |
 | 38 | [Docs/38-coreui-ui-unification.md](38-coreui-ui-unification.md) | یکپارچه‌سازی تم CoreUI (TODO:16 بسته ۲۰۲۶-۱۲-۰۶، D1–D9): فازهای ۱–۹ الگوهای فیلد، callout، سوییچ، رنگ، پوستهٔ جدول و گارد `yarn check-theme` را بستند. فاز ۱۱ (نان‌ریزه و `c-progress` ظرفیت) اجرا نشد. |
+| 39 | [Docs/39-first-auth-activation-deadline.md](39-first-auth-activation-deadline.md) | تمدید با اولین اتصال (ایده ۷، D1–D12): تفسیر «مهلت فعال‌سازی» (تسویهْ deadline را به‌عنوان ExpirationDate اولیه می‌نویسد؛ job ساعتی یک‌بار از end-time روتر تصحیح می‌کند — اصلاح D16 با نویسندهٔ دوم)، پرچم پلن + مهلت روی quote snapshot، پروفایل دوقلوی `-fa`، رد تمدید روی pending (D5)، اجرای مهلت توسط sweep موجود بدون کد جدید، گیت‌های نمایش pending («شروع نشده») و سه رد x-ui. |
 
 ## Read this file when…
 
@@ -83,6 +84,7 @@
 | Show, take or store a money amount (the Toman unit standard, the hezar-toman users-list column, the bigint balance sums) | [35-money-unit-standard](35-money-unit-standard.md) |
 | Add or read the burst rate (the calculator axis, the invoice/renewal columns, the User Manager limitation, the per-server config lock, the pre-burst refresh guard) | [37-combined-bandwidth-burst](37-combined-bandwidth-burst.md) |
 | Execute one of the 11 CoreUI-unification phases, touch a form/field pattern, a theme color, a table's chrome, a hint, or check which phases already ran | [38-coreui-ui-unification](38-coreui-ui-unification.md) |
+| Build, price, settle, monitor or display a first-auth plan (the flag, the deadline, the -fa profile twin, the activation read-back, the pending gates, the x-ui refusals) | [39-first-auth-activation-deadline](39-first-auth-activation-deadline.md) |
 
 ## Related legacy docs
 

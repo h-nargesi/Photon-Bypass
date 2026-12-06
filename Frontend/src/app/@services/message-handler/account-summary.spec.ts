@@ -87,6 +87,30 @@ describe('accountSummary (IDEAS 5)', () => {
     expect(entries.find((entry) => entry.key === 'traffic-limit')!.value).toBe('management.users.plan.unlimited');
   });
 
+  it('a pending first-auth plan leads with its lifecycle line (Docs/39 D8)', () => {
+    const entries = accountSummary(
+      {
+        ...base,
+        hasPlan: true,
+        simultaneousUser: 1,
+        timeLimitInDays: 30,
+        activationPending: true,
+        // the stored date is the activation deadline while pending (Docs/39 D1)
+        expirationDate: 1893456000000,
+      },
+      translate,
+    );
+
+    expect(entries[0]).toEqual({
+      key: 'first-auth',
+      label: '',
+      value: 'management.users.plan.first-auth',
+      compact: true,
+    });
+    // the expiry row still prints the deadline date
+    expect(entries.find((entry) => entry.key === 'expiry')!.key).toBe('expiry');
+  });
+
   it('omits the rate limit when unset and names a never-connected account', () => {
     const entries = accountSummary(
       { ...base, hasPlan: true, simultaneousUser: 1, rateLimitInMeg: null },

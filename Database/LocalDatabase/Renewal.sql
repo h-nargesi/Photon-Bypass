@@ -22,10 +22,16 @@ CREATE TABLE Renewal (
 	LastPollTime		DATETIME			NULL,
 	TrafficUsed			BIGINT			NOT NULL	CONSTRAINT DF_Renewal_TrafficUsed DEFAULT 0,
 	LastActiveTime		DATETIME			NULL,
-	-- Stacked plan state (Docs/17 D16): frozen once at purchase time; sole writer
-	-- is PlanApplication (the collector never writes them). NULL = no limit.
+	-- Stacked plan state (Docs/17 D16, amended Docs/39 D7): frozen once at
+	-- purchase; the first writer is PlanApplication, the activation job is the
+	-- second (a first-auth renewal's ExpirationDate starts as the activation
+	-- deadline and is corrected once from the router's end-time). NULL = no limit.
 	ExpirationDate		DATETIME			NULL,
 	CumulativeTrafficLeft BIGINT			NULL,
+	-- First-auth lifecycle (Docs/39): FirstAuth marks the renewal, ActivationDate
+	-- is stamped when the router's end-time is first observed (NULL = pending).
+	FirstAuth			BIT				NOT NULL	CONSTRAINT DF_Renewal_FirstAuth DEFAULT 0,
+	ActivationDate		DATETIME			NULL,
 	Created				DATETIME		NOT NULL	CONSTRAINT DF_Renewal_Created DEFAULT GETDATE()
 )
 GO
@@ -39,4 +45,11 @@ GO
 IF COL_LENGTH('Renewal', 'RateLimitBurstInMeg') IS NULL
 ALTER TABLE Renewal ADD
 	RateLimitBurstInMeg TINYINT NULL
+GO
+
+-- First-auth lifecycle (Docs/39): existing rows keep the assigned semantics.
+IF COL_LENGTH('Renewal', 'FirstAuth') IS NULL
+ALTER TABLE Renewal ADD
+	FirstAuth			BIT				NOT NULL	CONSTRAINT DF_Renewal_FirstAuth DEFAULT 0,
+	ActivationDate		DATETIME			NULL
 GO

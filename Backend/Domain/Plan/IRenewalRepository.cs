@@ -25,6 +25,39 @@ public interface IRenewalRepository : IEditableRepository<RenewalEntity>
     /// value; a renewal without a wallet debit has no price and sorts last.
     /// </summary>
     Task<List<RenewalReportRow>> Search(string? username, string? sort, int take);
+
+    /// <summary>
+    /// The pending first-auth activations of active accounts (Docs/39 D7):
+    /// the latest renewal of each account, <c>FirstAuth = 1</c> and
+    /// <c>ActivationDate</c> still NULL — the input of the hourly read-back.
+    /// </summary>
+    Task<List<PendingFirstAuthRow>> GetPendingFirstAuth();
+}
+
+/// <summary>One pending first-auth activation the hourly job probes the router with (Docs/39 D7).</summary>
+public class PendingFirstAuthRow
+{
+    public int RenewalId { get; set; }
+
+    public int AccountId { get; set; }
+
+    public string Username { get; set; } = "";
+
+    public int RealmId { get; set; }
+
+    /// <summary>
+    /// The renewal's purchase time: the panel-side fallback only counts a
+    /// connection after it (Docs/39 D7-fallback, Docs/31 D3 revival).
+    /// </summary>
+    public DateTime RenewalCreated { get; set; }
+
+    public short? Days { get; set; }
+
+    public long? TrafficBytes { get; set; }
+
+    public int? Rate { get; set; }
+
+    public int? Burst { get; set; }
 }
 
 public class RenewalReportRow

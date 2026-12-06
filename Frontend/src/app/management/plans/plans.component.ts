@@ -11,6 +11,7 @@ import {
   CardHeaderComponent,
   FormControlDirective,
   FormCheckComponent,
+  FormLabelDirective,
   FormCheckInputDirective,
   FormCheckLabelDirective,
   FormSelectDirective,
@@ -46,6 +47,7 @@ import { PlansService, PlanQuote, PricingPlanRow, SavePricingPlan, TestCalculato
     ButtonDirective,
     ButtonCloseDirective,
     FormControlDirective,
+    FormLabelDirective,
     FormSelectDirective,
     FormCheckInputDirective,
     FormCheckLabelDirective,
@@ -83,6 +85,9 @@ export class PlansComponent implements OnInit {
   title = '';
   description = '';
   active = true;
+  /// Docs/39: the first-auth lifecycle and its activation deadline
+  starts_on_first_auth = false;
+  activation_deadline = '';
   days_base = '';
   days_ceiling = '';
   traffic_base = '';
@@ -139,6 +144,8 @@ export class PlansComponent implements OnInit {
     this.title = '';
     this.description = '';
     this.active = true;
+    this.starts_on_first_auth = false;
+    this.activation_deadline = '';
     this.clear_axes();
     this.calculator_code = '';
     this.realm_state = {};
@@ -153,6 +160,8 @@ export class PlansComponent implements OnInit {
     this.title = row.title;
     this.description = row.description;
     this.active = row.active;
+    this.starts_on_first_auth = row.startsOnFirstAuth;
+    this.activation_deadline = text(row.activationDeadlineDays);
     this.days_base = text(row.daysBase);
     this.days_ceiling = text(row.daysCeiling);
     // bytes on the wire, GB in the form (Docs/24 D8)
@@ -178,6 +187,8 @@ export class PlansComponent implements OnInit {
       description: this.description.trim(),
       calculatorCode: this.calculator_code,
       active: this.active,
+      startsOnFirstAuth: this.starts_on_first_auth,
+      activationDeadlineDays: this.starts_on_first_auth ? axis(this.activation_deadline) : null,
       daysBase: axis(this.days_base),
       daysCeiling: axis(this.days_ceiling),
       trafficBase: gigabytes_axis(this.traffic_base),
@@ -291,6 +302,9 @@ export class PlansComponent implements OnInit {
   axisLines(row: PricingPlanRow): string[] {
     const lines: string[] = [];
 
+    if (row.startsOnFirstAuth) {
+      lines.push(this.translation.translate('management.users.plan.first-auth'));
+    }
     if (row.daysBase != null && row.daysCeiling != null) {
       lines.push(`${row.daysBase}–${row.daysCeiling} ${this.translation.translate('management.plans.fields.days')}`);
     }

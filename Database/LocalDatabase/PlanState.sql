@@ -18,7 +18,10 @@ SELECT Id
     , TimeLimitInDays
     , RateLimitInMeg
     , RateLimitBurstInMeg
-    -- Last Usage Info
+    -- First-auth lifecycle (Docs/39): ActivationDate NULL = activation pending.
+    , FirstAuth
+    , ActivationDate
+	-- Last Usage Info
     , LastConnectTime
     , TrafficUsed
     -- Remains

@@ -29,6 +29,18 @@ public class PricingPlanEntity : IBaseEntity
 
     public bool Active { get; set; } = true;
 
+    /// <summary>
+    /// First-auth lifecycle (Docs/39): the time window starts at the user's first
+    /// successful authentication — User Manager only; the x-ui adapter refuses it.
+    /// </summary>
+    public bool StartsOnFirstAuth { get; set; }
+
+    /// <summary>
+    /// Panel-enforced use-it-or-lose-it bound (Docs/39 D2): written as the renewal's
+    /// initial <c>ExpirationDate</c>. Required when <see cref="StartsOnFirstAuth"/>.
+    /// </summary>
+    public short? ActivationDeadlineDays { get; set; }
+
     public int? DaysBase { get; set; }
 
     public int? DaysCeiling { get; set; }
