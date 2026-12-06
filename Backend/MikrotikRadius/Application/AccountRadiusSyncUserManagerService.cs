@@ -149,9 +149,10 @@ public class AccountRadiusSyncUserManagerService(ITik4NetHandler handler, Resour
             // check limitation (just by name)
             var limitation_names = connection.CheckLimitations(renewal);
 
-            // check profile (just by name)
+            // check profile (just by name) — the first-auth twin carries its own
+            // name and starts-when (Docs/39 D4)
             profile_name = connection.CheckProfile(renewal.TimeLimitInDays, renewal.TrafficLimit,
-                renewal.RateLimitInMeg, renewal.RateLimitBurstInMeg);
+                renewal.RateLimitInMeg, renewal.RateLimitBurstInMeg, renewal.FirstAuth);
 
             // check profile-limitation assignment (just by name)
             connection.CheckLimitationAssignment(profile_name, limitation_names);

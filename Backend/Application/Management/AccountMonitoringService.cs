@@ -10,7 +10,6 @@ using PhotonBypass.Domain.Plan.Business;
 using PhotonBypass.Domain.Plan.Entity;
 using Quartz;
 using Serilog;
-
 namespace PhotonBypass.Application.Management;
 
 internal class AccountMonitoringService(
@@ -107,8 +106,9 @@ internal class AccountMonitoringService(
                 Category = EventCategory.Security,
                 Type = EventType.Warning,
                 Title = "غیرفعال",
-                Description =
-                    "اکانت شما به علت عدم استفاده بعد از دو ماه غیرفعال شد. مقدار ترافیک یا مدت زمان باقیمانده به جای خود باقی است.",
+                // the abandonment suspend: the plan is exhausted and the user stayed
+                // away past the inactivity threshold (AccountBusiness.MaxDaysDeactivatePlanToDisable)
+                Description = "اکانت شما به علت اتمام پلن و عدم استفاده مجدد غیرفعال شد.",
                 Value = DayHour((int)expired_days) + " گذشته",
             });
         }
@@ -135,7 +135,12 @@ internal class AccountMonitoringService(
 
     public async Task NotifSendServices(IEnumerable<PlanStateEntity> plan_states)
     {
-        var plan_state_list = plan_states.Where(plan => plan.IsFinishing()).ToArray();
+        // Docs/39 D8: a pending first-auth plan has no countdown — its stored
+        // date is the activation deadline, not a consumption window
+        var plan_state_list = plan_states
+            .Where(plan => !PlanStateBusiness.IsActivationPending(plan.RenewalId != null, plan.FirstAuth, plan.ActivationDate))
+            .Where(plan => plan.IsFinishing())
+            .ToArray();
         var account_ids = plan_state_list.Select(x => x.Id).ToList();
         var accounts = await VpnAccountRepo.Value.GetActiveAccounts(account_ids);
 

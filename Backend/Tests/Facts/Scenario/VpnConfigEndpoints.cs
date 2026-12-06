@@ -104,7 +104,6 @@ public class VpnConfigEndpoints(ProgramLevelInitializer.Factory factory) : HttpH
         foreach (var url in new[]
                  {
                      "/api/vpn/change-ovpn",
-                     "/api/plan/estimate",
                      "/api/plan/renewal",
                      "/api/connection/close-con",
                  })
@@ -113,5 +112,12 @@ public class VpnConfigEndpoints(ProgramLevelInitializer.Factory factory) : HttpH
 
             Assert.True(result!.Message == ResultHandlerController.MissingAccountIdMessage, $"{url}: {result.Message}");
         }
+
+        // estimate is account-scoped only in its renewal form: with neither an
+        // account nor a realm the endpoint answers the realm requirement of the
+        // first-purchase form (Docs/34) — still a 400, its own message
+        var estimate = await CheckResponse(await Client.PostAsJsonAsync("/api/plan/estimate", new { }), 400);
+
+        Assert.Equal("انتخاب سرور الزامی است!", estimate!.Message);
     }
 }

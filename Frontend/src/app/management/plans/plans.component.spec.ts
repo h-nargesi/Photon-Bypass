@@ -25,6 +25,7 @@ describe('PlansComponent', () => {
     description: '',
     calculatorCode: 'script',
     active: true,
+    startsOnFirstAuth: false,
     isSystem: false,
     daysBase: 30,
     daysCeiling: 90,
@@ -142,6 +143,9 @@ describe('PlansComponent', () => {
       description: '',
       calculatorCode: 'script',
       active: true,
+      // Docs/39: the first-auth lifecycle rides the save payload
+      startsOnFirstAuth: false,
+      activationDeadlineDays: null,
       daysBase: 30,
       daysCeiling: 90,
       trafficBase: 25 * 2 ** 30,
@@ -154,6 +158,55 @@ describe('PlansComponent', () => {
     });
     request.flush({ code: 200 }, ok);
     flush_plans([plan_row({ name: 'alpha' })]);
+    expect(component.visible).toBeFalse();
+  });
+
+  it('saves a first-auth plan with its activation deadline (Docs/39)', () => {
+    fixture.detectChanges();
+    flush_init([]);
+    fixture.detectChanges();
+
+    component.openCreate();
+    component.group = '1';
+    component.name = 'fa-plan';
+    component.title = 'شروع با اولین اتصال';
+    component.description = '';
+    component.days_base = '30';
+    component.days_ceiling = '90';
+    component.calculator_code = 'script';
+    component.starts_on_first_auth = true;
+    component.activation_deadline = '14';
+    fixture.detectChanges();
+
+    // Docs/38 D4: the new boolean is a form-switch, and the deadline is a labeled field
+    const root = fixture.nativeElement as HTMLElement;
+    expect(root.querySelector('#plan-first-auth')!.closest('c-form-check')!.classList).toContain('form-switch');
+    expect(root.querySelector('label[for="plan-activation-deadline"].form-label')).not.toBeNull();
+
+    component.save();
+
+    const request = http.expectOne((req) => req.method === 'POST' && req.url === '/api/pricing-plan/save');
+    expect(request.request.body).toEqual({
+      groupId: 1,
+      name: 'fa-plan',
+      title: 'شروع با اولین اتصال',
+      description: '',
+      calculatorCode: 'script',
+      active: true,
+      startsOnFirstAuth: true,
+      activationDeadlineDays: 14,
+      daysBase: 30,
+      daysCeiling: 90,
+      trafficBase: null,
+      trafficCeiling: null,
+      connectionsBase: null,
+      connectionsCeiling: null,
+      bandwidthBase: null,
+      bandwidthCeiling: null,
+      realmIds: [],
+    });
+    request.flush({ code: 200 }, ok);
+    flush_plans([plan_row({ name: 'fa-plan' })]);
     expect(component.visible).toBeFalse();
   });
 

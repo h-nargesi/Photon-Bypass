@@ -54,4 +54,11 @@ public class SessionRadiusSyncXuiService(Lazy<IXuiApi> api) : IInfraSessionRadiu
     {
         return Task.FromResult(new List<TrafficDataBinding>());
     }
+
+    // Docs/39 D9: the x-ui data plane has no first-auth semantics — a pending
+    // first-auth renewal can never live there, so the answer is always empty
+    public Task<List<FirstAuthEndTimesBinding>> GetFirstAuthEndTimes(ServerEntity radius, IEnumerable<FirstAuthQuery> queries)
+    {
+        return Task.FromResult(new List<FirstAuthEndTimesBinding>());
+    }
 }

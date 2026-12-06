@@ -130,8 +130,9 @@ internal class VpnAccountRepositoryMoq : Mock<IVpnAccountRepository>, IUnitLevel
                     .Select(account =>
                     {
                         // HasPlan mirrors the SQL case on PlanState.RenewalId: the
-                        // moq entity has no such column, SimultaneousUser NOT NULL
-                        // stands in for it (UserAccountOverviewModel doc comment)
+                        // mock only stores rows for accounts with a renewal, so the
+                        // row's presence is the signal (Docs/39 fixed the old
+                        // SimultaneousUser stand-in, which broke on unlimited counts)
                         var state = plan_state_moq.Data.GetValueOrDefault(account.Id);
 
                         return new UserAccountOverviewModel
@@ -145,7 +146,7 @@ internal class VpnAccountRepositoryMoq : Mock<IVpnAccountRepository>, IUnitLevel
                             RealmTitle = realm_moq.Data.GetValueOrDefault(account.RealmId)?.Title,
                             Status = account.Status,
                             Created = account.Created,
-                            HasPlan = state?.SimultaneousUser != null,
+                            HasPlan = state != null,
                             SimultaneousUser = state?.SimultaneousUser,
                             ExpirationDate = state?.ExpirationDate,
                             TrafficLimit = state?.TrafficLimit,
@@ -154,6 +155,9 @@ internal class VpnAccountRepositoryMoq : Mock<IVpnAccountRepository>, IUnitLevel
                             TimeLimitInDays = state?.TimeLimitInDays,
                             RateLimitInMeg = state?.RateLimitInMeg,
                             RateLimitBurstInMeg = state?.RateLimitBurstInMeg,
+                            // Docs/39: the mock PlanState row carries the twins
+                            FirstAuth = state?.FirstAuth ?? false,
+                            ActivationDate = state?.ActivationDate,
                             LastConnectTime = state?.LastConnectTime,
                         };
                     })

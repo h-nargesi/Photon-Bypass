@@ -25,6 +25,12 @@ public static class RenewalBusiness
             ? $" و {entity.SimultaneousUser} کاربره"
             : " و اتصال نامحدود");
 
+        // Docs/39 D12: the lifecycle flag rides every plan title (invoice, wallet debit, history)
+        if (entity.FirstAuth)
+        {
+            result.Append(" (شروع با اولین اتصال)");
+        }
+
         if (result.Length > 0) result.Remove(0, 3);
 
         return result.ToString();

@@ -35,4 +35,7 @@ public class PricingPlanChoice
     public int? BandwidthBase { get; set; }
 
     public int? BandwidthCeiling { get; set; }
+
+    /// <summary>First-auth lifecycle (Docs/39): the card renders the «شروع با اولین اتصال» label.</summary>
+    public bool StartsOnFirstAuth { get; set; }
 }

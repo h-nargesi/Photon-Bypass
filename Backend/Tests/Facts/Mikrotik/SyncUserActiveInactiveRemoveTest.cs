@@ -91,7 +91,7 @@ public class SyncUserActiveInactiveRemoveTest : OutSourceLevelServiceInitializer
         }
 
         result = connection.GetProfile(renewal.TimeLimitInDays, renewal.TrafficLimit, renewal.RateLimitInMeg,
-            renewal.RateLimitBurstInMeg, out var profile);
+            renewal.RateLimitBurstInMeg, first_auth: false, out var profile);
         Assert.True(result);
         Assert.NotNull(profile);
 
@@ -181,7 +181,7 @@ public class SyncUserActiveInactiveRemoveTest : OutSourceLevelServiceInitializer
         }
 
         result = connection.GetProfile(renewal.TimeLimitInDays, renewal.TrafficLimit, renewal.RateLimitInMeg,
-            renewal.RateLimitBurstInMeg, out var profile);
+            renewal.RateLimitBurstInMeg, first_auth: false, out var profile);
         Assert.True(result);
         Assert.NotNull(profile);
 
@@ -312,7 +312,7 @@ public class SyncUserActiveInactiveRemoveTest : OutSourceLevelServiceInitializer
         // the profile is byte-named too and both limitations are assigned
         var limitation_names = new HashSet<string> { speed_limitation.Name, traffic_limitation.Name };
 
-        Assert.True(connection.GetProfile(renewal.TimeLimitInDays, renewal.TrafficLimit, renewal.RateLimitInMeg, renewal.RateLimitBurstInMeg, out var profile));
+        Assert.True(connection.GetProfile(renewal.TimeLimitInDays, renewal.TrafficLimit, renewal.RateLimitInMeg, renewal.RateLimitBurstInMeg, first_auth: false, out var profile));
         Assert.NotNull(profile);
 
         connection.GetLimitationAssignment(profile.Name, limitation_names, out var adding_list, out var removing_list);
@@ -366,7 +366,7 @@ public class SyncUserActiveInactiveRemoveTest : OutSourceLevelServiceInitializer
 
         // the profile carries the burst suffix and the limitation is assigned
         Assert.True(connection.GetProfile(renewal.TimeLimitInDays, renewal.TrafficLimit,
-            renewal.RateLimitInMeg, renewal.RateLimitBurstInMeg, out var profile));
+            renewal.RateLimitInMeg, renewal.RateLimitBurstInMeg, first_auth: false, out var profile));
         Assert.NotNull(profile);
         Assert.Equal("profile-30d-4M-8M", profile.Name);
 

@@ -178,8 +178,10 @@ class VpnAccountRepository(LocalDbContext context) : EditableRepository<VpnAccou
                            , state.{nameof(UserAccountOverviewModel.TrafficLeft)}
                            , state.{nameof(UserAccountOverviewModel.TrafficUsed)}
                             , state.{nameof(UserAccountOverviewModel.TimeLimitInDays)}
-                            , state.{nameof(UserAccountOverviewModel.RateLimitInMeg)}
+                             , state.{nameof(UserAccountOverviewModel.RateLimitInMeg)}
                             , state.{nameof(UserAccountOverviewModel.RateLimitBurstInMeg)}
+                            , state.{nameof(UserAccountOverviewModel.FirstAuth)}
+                            , state.{nameof(UserAccountOverviewModel.ActivationDate)}
                             , state.{nameof(UserAccountOverviewModel.LastConnectTime)}
                    from {TableName} va
                    join {PanelUserRepository.TableName} pu on va.{nameof(VpnAccountEntity.UserId)} = pu.{nameof(PanelUserEntity.Id)}

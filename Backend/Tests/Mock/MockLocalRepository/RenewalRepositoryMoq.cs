@@ -119,6 +119,38 @@ internal class RenewalRepositoryMoq : Mock<IRenewalRepository>, IUnitLevelServic
             });
 
         Setup(repository => repository.DbContext).Returns(db_context);
+
+        // mirror of the SQL join of GetPendingFirstAuth (Docs/39 D7): the
+        // latest renewal of each account, first-auth and pending, joined to
+        // an active account for the username and realm
+        Setup(repository => repository.GetPendingFirstAuth())
+            .Returns(() =>
+            {
+                var latest = Data.GroupBy(renewal => renewal.VpnAccountId)
+                    .ToDictionary(group => group.Key, group => group.MaxBy(renewal => renewal.Id)!);
+
+                var result = latest.Values.Join(vpn_account_repo.Data,
+                        renewal => renewal.VpnAccountId,
+                        account => account.Id,
+                        (renewal, account) => (renewal, account))
+                    .Where(pair => pair.renewal.FirstAuth && pair.renewal.ActivationDate == null &&
+                                   pair.account.Status == VpnAccountStatus.Active)
+                    .Select(pair => new PendingFirstAuthRow
+                    {
+                        RenewalId = pair.renewal.Id,
+                        AccountId = pair.account.Id,
+                        Username = pair.account.Username,
+                        RealmId = pair.account.RealmId,
+                        RenewalCreated = pair.renewal.Created,
+                        Days = pair.renewal.TimeLimitInDays,
+                        TrafficBytes = pair.renewal.TrafficLimit,
+                        Rate = pair.renewal.RateLimitInMeg,
+                        Burst = pair.renewal.RateLimitBurstInMeg,
+                    })
+                    .ToList();
+
+                return Task.FromResult(result);
+            });
     }
 
     private const string FilePath = "Data/Local/renewal.json";
@@ -178,6 +210,9 @@ internal class RenewalRepositoryMoq : Mock<IRenewalRepository>, IUnitLevelServic
             LastActiveTime = renewal.LastActiveTime,
             ExpirationDate = renewal.ExpirationDate,
             CumulativeTrafficLeft = renewal.CumulativeTrafficLeft,
+            // Docs/39: the first-auth lifecycle rides the clone like every axis
+            FirstAuth = renewal.FirstAuth,
+            ActivationDate = renewal.ActivationDate,
             Created = renewal.Created,
         };
     }

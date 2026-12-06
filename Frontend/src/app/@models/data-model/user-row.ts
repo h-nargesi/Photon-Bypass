@@ -38,6 +38,8 @@ export interface UserAccountRow {
   /// Derived «اتمام پلن» state (Docs/31 D2) — time or traffic spent while
   /// the stored status is still Active.
   planExhausted?: boolean;
+  /// Derived «شروع نشده» state (Docs/39 D8) — first-auth activation pending.
+  activationPending?: boolean;
   simultaneousUser?: number;
   expirationDate?: number;
   /// Traffic figures are bytes on the wire; the client picks the unit (Docs/24 D8).

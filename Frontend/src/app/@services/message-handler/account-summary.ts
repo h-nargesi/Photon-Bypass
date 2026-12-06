@@ -49,6 +49,12 @@ export function accountSummary(
     entry('simultaneous-users', counted('users', account.simultaneousUser ?? 0), true),
   ];
 
+  // Docs/39 D8: a pending first-auth plan leads with its lifecycle line — the
+  // expiry row below it is the activation deadline, not a spent window
+  if (account.activationPending) {
+    entries.unshift({ key: 'first-auth', label: '', value: translate(`${PLAN_TEXT}first-auth`), compact: true });
+  }
+
   if (account.rateLimitInMeg != null) {
     entries.push(entry('rate-limit', counted('bandwidth', account.rateLimitInMeg), true));
   }

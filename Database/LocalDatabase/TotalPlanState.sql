@@ -23,7 +23,11 @@ SELECT va.Id
     , pl.TimeLimitInDays
     , pl.RateLimitInMeg
     , pl.RateLimitBurstInMeg
-    -- Last Usage Info
+    -- First-auth lifecycle (Docs/39): FirstAuth of the latest renewal;
+    -- ActivationDate NULL = the activation is still pending.
+    , pl.FirstAuth
+    , pl.ActivationDate
+	-- Last Usage Info
     , pl.LastConnectTime
     , pl.TrafficUsed
     -- Remains
@@ -41,6 +45,8 @@ LEFT JOIN (
         , rn.TimeLimitInDays
         , rn.RateLimitInMeg
         , rn.RateLimitBurstInMeg
+        , rn.FirstAuth
+        , rn.ActivationDate
         -- Last Usage Info
         , td.LastConnectTime
         , td.TotalTrafficUsed AS TrafficUsed
@@ -60,6 +66,8 @@ LEFT JOIN (
             , rn.TrafficLimitRangeStart
             , rn.TrafficLimit + rn.TrafficLimitRangeStart AS TrafficLimitRangeEnd
             , rn.ExpirationDate
+            , rn.FirstAuth
+            , rn.ActivationDate
             , rn.Created
         FROM (
             SELECT rn.Id
@@ -76,6 +84,8 @@ LEFT JOIN (
                 -- D16: stacked expiry, frozen once at purchase by PlanApplication —
                 -- no longer derived here from Created + TimeLimitInDays.
                 , rn.ExpirationDate
+                , rn.FirstAuth
+                , rn.ActivationDate
                 , rn.Created
             FROM Renewal rn
         ) rn

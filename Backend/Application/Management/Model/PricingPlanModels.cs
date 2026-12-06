@@ -21,6 +21,12 @@ public class PricingPlanRowModel
 
     public bool Active { get; set; }
 
+    /// <summary>First-auth lifecycle (Docs/39): the time window starts at the first authentication.</summary>
+    public bool StartsOnFirstAuth { get; set; }
+
+    /// <summary>Use-it-or-lose-it bound in days (Docs/39 D2); required when <see cref="StartsOnFirstAuth"/>.</summary>
+    public short? ActivationDeadlineDays { get; set; }
+
     /// <summary>The seeded website plan: its name and group are locked, and it cannot be deleted.</summary>
     public bool IsSystem { get; set; }
 
@@ -68,6 +74,12 @@ public class SavePricingPlanModel
     public string? CalculatorCode { get; set; }
 
     public bool Active { get; set; }
+
+    /// <summary>First-auth lifecycle (Docs/39); the x-ui realms refuse such plans.</summary>
+    public bool StartsOnFirstAuth { get; set; }
+
+    /// <summary>Use-it-or-lose-it bound in days (Docs/39 D2); required when <see cref="StartsOnFirstAuth"/>.</summary>
+    public short? ActivationDeadlineDays { get; set; }
 
     public int? DaysBase { get; set; }
 
