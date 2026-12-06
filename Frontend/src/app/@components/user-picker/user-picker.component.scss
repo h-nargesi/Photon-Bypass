@@ -1,0 +1,19 @@
+:host {
+  display: block;
+}
+
+// Option content is projected into the overlay panel but keeps this
+// component's style scope — the panel chrome itself is themed through
+// mat.autocomplete-overrides in src/scss/_material.scss (Docs/40 D5).
+.user-picker-username {
+  font-weight: 600;
+}
+
+.user-picker-fullname {
+  margin-inline-start: 0.5rem;
+  font-size: 0.875em;
+}
+
+.user-picker-status {
+  font-size: 0.875em;
+}

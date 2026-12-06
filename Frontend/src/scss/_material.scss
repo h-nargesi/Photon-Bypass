@@ -38,4 +38,16 @@
     calendar-date-selected-state-text-color: var(--cui-white),
     calendar-date-selected-state-background-color: var(--cui-success),
   ));
+
+  // Docs/40 D5: the user-picker panel rides the same CoreUI theme.
+  @include mat.autocomplete-overrides((
+    background-color: var(--cui-body-bg),
+  ));
+}
+
+// Docs/40 D6: the CDK overlay must clear the CoreUI modal (1050/1055) — the
+// picker opens inside the create-user and set-owner modals — while staying
+// under the toast layer (1090).
+.cdk-overlay-container {
+  z-index: 1060;
 }

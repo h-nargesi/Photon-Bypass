@@ -1,0 +1,23 @@
+<input cFormControl [id]="id" class="ltr" type="text" [formControl]="control"
+  autocomplete="off" [placeholder]="placeholderTitle" [matAutocomplete]="picker"
+  (focus)="onFocus()" (blur)="onBlur()" />
+<mat-autocomplete #picker="matAutocomplete" (optionSelected)="onOptionSelected($event)">
+  @if (loading) {
+    <mat-option [disabled]="true" class="user-picker-status">
+      {{ "global.user-picker.loading" | translate }}
+    </mat-option>
+  } @else if (emptyResult) {
+    <mat-option [disabled]="true" class="user-picker-status">
+      {{ "global.user-picker.no-match" | translate }}
+    </mat-option>
+  } @else {
+    @for (row of rows; track row.username) {
+      <mat-option [value]="row.username" [title]="row.username">
+        <span class="ltr user-picker-username">{{ row.username }}</span>
+        @if (fullname(row)) {
+          <span class="text-body-secondary user-picker-fullname">{{ fullname(row) }}</span>
+        }
+      </mat-option>
+    }
+  }
+</mat-autocomplete>

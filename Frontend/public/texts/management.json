@@ -18,7 +18,6 @@
       "self-service": "کاربر مستقل (دسترسی به کیف پول و تمدید)",
       "role": "نقش",
       "owner": "مدیر مسئول",
-      "owner-holder": "username",
       "group": "گروه کاربری"
     },
     "roles": {
@@ -236,7 +235,6 @@
   },
   "wallet": {
     "target": "حساب",
-    "target-holder": "username",
     "adjust": {
       "title": "تراکنش شفاف کیف پول",
       "direction": "نوع تراکنش",

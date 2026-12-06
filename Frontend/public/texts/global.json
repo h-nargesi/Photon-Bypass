@@ -40,5 +40,10 @@
     "items-per-page": "اندازه صفحه:",
     "next-page": "بعد",
     "prev-page": "قبل"
+  },
+  "user-picker": {
+    "placeholder": "نام کاربر را جستجو…",
+    "no-match": "کاربری یافت نشد.",
+    "loading": "در حال جستجو…"
   }
 }
