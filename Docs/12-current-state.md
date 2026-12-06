@@ -16,7 +16,7 @@
 - **`PriceCalculator`** پویا (Roslyn): اسکریپت `PricingPlan.CalculatorCode` قرارداد typed `IPlanCalculator.Compute(PlanCalcInput) → PlanQuote` را پیاده می‌کند و یک‌بار per plan per process کامپایل می‌شود — ویرایش اسکریپت تا restart اعمال نمی‌شود (`Docs/05`، `Docs/29`).
 - **Frontend**: صفحات اصلی Home/Login/Register/Forgot/Reset/Dashboard/History/Edit/Change-pass/Renewal/Payment + صفحات مدیریتی نقش‌دار `/users` `/servers` `/wallet` `/receipts` (Docs/20 فاز ۶؛ receipts lazy، Docs/15 فاز بررسی).
 - **CRUD ادمین پلن خرید (Docs/33)**: صفحهٔ `/plans` + `/api/pricing-plan` (`list`/`save`/`delete`/`test`)؛ اعتبارسنجی اسکریپت هنگام ذخیره (`ValidateScript`، بدون کش)؛ جایگزینی کامل قلمروها در تراکنش؛ گاردهای حذف (پلن website / فاکتور)؛ **تستر محاسبه‌گر در ویرایشگر** (D10): اجرای پیش‌نویس textarea با کامپایل بدون کش روی ورودی دلخواه ادمین و نمایش کل `PlanQuote` با همان چک‌های قرارداد مسیر خرید.
-- **پنل مدیریت نقش‌دار (Docs/20)**: `AccountRole` + وضعیت دو-محوری `PanelUserStatus`/`VpnAccountStatus` (Docs/22 D12) + policyهای Manager/Admin، مدیریت کاربران، CRUD سرورها، تراکنش شفاف/تاریخچه کیف پول ادمین، غیرفعال‌سازی دووضعیتی — همه روی هاست واحد Portal.
+- **پنل مدیریت نقش‌دار (Docs/20)**: نردبان نوع کاربر `PanelUser.[Type]` (Docs/40: Dependent < Customer < AccountCreator < Manager < Admin با قاعدهٔ مالکیت و ماتریس payer) + وضعیت دو-محوری `PanelUserStatus`/`VpnAccountStatus` (Docs/22 D12) + policyهای Manager/Admin، مدیریت کاربران، CRUD سرورها، تراکنش شفاف/تاریخچه کیف پول ادمین، غیرفعال‌سازی دووضعیتی — همه روی هاست واحد Portal.
 - **سوییچر اکانت + احیا (Docs/31)**: لاگین/`get-user`/`full-info`/`vpn/accounts` همهٔ اکانت‌ها را با یک کوئری overview برمی‌گردانند (`Deactivated` هم هست — هدف تمدید احیا) + پرچم مشتق `planExhausted`؛ بج وضعیت (چهار وضعیت + «اتمام پلن») در منوی هدر و ردیف/کارت اکانت مدیریت؛ تمدید اکانت `Deactivated` آن را احیا می‌کند (CAS + re-provision)؛ داشبورد برای انتخاب غیر-Active نمای محدود می‌گیرد.
 - **MSSQL schema + `TotalPlanState` view** (`Docs/09`).
 
@@ -24,7 +24,7 @@
 
 ### `Backend/Admin` — پنل مدیریت: اجرا شد روی Portal (هاست جدا کنار گذاشته شد)
 
-- **حل شد (Docs/20، فازهای ۱–۶ + غیرفعال‌سازی دووضعیتی ۲۰۲۶-۱۰-۱۹)**: پنل مدیریت به‌جای هاست جدا، روی همان Portal با مدل نقش‌ها (`AccountRole` + `UserTypes.AllowSelfService` + `AccountStatus`) اجرا شد — policyهای `Manager`/`Admin`، مدیریت کاربران (`/api/user/*`)، CRUD سرورها (`/api/server/*`)، تراکنش شفاف/تاریخچه کیف پول (`/api/wallet/*`) و فرانت نقش‌دار (صفحات `/users`، `/servers`، `/wallet` با گاردهای manager/admin/selfService).
+- **حل شد (Docs/20، فازهای ۱–۶ + غیرفعال‌سازی دووضعیتی ۲۰۲۶-۱۰-۱۹؛ محور نقش به‌روز با Docs/40 ۲۰۲۶-۱۲-۰۷)**: پنل مدیریت به‌جای هاست جدا، روی همان Portal با مدل نقش‌ها اجرا شد — امروز نردبان `PanelUser.[Type]` (Docs/40) با `set-type`، قاعدهٔ مالکیت و ماتریس payer (کیف مدیر برای وابسته) — policyهای `Manager`/`Admin`، مدیریت کاربران (`/api/user/*`)، CRUD سرورها (`/api/server/*`)، تراکنش شفاف/تاریخچه کیف پول (`/api/wallet/*`) و فرانت نقش‌دار (صفحات `/users`، `/servers`، `/wallet` با گاردهای manager/admin/canRenew).
 - تصمیم D7 (Docs/20): **یک هاست واحد (Portal) + یک اپ Angular**؛ پروژه‌ی `Backend/Admin` عمداً خالی ماند (`Program.cs` + `AddAdminServices` خالی) و قرار نیست پر شود.
 - توجه: `Backend/Administration/` یک پوشه‌ی یتیم با کنترلر خالی است و **در سولوشن نیست** — آن را با `Admin` اشتباه نگیرید.
 
