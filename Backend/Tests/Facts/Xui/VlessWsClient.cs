@@ -23,26 +23,53 @@ namespace PhotonBypass.Test.Facts.Xui;
 /// </remarks>
 internal sealed class VlessWsClient : IAsyncDisposable
 {
-    private readonly ClientWebSocket socket = new();
+    private static readonly byte[] NudgePayload = "."u8.ToArray();
+
+    private readonly Uri endpoint;
+
+    private readonly byte[] request;
+
+    private ClientWebSocket socket = null!;
 
     private bool response_header_pending = true;
 
-    private VlessWsClient()
+    private VlessWsClient(Uri endpoint, byte[] request)
     {
+        this.endpoint = endpoint;
+        this.request = request;
     }
 
     public static async Task<VlessWsClient> ConnectAsync(
         string panel_host, int inbound_port, string ws_path, string uuid, string dest_host, int dest_port)
     {
-        var client = new VlessWsClient();
+        var client = new VlessWsClient(
+            new Uri($"ws://{panel_host}:{inbound_port}{ws_path}"),
+            BuildRequest(uuid, dest_host, dest_port));
 
-        await client.socket.ConnectAsync(
-            new Uri($"ws://{panel_host}:{inbound_port}{ws_path}"), CancellationToken.None);
-
-        await client.socket.SendAsync(BuildRequest(uuid, dest_host, dest_port),
-            WebSocketMessageType.Binary, endOfMessage: true, CancellationToken.None);
+        await client.OpenAsync();
 
         return client;
+    }
+
+    private async Task OpenAsync()
+    {
+        socket = new ClientWebSocket();
+
+        try
+        {
+            await socket.ConnectAsync(endpoint, CancellationToken.None);
+
+            await socket.SendAsync(request, WebSocketMessageType.Binary,
+                endOfMessage: true, CancellationToken.None);
+
+            response_header_pending = true;
+        }
+        catch
+        {
+            socket.Dispose();
+
+            throw;
+        }
     }
 
     /// <summary>Sends payload bytes through the tunnel (counts as client up traffic).</summary>
@@ -100,12 +127,23 @@ internal sealed class VlessWsClient : IAsyncDisposable
 
     /// <summary>
     /// One byte of tunnel traffic — enough activity for the panel's online
-    /// tracking while the destination (sshd, waiting on its pre-auth line)
-    /// keeps the tunnel open indefinitely.
+    /// tracking. The destination (sshd) drops a pre-auth connection after its
+    /// login grace time (120s by default) on a slow host where the panel's
+    /// online refresh outlives it: the nudge then re-establishes the tunnel
+    /// transparently and keeps the poll alive.
     /// </summary>
-    public Task NudgeAsync()
+    public async Task NudgeAsync()
     {
-        return SendUpAsync("."u8.ToArray());
+        try
+        {
+            await SendUpAsync(NudgePayload);
+        }
+        catch (Exception error) when (error is WebSocketException or IOException)
+        {
+            socket.Dispose();
+
+            await OpenAsync();
+        }
     }
 
     public async ValueTask DisposeAsync()
