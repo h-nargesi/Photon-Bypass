@@ -129,9 +129,9 @@ export class DefaultHeaderComponent extends HeaderComponent implements OnInit {
     return this.hasSubUsers || this.user_service.isAdmin;
   }
 
-  /// D6: dependent accounts see no financial UI at all
-  get isSelfService(): boolean {
-    return this.user_service.isSelfService;
+  /// D6 (Docs/40 D5): a dependent account sees no financial UI at all
+  get canRenew(): boolean {
+    return this.user_service.canRenew;
   }
 
   get isManager(): boolean {
@@ -156,7 +156,7 @@ export class DefaultHeaderComponent extends HeaderComponent implements OnInit {
   /// Wallet, payment and management links belong to the logged-in user.
   /// They sit behind a divider when that group has anything to show.
   get showsActorLinks(): boolean {
-    return this.isSelfService || this.isManager;
+    return this.canRenew || this.isManager;
   }
 
   get currentAccountId(): number | undefined {

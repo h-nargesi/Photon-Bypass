@@ -31,8 +31,11 @@ describe('RegisterComponent', () => {
             fullname: 'Test User',
             email: 'tester@test.local',
             balance: 0,
-            role: 0,
-            allowSelfService: true,
+            type: 1,
+            canRenew: true,
+            canCreateAccount: false,
+            isManager: false,
+            isAdmin: false,
             targetArea: {
               tester: { username: 'tester', fullname: 'Test User', email: 'tester@test.local' },
             },

@@ -182,10 +182,15 @@ export class RenewalComponent implements OnInit {
     return this.user_service.targetName;
   }
 
-  /// First purchase does not send `target`, so it stays the acting user's.
+  /// First purchase does not send `target`, so it stays the acting user's —
+  /// and needs the AccountCreator capability (Docs/40 D5: the server
+  /// refuses a Customer's NewAccount with 403).
   get canStartNewAccount(): boolean {
     const target = this.user_service.targetName;
-    return !target || target === this.current_user?.username;
+    return (
+      this.user_service.canCreateAccount &&
+      (!target || target === this.current_user?.username)
+    );
   }
 
   get daysConstrained(): boolean {

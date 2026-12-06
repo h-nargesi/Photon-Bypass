@@ -41,7 +41,7 @@
       <a cNavLink routerLink="/dashboard" [cTooltip]="'global.header.navbar.dashboard' | translate">
         <svg [cIcon]="icons.cilSpeedometer" class="my-1" size="lg"></svg>
       </a>
-      @if (isSelfService) {
+      @if (canRenew) {
         <a cNavLink routerLink="/renewal" [cTooltip]="'global.header.navbar.renewal' | translate">
           <svg [cIcon]="icons.cilLoopCircular" class="my-1" size="lg"></svg>
         </a>
@@ -58,7 +58,7 @@
             <svg [cIcon]="icons.cilPeople" class="my-1" size="lg"></svg>
           </a>
         }
-        @if (isSelfService) {
+        @if (canRenew) {
           <c-alert class="m-0 me-2 digits pointer wallet-chip" [cModalToggle]="paymentModal" color="light">
             <span>{{ "global.header.walet.title" | translate }}</span>
             <strong> {{ showBalance() }}</strong> &nbsp;

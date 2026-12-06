@@ -4,7 +4,7 @@ import { Component } from '@angular/core';
 import { ComponentFixture, TestBed, fakeAsync, tick } from '@angular/core/testing';
 import { provideNoopAnimations } from '@angular/platform-browser/animations';
 import { Router, provideRouter } from '@angular/router';
-import { AccountRole, ResultStatus, UserModel } from '../@models';
+import { PanelUserType, ResultStatus, UserModel } from '../@models';
 import { API_BASE_URL } from '../@services/api-services/models/app-base-path';
 import { UserService } from '../@services/auth-services/user-servcie';
 import { LocalStorageService } from '../@services/local-storage/local-storage-service';
@@ -24,8 +24,11 @@ describe('LoginComponent', () => {
     fullname: 'Main User',
     email: 'main@test.local',
     balance: 0,
-    role: AccountRole.User,
-    allowSelfService: true,
+    type: PanelUserType.Customer,
+    canRenew: true,
+    canCreateAccount: false,
+    isManager: false,
+    isAdmin: false,
     accounts: [],
     targetArea: {
       main: { username: 'main', fullname: 'Main User', email: 'main@test.local' },

@@ -30,8 +30,8 @@ import {
 import { IconDirective } from '@coreui/icons-angular';
 import { ICON_SUBSET } from '../../@icons';
 import {
-  AccountRole,
   FullUserModel,
+  PanelUserType,
   PanelUserStatus,
   ResultStatus,
   UserAccountRow,
@@ -86,7 +86,7 @@ export class UserDetailModalComponent {
   readonly suspended = VpnAccountStatus.Suspended;
   readonly blocked = VpnAccountStatus.Blocked;
   readonly deactivated = PanelUserStatus.Deactivated;
-  readonly admin_role = AccountRole.Admin;
+  readonly admin_type = PanelUserType.Admin;
   readonly statusTitle = accountStatusTitle;
   readonly statusColor = accountStatusColor;
 
@@ -164,10 +164,24 @@ export class UserDetailModalComponent {
     return accountSummary(account);
   }
 
-  roleTitle(role: AccountRole): string {
-    return TranslationService.translate(
-      `management.users.roles.${AccountRole[role].toLowerCase()}`,
-    );
+  typeTitle(type: PanelUserType): string {
+    return TranslationService.translate(`management.users.types.${type}`);
+  }
+
+  /// Docs/40: the badge color of one ladder row — the higher, the stronger.
+  typeColor(type: PanelUserType): string {
+    switch (type) {
+      case PanelUserType.Admin:
+        return 'danger';
+      case PanelUserType.Manager:
+        return 'info';
+      case PanelUserType.AccountCreator:
+        return 'primary';
+      case PanelUserType.Customer:
+        return 'success';
+      default:
+        return 'secondary';
+    }
   }
 
   userStatusTitle(status: PanelUserStatus): string {

@@ -500,7 +500,7 @@ describe('DashboardComponent', () => {
   }
 
   it('loads nothing per-account and offers the first purchase without any VPN account', async () => {
-    await loadUserWithoutAccounts({ ...user, accounts: [], allowSelfService: true });
+    await loadUserWithoutAccounts({ ...user, accounts: [], canRenew: true, canCreateAccount: true });
 
     http.expectNone(req => /\/api\/(vpn|plan|connection)\//.test(req.url));
     expect(component.hasAccount).toBeFalse();
@@ -522,7 +522,7 @@ describe('DashboardComponent', () => {
 
   it('hides the support card from a dependent user viewing himself (D6)', async () => {
     fixture.detectChanges();
-    await flushInitialLoad(undefined, { ...user, allowSelfService: false });
+    await flushInitialLoad(undefined, { ...user, canRenew: false });
     flushSupportConfig();
     fixture.detectChanges();
     await fixture.whenStable();
@@ -531,9 +531,9 @@ describe('DashboardComponent', () => {
     expect(fixture.nativeElement.querySelector('.telegram-panel')).toBeNull();
   });
 
-  it('shows the support card with the backend contact info for a self-service user', async () => {
+  it('shows the support card with the backend contact info for a customer', async () => {
     fixture.detectChanges();
-    await flushInitialLoad(undefined, { ...user, allowSelfService: true });
+    await flushInitialLoad(undefined, { ...user, canRenew: true });
     flushSupportConfig();
     fixture.detectChanges();
     await fixture.whenStable();
@@ -545,27 +545,21 @@ describe('DashboardComponent', () => {
     expect(card.textContent).toContain(TranslationService.translate('dashboard.support.title'));
   });
 
-  it('hides the support card from an actor without self-service in every view', async () => {
+  it('hides the support card from a dependent actor (D6, Docs/40 D5)', async () => {
     fixture.detectChanges();
-    await flushInitialLoad(undefined, { ...user, role: 1, allowSelfService: false });
+    await flushInitialLoad(undefined, { ...user, canRenew: false });
     flushSupportConfig();
     fixture.detectChanges();
     await fixture.whenStable();
 
     expect(component.showsSupportCard).toBeFalse();
     expect(fixture.nativeElement.querySelector('.telegram-panel')).toBeNull();
-
-    await flushSubordinateLoad();
-    fixture.detectChanges();
-
-    expect(component.showsSupportCard).toBeFalse();
-    expect(fixture.nativeElement.querySelector('.telegram-panel')).toBeNull();
     expect(gridClasses(topBand)).toEqual([['col-lg-12']]);
   });
 
-  it('keeps the support card in an on-behalf view of a self-service actor', async () => {
+  it('keeps the support card in an on-behalf view of a manager actor', async () => {
     fixture.detectChanges();
-    await flushInitialLoad(undefined, { ...user, role: 1, allowSelfService: true });
+    await flushInitialLoad(undefined, { ...user, canRenew: true, isManager: true });
     flushSupportConfig();
     fixture.detectChanges();
     await fixture.whenStable();
@@ -594,9 +588,9 @@ describe('DashboardComponent', () => {
     return columns(selector).map((col) => Array.from(col.classList).sort());
   }
 
-  it('keeps the plan widget beside the support card for a self-service user', async () => {
+  it('keeps the plan widget beside the support card for a customer', async () => {
     fixture.detectChanges();
-    await flushInitialLoad(undefined, { ...user, allowSelfService: true });
+    await flushInitialLoad(undefined, { ...user, canRenew: true });
     flushSupportConfig();
     fixture.detectChanges();
     await fixture.whenStable();
@@ -609,7 +603,7 @@ describe('DashboardComponent', () => {
 
   it('lets the plan widget own the whole top band for a dependent user', async () => {
     fixture.detectChanges();
-    await flushInitialLoad(undefined, { ...user, allowSelfService: false });
+    await flushInitialLoad(undefined, { ...user, canRenew: false });
     flushSupportConfig();
     fixture.detectChanges();
     await fixture.whenStable();
@@ -621,7 +615,7 @@ describe('DashboardComponent', () => {
 
   it('never moves the connections, account and chart columns when the support card toggles', async () => {
     fixture.detectChanges();
-    await flushInitialLoad(undefined, { ...user, role: 1, allowSelfService: false });
+    await flushInitialLoad(undefined, { ...user, canRenew: false });
     flushSupportConfig();
     fixture.detectChanges();
     await fixture.whenStable();
@@ -633,7 +627,7 @@ describe('DashboardComponent', () => {
     user_service.reload();
     const reloaded = user_service.user();
     http.expectOne(req => req.url === '/api/account/get-user').flush(
-      { code: 200, data: { ...user, role: 1, allowSelfService: true } },
+      { code: 200, data: { ...user, canRenew: true, isManager: true } },
       { status: 200, statusText: 'OK' },
     );
     await reloaded;
@@ -652,16 +646,16 @@ describe('DashboardComponent', () => {
 
   it('hides the renewal button from a dependent user viewing himself (D6)', async () => {
     fixture.detectChanges();
-    await flushInitialLoad(undefined, { ...user, allowSelfService: false });
+    await flushInitialLoad(undefined, { ...user, canRenew: false });
     await fixture.whenStable();
 
     expect(component.plan_info?.remainsTimePercent).toBe(40);
     expect(renewalLinks()).toEqual([]);
   });
 
-  it('offers renewal to a self-service user with a plan', async () => {
+  it('offers renewal to a customer with a plan', async () => {
     fixture.detectChanges();
-    await flushInitialLoad(undefined, { ...user, allowSelfService: true });
+    await flushInitialLoad(undefined, { ...user, canRenew: true });
     await fixture.whenStable();
 
     const links = renewalLinks();
@@ -670,9 +664,9 @@ describe('DashboardComponent', () => {
       .toContain(TranslationService.translate('dashboard.balance.renewal'));
   });
 
-  it('keeps offering renewal in an on-behalf view of a self-service actor', async () => {
+  it('keeps offering renewal in an on-behalf view of a manager actor', async () => {
     fixture.detectChanges();
-    await flushInitialLoad(undefined, { ...user, role: 1, allowSelfService: true });
+    await flushInitialLoad(undefined, { ...user, canRenew: true, isManager: true });
     await fixture.whenStable();
 
     expect(renewalLinks().length).toBe(1);

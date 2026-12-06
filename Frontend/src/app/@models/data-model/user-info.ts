@@ -1,7 +1,13 @@
-export enum AccountRole {
-  User = 0,
-  Manager = 1,
-  Admin = 2,
+/// Panel-user type ladder (backend `PanelUserType`, Docs/40): one value per
+/// user, every level includes the levels below. The server also sends the
+/// derived `canRenew`/`canCreateAccount`/`isManager`/`isAdmin` booleans —
+/// the UI renders those and never re-derives the ladder.
+export enum PanelUserType {
+  Dependent = 0,
+  Customer = 1,
+  AccountCreator = 2,
+  Manager = 3,
+  Admin = 4,
 }
 
 /// Panel-user status (backend `PanelUserStatus`, Docs/22 D12): only the
@@ -52,8 +58,13 @@ export interface Target {
 export interface UserModel extends Target {
   picture?: string;
   balance: number;
-  role: AccountRole;
-  allowSelfService: boolean;
+  type: PanelUserType;
+  /// Docs/40 D5: may renew its own accounts and run its own wallet.
+  canRenew: boolean;
+  /// Docs/40 D5: may buy new VPN accounts.
+  canCreateAccount: boolean;
+  isManager: boolean;
+  isAdmin: boolean;
   targetArea?: SubUsers;
   accounts: UserVpnAccount[];
 }
@@ -65,9 +76,9 @@ export interface CreateUserModel {
   mobile?: string;
   firstname?: string;
   lastname?: string;
-  allowSelfService: boolean;
+  /// Requested ladder value (admin only; a manager always creates a Dependent).
+  type?: PanelUserType;
   owner?: string;
-  role?: AccountRole;
   groupId?: number;
 }
 

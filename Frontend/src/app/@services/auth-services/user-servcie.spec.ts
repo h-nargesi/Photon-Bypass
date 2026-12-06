@@ -2,7 +2,7 @@ import { provideHttpClient } from '@angular/common/http';
 import { HttpTestingController, provideHttpClientTesting } from '@angular/common/http/testing';
 import { TestBed } from '@angular/core/testing';
 import { provideRouter } from '@angular/router';
-import { AccountRole, UserModel, UserVpnAccount } from '../../@models';
+import { PanelUserType, UserModel, UserVpnAccount } from '../../@models';
 import { API_BASE_URL } from '../api-services/models/app-base-path';
 import { LocalStorageService } from '../local-storage/local-storage-service';
 import { UserService } from './user-servcie';
@@ -16,8 +16,11 @@ describe('UserService', () => {
     fullname: 'Main User',
     email: 'main@test.local',
     balance: 100,
-    role: AccountRole.Manager,
-    allowSelfService: true,
+    type: PanelUserType.Manager,
+    canRenew: true,
+    canCreateAccount: true,
+    isManager: true,
+    isAdmin: false,
     accounts: [],
     targetArea: {
       main: { username: 'main', fullname: 'Main User', email: 'main@test.local' },
@@ -163,8 +166,11 @@ describe('UserService', () => {
       fullname: 'Solo User',
       email: 'solo@test.local',
       balance: 0,
-      role: AccountRole.User,
-      allowSelfService: true,
+      type: PanelUserType.Customer,
+      canRenew: true,
+      canCreateAccount: false,
+      isManager: false,
+      isAdmin: false,
       accounts: [],
     };
 
@@ -187,13 +193,14 @@ describe('UserService', () => {
     expect(user.username).toBe('main');
   });
 
-  it('exposes the role/self-service flags of the loaded user', async () => {
+  it('exposes the type/capability flags of the loaded user', async () => {
     await loadUser(main_user);
 
-    expect(service.role).toBe(AccountRole.Manager);
+    expect(service.type).toBe(PanelUserType.Manager);
     expect(service.isManager).toBeTrue();
     expect(service.isAdmin).toBeFalse();
-    expect(service.isSelfService).toBeTrue();
+    expect(service.canRenew).toBeTrue();
+    expect(service.canCreateAccount).toBeTrue();
   });
 
   it('setExternalTarget is refused for non-admin roles', async () => {
@@ -210,8 +217,11 @@ describe('UserService', () => {
     const admin_user: UserModel = {
       ...main_user,
       username: 'boss',
-      role: AccountRole.Admin,
-      allowSelfService: true,
+      type: PanelUserType.Admin,
+      isAdmin: true,
+      isManager: true,
+      canRenew: true,
+      canCreateAccount: true,
       accounts: [],
       targetArea: {
         boss: { username: 'boss', fullname: 'Boss', email: 'boss@test.local' },

@@ -13,7 +13,7 @@ import {
   adminGuard,
   authGuard,
   managerGuard,
-  selfServiceGuard,
+  canRenewGuard,
 } from './@services';
 import { ServersComponent } from './management/servers/servers.component';
 import { UsersComponent } from './management/users/users.component';
@@ -73,12 +73,12 @@ export const routes: Routes = [
       {
         path: 'renewal',
         component: RenewalComponent,
-        canActivate: [selfServiceGuard],
+        canActivate: [canRenewGuard],
       },
       {
         path: 'payment',
         component: PaymentComponent,
-        canActivate: [selfServiceGuard],
+        canActivate: [canRenewGuard],
       },
       {
         path: 'users',

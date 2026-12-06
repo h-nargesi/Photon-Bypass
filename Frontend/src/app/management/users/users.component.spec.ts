@@ -9,7 +9,7 @@ import { ComponentFixture, TestBed } from '@angular/core/testing';
 import { By } from '@angular/platform-browser';
 import { provideNoopAnimations } from '@angular/platform-browser/animations';
 import { Router, provideRouter } from '@angular/router';
-import { AccountRole, PanelUserStatus, VpnAccountStatus, PagedResult, UserRow } from '../../@models';
+import { PanelUserType, PanelUserStatus, VpnAccountStatus, PagedResult, UserRow } from '../../@models';
 import { API_BASE_URL, UserService, accountStatusColor, accountStatusTitle } from '../../@services';
 import { MenuItem } from './menu-item';
 import { UserDetailModalComponent } from './user-detail-modal.component';
@@ -37,8 +37,9 @@ describe('UsersComponent (Docs/20 phase 6)', () => {
         surname: 'One',
         email: 's1@t.l',
         mobile: '+989120000001',
-        role: AccountRole.User,
-        allowSelfService: true,
+        type: PanelUserType.Dependent,
+        canRenew: false,
+        canCreateAccount: false,
         status: PanelUserStatus.Active,
         owner: 'main',
         created: 1700000000000,
@@ -67,8 +68,9 @@ describe('UsersComponent (Docs/20 phase 6)', () => {
         name: 'Sub',
         surname: 'Two',
         email: 's2@t.l',
-        role: AccountRole.User,
-        allowSelfService: false,
+        type: PanelUserType.Dependent,
+        canRenew: false,
+        canCreateAccount: false,
         status: PanelUserStatus.Deactivated,
         created: 1700000000000,
         createdTitle: '۱۴۰۲/۰۸/۰۱',
@@ -86,7 +88,7 @@ describe('UsersComponent (Docs/20 phase 6)', () => {
     ],
   };
 
-  const primeUser = (role: AccountRole) => {
+  const primeUser = (admin: boolean) => {
     const promise = user_service.user();
     http.expectOne('/api/account/get-user').flush(
       {
@@ -96,8 +98,11 @@ describe('UsersComponent (Docs/20 phase 6)', () => {
           fullname: 'Main',
           email: 'm@t.l',
           balance: 0,
-          role,
-          allowSelfService: true,
+          type: admin ? 4 : 3,
+          canRenew: true,
+          canCreateAccount: true,
+          isManager: true,
+          isAdmin: admin,
           targetArea: {
             main: { username: 'main', fullname: 'Main', email: 'm@t.l' },
             sub1: { username: 'sub1', fullname: 'Sub One', email: 's1@t.l' },
@@ -147,7 +152,7 @@ describe('UsersComponent (Docs/20 phase 6)', () => {
   });
 
   it('loads the paged list and hides admin columns for a manager', async () => {
-    await primeUser(AccountRole.Manager);
+    await primeUser(false);
 
     fixture.detectChanges();
     flushList();
@@ -155,12 +160,13 @@ describe('UsersComponent (Docs/20 phase 6)', () => {
     expect(component.rows.length).toBe(2);
     expect(component.total).toBe(2);
     expect(component.isAdmin).toBeFalse();
-    expect(component.displayedColumns).not.toContain('role');
+    // a manager's list is all dependents — the ladder column is admin-only
+    expect(component.displayedColumns).not.toContain('type');
     expect(component.displayedColumns).not.toContain('owner');
   });
 
   it('the list card uses a CoreUI header and drops the Material elevation (Docs/38 phase 8)', async () => {
-    await primeUser(AccountRole.Manager);
+    await primeUser(false);
     fixture.detectChanges();
 
     const el = fixture.nativeElement as HTMLElement;
@@ -175,7 +181,7 @@ describe('UsersComponent (Docs/20 phase 6)', () => {
   });
 
   it('drops the email column and keeps the balance column admin-only (IDEAS 5)', async () => {
-    await primeUser(AccountRole.Manager);
+    await primeUser(false);
     fixture.detectChanges();
     flushList();
 
@@ -185,7 +191,7 @@ describe('UsersComponent (Docs/20 phase 6)', () => {
 
     // the same list as the admin — a fresh session for the acting user
     user_service.reload();
-    await primeUser(AccountRole.Admin);
+    await primeUser(true);
     fixture.detectChanges();
 
     expect(component.isAdmin).toBeTrue();
@@ -193,19 +199,19 @@ describe('UsersComponent (Docs/20 phase 6)', () => {
     expect(component.displayedColumns.indexOf('owner') + 1).toBe(component.displayedColumns.indexOf('balance'));
   });
 
-  it('shows the role and owner columns for the admin', async () => {
-    await primeUser(AccountRole.Admin);
+  it('shows the type and owner columns for the admin', async () => {
+    await primeUser(true);
 
     fixture.detectChanges();
     flushList();
 
     expect(component.isAdmin).toBeTrue();
-    expect(component.displayedColumns).toContain('role');
+    expect(component.displayedColumns).toContain('type');
     expect(component.displayedColumns).toContain('owner');
   });
 
   it('search sends the term to the server on page one', async () => {
-    await primeUser(AccountRole.Manager);
+    await primeUser(false);
     fixture.detectChanges();
     flushList();
 
@@ -216,7 +222,7 @@ describe('UsersComponent (Docs/20 phase 6)', () => {
   });
 
   it('paging requests the next server page', async () => {
-    await primeUser(AccountRole.Manager);
+    await primeUser(false);
     fixture.detectChanges();
     flushList();
 
@@ -232,8 +238,8 @@ describe('UsersComponent (Docs/20 phase 6)', () => {
     );
   });
 
-  it('create posts the new subordinate with the initial password (manager: no role/owner)', async () => {
-    await primeUser(AccountRole.Manager);
+  it('create posts the new subordinate with the initial password (manager: no type/owner)', async () => {
+    await primeUser(false);
     fixture.detectChanges();
     flushList();
 
@@ -241,7 +247,6 @@ describe('UsersComponent (Docs/20 phase 6)', () => {
     component.create_form.controls['username'].setValue('newuser');
     component.create_form.controls['password'].setValue('Passw0rd1');
     component.create_form.controls['email'].setValue('new@test.local');
-    component.create_allow_self_service = true;
     component.submitCreate();
 
     const request = http.expectOne(
@@ -254,7 +259,6 @@ describe('UsersComponent (Docs/20 phase 6)', () => {
       mobile: undefined,
       firstname: undefined,
       lastname: undefined,
-      allowSelfService: true,
     });
     request.flush(
       { code: 200, message: 'ساخته شد' },
@@ -266,8 +270,8 @@ describe('UsersComponent (Docs/20 phase 6)', () => {
     expect(component.create_visible).toBeFalse();
   });
 
-  it('create for the admin carries the explicit role and owner', async () => {
-    await primeUser(AccountRole.Admin);
+  it('create for the admin carries the explicit type and owner', async () => {
+    await primeUser(true);
     fixture.detectChanges();
     flushList();
 
@@ -277,16 +281,15 @@ describe('UsersComponent (Docs/20 phase 6)', () => {
     // Docs/38 phase 3: the admin block is pattern C — a form-label above
     // each field, a real form-select, and the conditional group field rendered
     const el = fixture.nativeElement as HTMLElement;
-    expect(el.querySelector('label[for="createUserRole"]')?.classList.contains('form-label')).toBeTrue();
-    expect(el.querySelector('#createUserRole')?.classList.contains('form-select')).toBeTrue();
+    expect(el.querySelector('label[for="createUserType"]')?.classList.contains('form-label')).toBeTrue();
+    expect(el.querySelector('#createUserType')?.classList.contains('form-select')).toBeTrue();
     expect(el.querySelector('label[for="createUserOwner"]')).not.toBeNull();
     expect(el.querySelector('#createUserGroup')).not.toBeNull();
 
     component.create_form.controls['username'].setValue('newuser');
     component.create_form.controls['password'].setValue('Passw0rd1');
     component.create_form.controls['email'].setValue('new@test.local');
-    component.create_allow_self_service = false;
-    component.create_role = AccountRole.Manager;
+    component.create_type = PanelUserType.Manager;
     component.create_owner = '  boss  ';
     http.expectOne(req => req.method === 'GET' && req.url === '/api/user-group/list')
       .flush({ code: 200, data: [] }, { status: 200, statusText: 'OK' });
@@ -295,9 +298,8 @@ describe('UsersComponent (Docs/20 phase 6)', () => {
     const request = http.expectOne(
       req => req.method === 'POST' && req.url === '/api/user/create',
     );
-    expect(request.request.body['role']).toBe(AccountRole.Manager);
+    expect(request.request.body['type']).toBe(PanelUserType.Manager);
     expect(request.request.body['owner']).toBe('boss');
-    expect(request.request.body['allowSelfService']).toBeFalse();
     request.flush(
       { code: 200, message: 'ساخته شد' },
       { status: 200, statusText: 'OK' },
@@ -307,7 +309,7 @@ describe('UsersComponent (Docs/20 phase 6)', () => {
   });
 
   it('invalid create form never posts', async () => {
-    await primeUser(AccountRole.Manager);
+    await primeUser(false);
     fixture.detectChanges();
     flushList();
 
@@ -320,7 +322,7 @@ describe('UsersComponent (Docs/20 phase 6)', () => {
   });
 
   it('set-status posts the target and the new status then reloads', async () => {
-    await primeUser(AccountRole.Manager);
+    await primeUser(false);
     fixture.detectChanges();
     flushList();
 
@@ -343,7 +345,7 @@ describe('UsersComponent (Docs/20 phase 6)', () => {
   });
 
   it('toggleAccountVpn suspends one VPN account via set-account-status', async () => {
-    await primeUser(AccountRole.Manager);
+    await primeUser(false);
     fixture.detectChanges();
     flushList();
 
@@ -366,7 +368,7 @@ describe('UsersComponent (Docs/20 phase 6)', () => {
   });
 
   it('toggleAccountVpn is a no-op for a fully deactivated account', async () => {
-    await primeUser(AccountRole.Manager);
+    await primeUser(false);
     fixture.detectChanges();
     flushList();
 
@@ -378,7 +380,7 @@ describe('UsersComponent (Docs/20 phase 6)', () => {
   });
 
   it('a debt-blocked account shows the blocked badge and its toggle is a no-op (Docs/15 review phase)', async () => {
-    await primeUser(AccountRole.Manager);
+    await primeUser(false);
     fixture.detectChanges();
     flushList();
 
@@ -414,17 +416,21 @@ describe('UsersComponent (Docs/20 phase 6)', () => {
     expect(row.querySelectorAll('button').length).toBe(0);
   });
 
-  it('set-self-service toggles the independence flag', async () => {
-    await primeUser(AccountRole.Manager);
+  it('set-type posts the promoted ladder value of the selected row', async () => {
+    await primeUser(false);
     fixture.detectChanges();
     flushList();
 
-    component.toggleSelfService(component.rows[1]);
+    // a manager promotes its own dependent — Customer/AccountCreator only
+    component.openType(component.rows[1]);
+    expect(component.new_type).toBe(PanelUserType.Customer);
+    component.new_type = PanelUserType.AccountCreator;
+    component.submitType();
 
     const request = http.expectOne(
-      req => req.method === 'POST' && req.url === '/api/user/set-self-service',
+      req => req.method === 'POST' && req.url === '/api/user/set-type',
     );
-    expect(request.request.body).toEqual({ target: 'sub2', allow: true });
+    expect(request.request.body).toEqual({ target: 'sub2', type: PanelUserType.AccountCreator });
     request.flush(
       { code: 200, message: 'تغییر کرد' },
       { status: 200, statusText: 'OK' },
@@ -434,7 +440,7 @@ describe('UsersComponent (Docs/20 phase 6)', () => {
   });
 
   it('set-owner posts null to detach an account', async () => {
-    await primeUser(AccountRole.Admin);
+    await primeUser(true);
     fixture.detectChanges();
     flushList();
 
@@ -455,7 +461,7 @@ describe('UsersComponent (Docs/20 phase 6)', () => {
   });
 
   it('password reset posts the chosen password for the target', async () => {
-    await primeUser(AccountRole.Manager);
+    await primeUser(false);
     fixture.detectChanges();
     flushList();
 
@@ -480,7 +486,7 @@ describe('UsersComponent (Docs/20 phase 6)', () => {
   });
 
   it('weak passwords are refused before any request', async () => {
-    await primeUser(AccountRole.Manager);
+    await primeUser(false);
     fixture.detectChanges();
     flushList();
 
@@ -494,7 +500,7 @@ describe('UsersComponent (Docs/20 phase 6)', () => {
   });
 
   it('act on behalf switches the service target and opens the dashboard (manager)', async () => {
-    await primeUser(AccountRole.Manager);
+    await primeUser(false);
     fixture.detectChanges();
     flushList();
 
@@ -511,7 +517,7 @@ describe('UsersComponent (Docs/20 phase 6)', () => {
   });
 
   it('act on behalf for the admin picks the external target (not the targetArea)', async () => {
-    await primeUser(AccountRole.Admin);
+    await primeUser(true);
     fixture.detectChanges();
     flushList();
 
@@ -529,7 +535,7 @@ describe('UsersComponent (Docs/20 phase 6)', () => {
   });
 
   it('acting on behalf of an inactive account is a no-op', async () => {
-    await primeUser(AccountRole.Manager);
+    await primeUser(false);
     fixture.detectChanges();
     flushList();
 
@@ -545,14 +551,14 @@ describe('UsersComponent (Docs/20 phase 6)', () => {
   const keys = (items: MenuItem[]) => items.map(item => item.key);
 
   it('each row has exactly one ⋮ toggle and the on-behalf button outside the menu', async () => {
-    await primeUser(AccountRole.Manager);
+    await primeUser(false);
     fixture.detectChanges();
     flushList();
     fixture.detectChanges();
 
     const table: HTMLElement = fixture.nativeElement.querySelector('table')!;
 
-    // one menu per row, four entries each for a manager (details, password, self-service, status)
+    // one menu per row, four entries each for a manager (details, password, type, status)
     expect(table.querySelectorAll('c-dropdown').length).toBe(2);
     expect(table.querySelectorAll('c-dropdown button[cdropdowntoggle]').length).toBe(2);
     expect(table.querySelectorAll('c-dropdown ul[cdropdownmenu] li').length).toBe(8);
@@ -570,50 +576,49 @@ describe('UsersComponent (Docs/20 phase 6)', () => {
     expect(links[0].textContent!.trim()).toBe('sub1');
   });
 
-  it('the manager menu offers details, password, self-service and status', async () => {
-    await primeUser(AccountRole.Manager);
+  it('the manager menu offers details, password, type and status', async () => {
+    await primeUser(false);
     fixture.detectChanges();
     flushList();
 
     const items = component.menuItems(component.rows[0]);
 
-    expect(keys(items)).toEqual(['details', 'password', 'self-service', 'status']);
-    expect(items.find(item => item.key === 'self-service')!.label).toBe('management.users.actions.make-dependent');
+    expect(keys(items)).toEqual(['details', 'password', 'type', 'status']);
+    expect(items.find(item => item.key === 'type')!.label).toBe('management.users.actions.set-type');
     expect(items.find(item => item.key === 'status')!.label).toBe('management.users.actions.deactivate');
 
-    // the deactivated row offers the opposite labels
+    // the deactivated row offers the opposite status label
     const inactive = component.menuItems(component.rows[1]);
-    expect(inactive.find(item => item.key === 'self-service')!.label).toBe('management.users.actions.make-independent');
     expect(inactive.find(item => item.key === 'status')!.label).toBe('management.users.actions.activate');
   });
 
-  it('the admin menu adds role/owner on non-admin rows and hides password/status on its own row', async () => {
-    await primeUser(AccountRole.Admin);
+  it('the admin menu adds owner/group on non-admin rows and hides password/type/status on its own row', async () => {
+    await primeUser(true);
     fixture.detectChanges();
     flushList();
 
     expect(keys(component.menuItems(component.rows[0]))).toEqual([
-      'details', 'password', 'self-service', 'status', 'role', 'owner', 'group',
+      'details', 'password', 'type', 'status', 'owner', 'group',
     ]);
 
-    // D9/D13: the server refuses self password/status/role changes
-    const own: UserRow = { ...component.rows[0], username: 'main', role: AccountRole.Admin };
-    expect(keys(component.menuItems(own))).toEqual(['details', 'self-service']);
+    // D9/D13: the server refuses self password/type/status changes
+    const own: UserRow = { ...component.rows[0], username: 'main', type: PanelUserType.Admin };
+    expect(keys(component.menuItems(own))).toEqual(['details']);
   });
 
   it('the card renders the menu without its details entry — nothing without a row', async () => {
-    await primeUser(AccountRole.Manager);
+    await primeUser(false);
     fixture.detectChanges();
     flushList();
 
     expect(component.detailActions()).toEqual([]);
 
     const items = component.detailActions(component.rows[0]);
-    expect(keys(items)).toEqual(['password', 'self-service', 'status']);
+    expect(keys(items)).toEqual(['password', 'type', 'status']);
   });
 
   it('openDetail opens the card on the row, bound to the shared action list', async () => {
-    await primeUser(AccountRole.Manager);
+    await primeUser(false);
     fixture.detectChanges();
     flushList();
 
@@ -626,11 +631,11 @@ describe('UsersComponent (Docs/20 phase 6)', () => {
     const card = fixture.debugElement.query(By.directive(UserDetailModalComponent))!;
     expect(card.componentInstance.visible).toBeTrue();
     expect(card.componentInstance.row).toBe(component.rows[0]);
-    expect(keys(card.componentInstance.actions)).toEqual(['password', 'self-service', 'status']);
+    expect(keys(card.componentInstance.actions)).toEqual(['password', 'type', 'status']);
   });
 
   it('a dialog-opening card action closes the card first; a toggle keeps it open', async () => {
-    await primeUser(AccountRole.Manager);
+    await primeUser(false);
     fixture.detectChanges();
     flushList();
 
@@ -658,7 +663,7 @@ describe('UsersComponent (Docs/20 phase 6)', () => {
   });
 
   it('a card save reloads the list and keeps the card on the refreshed row', async () => {
-    await primeUser(AccountRole.Manager);
+    await primeUser(false);
     fixture.detectChanges();
     flushList();
 
@@ -680,7 +685,7 @@ describe('UsersComponent (Docs/20 phase 6)', () => {
   });
 
   it('the card closes when its user leaves the page', async () => {
-    await primeUser(AccountRole.Manager);
+    await primeUser(false);
     fixture.detectChanges();
     flushList();
 

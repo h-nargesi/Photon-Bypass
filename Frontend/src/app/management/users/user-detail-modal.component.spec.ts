@@ -4,7 +4,7 @@ import { ComponentFixture, TestBed } from '@angular/core/testing';
 import { provideNoopAnimations } from '@angular/platform-browser/animations';
 import { provideRouter } from '@angular/router';
 import {
-  AccountRole,
+  PanelUserType,
   PanelUserStatus,
   UserAccountRow,
   UserRow,
@@ -42,8 +42,9 @@ describe('UserDetailModalComponent (IDEAS 5 D7 — the user card)', () => {
     mobile: '+989120000001',
     isEmailValid: true,
     isMobileValid: false,
-    role: AccountRole.User,
-    allowSelfService: true,
+    type: PanelUserType.Dependent,
+    canRenew: false,
+    canCreateAccount: false,
     status: PanelUserStatus.Active,
     owner: 'main',
     created: 1700000000000,
@@ -67,7 +68,7 @@ describe('UserDetailModalComponent (IDEAS 5 D7 — the user card)', () => {
     },
   ];
 
-  const primeUser = (role: AccountRole) => {
+  const primeUser = (admin: boolean) => {
     const promise = user_service.user();
     http.expectOne('/api/account/get-user').flush(
       {
@@ -77,8 +78,11 @@ describe('UserDetailModalComponent (IDEAS 5 D7 — the user card)', () => {
           fullname: 'Main',
           email: 'm@t.l',
           balance: 0,
-          role,
-          allowSelfService: true,
+          type: admin ? 4 : 3,
+          canRenew: true,
+          canCreateAccount: true,
+          isManager: true,
+          isAdmin: admin,
           targetArea: { main: { username: 'main', fullname: 'Main', email: 'm@t.l' } },
         },
       },
@@ -135,7 +139,7 @@ describe('UserDetailModalComponent (IDEAS 5 D7 — the user card)', () => {
   });
 
   it('a valid submit posts the four fields to edit-user?target= and emits saved', async () => {
-    await primeUser(AccountRole.Manager);
+    await primeUser(false);
     open(row());
 
     const saved = spyOn(component.saved, 'emit');
@@ -243,7 +247,7 @@ describe('UserDetailModalComponent (IDEAS 5 D7 — the user card)', () => {
   });
 
   it('shows the balance and the wallet link for the admin only', async () => {
-    await primeUser(AccountRole.Admin);
+    await primeUser(true);
     open(row({ balance: 5 }));
 
     expect(component.isAdmin).toBeTrue();
@@ -256,7 +260,7 @@ describe('UserDetailModalComponent (IDEAS 5 D7 — the user card)', () => {
   });
 
   it('lays the access facts out as one boxed list — LTR values stay in the value column', async () => {
-    await primeUser(AccountRole.Admin);
+    await primeUser(true);
     open(row());
 
     const list = element().querySelector('.detail-access .spec-list')!;
@@ -264,20 +268,20 @@ describe('UserDetailModalComponent (IDEAS 5 D7 — the user card)', () => {
 
     const terms = list.querySelectorAll('dt');
     const values = list.querySelectorAll<HTMLElement>('dd');
-    expect(terms.length).toBe(6);
-    expect(values.length).toBe(6);
+    expect(terms.length).toBe(5);
+    expect(values.length).toBe(5);
 
     // username and manager name are Latin: LTR character order, but aligned
     // to the start like every other value — never hugging the left edge
     expect(values[0].textContent!.trim()).toBe('sub1');
     expect(values[0].classList).toContain('ltr-end');
-    expect(values[5].textContent!.trim()).toBe('main');
-    expect(values[5].classList).toContain('ltr-end');
+    expect(values[4].textContent!.trim()).toBe('main');
+    expect(values[4].classList).toContain('ltr-end');
     values.forEach(value => expect(value.classList).not.toContain('col-sm-8'));
   });
 
   it('never shows a wallet section to a manager', async () => {
-    await primeUser(AccountRole.Manager);
+    await primeUser(false);
     open(row());
 
     expect(component.isAdmin).toBeFalse();
