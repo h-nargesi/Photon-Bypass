@@ -13,38 +13,44 @@ using System.Security.Claims;
 namespace PhotonBypass.Test.Facts.Scenario;
 
 /// <summary>
-/// Roles wiring (Docs/20 phase 1): role claim in the JWT, role/self-service in
-/// get-user, and Manager/Admin policy enforcement on a validated principal.
+/// Roles wiring (Docs/20 phase 1, Docs/40): the ladder value as the role
+/// claim in the JWT, type/derived flags in get-user, and Manager/Admin
+/// policy enforcement on a validated principal.
 /// </summary>
 public class RolesAuthorizationTest(ProgramLevelInitializer.Factory factory) : HttpHandler(factory)
 {
     [Fact]
-    public async Task Login_AdminTokenCarriesAdminRoleClaim_RegisteredUserCarriesUserRoleClaim()
+    public async Task Login_AdminTokenCarriesAdminRoleClaim_RegisteredUserCarriesAccountCreatorClaim()
     {
         var admin_token = await LoginAndGetToken("admin", "admin");
-        Assert.Equal(nameof(AccountRole.Admin), RoleClaimOf(admin_token));
+        Assert.Equal(nameof(PanelUserType.Admin), RoleClaimOf(admin_token));
 
         await Register("roles_user01", "90", "Passw0rd1");
 
+        // Docs/40 D6: registration creates an AccountCreator
         var user_token = await LoginAndGetToken("roles_user01", "Passw0rd1");
-        Assert.Equal(nameof(AccountRole.User), RoleClaimOf(user_token));
+        Assert.Equal(nameof(PanelUserType.AccountCreator), RoleClaimOf(user_token));
     }
 
     [Fact]
-    public async Task GetUser_ReportsRoleAndSelfServiceFlag()
+    public async Task GetUser_ReportsTypeAndDerivedFlags()
     {
-        // admin: Role=2 + UserType=4 come from the scenario seed (Tests/Data/Sql/DbScenario/init.sql)
+        // admin: Type=4 comes from the scenario seed (Tests/Data/Sql/DbScenario/init.sql)
         await Login("admin", "admin");
         var admin = await GetUser();
-        Assert.Equal("2", admin["role"]);
-        Assert.Equal("True", admin["allowSelfService"]);
+        Assert.Equal("4", admin["type"]);
+        Assert.Equal("True", admin["isAdmin"]);
+        Assert.Equal("True", admin["canRenew"]);
+        Assert.Equal("True", admin["canCreateAccount"]);
 
-        // registered user: independent account created with the flag (D11)
+        // registered user: an AccountCreator with the customer capabilities
         await Register("roles_user02", "91", "Passw0rd1");
         await Login("roles_user02", "Passw0rd1");
         var user = await GetUser();
-        Assert.Equal("0", user["role"]);
-        Assert.Equal("True", user["allowSelfService"]);
+        Assert.Equal("2", user["type"]);
+        Assert.Equal("False", user["isManager"]);
+        Assert.Equal("True", user["canRenew"]);
+        Assert.Equal("True", user["canCreateAccount"]);
     }
 
     [Fact]
@@ -75,7 +81,7 @@ public class RolesAuthorizationTest(ProgramLevelInitializer.Factory factory) : H
         // a synthetic manager principal (scenario managers are seeded by the
         // phase-4 tests) passes Manager only
         var manager_principal = new ClaimsPrincipal(new ClaimsIdentity(
-            [new Claim(ClaimTypes.Role, nameof(AccountRole.Manager))], "Bearer"));
+            [new Claim(ClaimTypes.Role, nameof(PanelUserType.Manager))], "Bearer"));
         (await authorization.AuthorizeAsync(manager_principal, null, ServiceFactory.ManagerPolicy))
             .Succeeded.Should().BeTrue();
         (await authorization.AuthorizeAsync(manager_principal, null, ServiceFactory.AdminPolicy))

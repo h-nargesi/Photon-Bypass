@@ -180,8 +180,7 @@ class PanelUserRepository(LocalDbContext context) : EditableRepository<PanelUser
                            , ac.{nameof(PanelUserEntity.Mobile)}
                            , ac.{nameof(PanelUserEntity.IsEmailValid)}
                            , ac.{nameof(PanelUserEntity.IsMobileValid)}
-                           , ac.{nameof(PanelUserEntity.Role)}
-                          , case when ac.{nameof(PanelUserEntity.UserType)} & 4 /* UserTypes.AllowSelfService */ <> 0 then 1 else 0 end as {nameof(UserOverviewModel.AllowSelfService)}
+                           , ac.{nameof(PanelUserEntity.Type)}
                            , ac.{nameof(PanelUserEntity.Status)}
                           , owner.{nameof(PanelUserEntity.Username)} as {nameof(UserOverviewModel.Owner)}
                            , ac.{nameof(PanelUserEntity.GroupId)}

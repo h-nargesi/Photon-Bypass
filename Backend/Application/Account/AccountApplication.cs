@@ -73,8 +73,11 @@ class AccountApplication(
             Email = account.Email,
             Fullname = account.Fullname,
             Picture = account.Picture,
-            Role = account.Role,
-            AllowSelfService = account.UserType.HasFlag(UserTypes.AllowSelfService),
+            Type = account.Type,
+            CanRenew = account.Type.AtLeast(PanelUserType.Customer),
+            CanCreateAccount = account.Type.AtLeast(PanelUserType.AccountCreator),
+            IsManager = account.Type.AtLeast(PanelUserType.Manager),
+            IsAdmin = account.Type == PanelUserType.Admin,
             TargetArea = target_area,
             Accounts = accounts,
         });

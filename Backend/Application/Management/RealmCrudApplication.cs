@@ -142,10 +142,10 @@ class RealmCrudApplication(
     {
         var actor = await SelfServiceGuard.Value.ResolveActor();
 
-        if (actor.Role != AccountRole.Admin)
+        if (actor.Type != PanelUserType.Admin)
         {
             throw new UserException("مدیریت قلمرو فقط برای ادمین مجاز است!",
-                $"Realm CRUD is admin-only: actor={actor.Username}, role={actor.Role}", 403);
+                $"Realm CRUD is admin-only: actor={actor.Username}, type={actor.Type}", 403);
         }
     }
 }

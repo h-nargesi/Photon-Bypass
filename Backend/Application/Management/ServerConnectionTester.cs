@@ -81,10 +81,10 @@ class ServerConnectionTester(
         // defense in depth behind the Admin policy (same as Docs/20 phase 5)
         var actor = await SelfServiceGuard.Value.ResolveActor();
 
-        if (actor.Role != AccountRole.Admin)
+        if (actor.Type != PanelUserType.Admin)
         {
             throw new UserException("مدیریت سرورها فقط برای ادمین مجاز است!",
-                $"Server connection test is admin-only (Docs/20 §3): actor={actor.Username}, role={actor.Role}", 403);
+                $"Server connection test is admin-only (Docs/20 §3): actor={actor.Username}, type={actor.Type}", 403);
         }
     }
 

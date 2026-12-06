@@ -35,7 +35,7 @@ class PlanPurchase(
 {
     public async Task<int> PricingGroupId(PanelUserEntity actor, PanelUserEntity target)
     {
-        var group_id = actor.Role == AccountRole.Admin ? target.GroupId : actor.GroupId;
+        var group_id = actor.Type == PanelUserType.Admin ? target.GroupId : actor.GroupId;
         if (group_id != null) return group_id.Value;
 
         var website = await groups.GetByCode(UserGroupEntity.WebsiteCode)

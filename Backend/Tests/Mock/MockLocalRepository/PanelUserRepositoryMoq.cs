@@ -167,8 +167,7 @@ internal class PanelUserRepositoryMoq : Mock<IPanelUserRepository>, IUnitLevelSe
                         Mobile = user.Mobile,
                         IsEmailValid = user.IsEmailValid,
                         IsMobileValid = user.IsMobileValid,
-                        Role = user.Role,
-                        AllowSelfService = user.UserType.HasFlag(UserTypes.AllowSelfService),
+                        Type = user.Type,
                         Status = user.Status,
                         Owner = user.Owner.HasValue
                             ? Data.Values.FirstOrDefault(owner => owner.Id == user.Owner.Value)?.Username

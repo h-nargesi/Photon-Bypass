@@ -62,9 +62,13 @@ public class AuthAppTest : UnitLevelServiceInitializer
         Assert.NotNull(result.Data);
         Assert.Equal("User99", result.Data.Username);
         Assert.NotNull(result.Data.TargetArea);
-        Assert.Equal(3, result.Data.TargetArea.Count);
-        Assert.Equal(AccountRole.User, result.Data.Role);
-        Assert.True(result.Data.AllowSelfService);
+        // DependentUser11 is the remaining subordinate of User99 (User2/User3
+        // are ownerless customers in the mock data, Docs/40)
+        Assert.Single(result.Data.TargetArea);
+        // the mock row is an ownerless non-manager — Customer (Docs/40 D6)
+        Assert.Equal(PanelUserType.Customer, result.Data.Type);
+        Assert.True(result.Data.CanRenew);
+        Assert.False(result.Data.CanCreateAccount);
 
         // Docs/22 §3.5: the login answer carries the account list for the switcher
         var account = Assert.Single(result.Data.Accounts);
@@ -752,13 +756,15 @@ public class AuthAppTest : UnitLevelServiceInitializer
     }
 
     [Fact]
-    public async Task Register_Success_SetsSelfServiceFlag()
+    public async Task Register_Success_CreatesAnAccountCreator()
     {
         using var scope = App.Services.CreateScope();
         var auth_app = scope.ServiceProvider.GetRequiredService<IAuthApplication>();
         var account_mock = scope.ServiceProvider.GetRequiredService<PanelUserRepositoryMoq>();
 
-        account_mock.OnSave += account => Assert.True(account.UserType.HasFlag(UserTypes.AllowSelfService));
+        // Docs/40 D6: the first purchase of a website user is a new account,
+        // so registration lands on AccountCreator — not plain Customer
+        account_mock.OnSave += account => Assert.Equal(PanelUserType.AccountCreator, account.Type);
 
         var result = await auth_app.Register(new RegisterModel
         {

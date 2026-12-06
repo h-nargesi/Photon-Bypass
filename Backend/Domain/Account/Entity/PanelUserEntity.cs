@@ -65,7 +65,10 @@ public class PanelUserEntity : IBaseEntity
     /// <summary>Pricing group (Docs/28). Null only for the admin account.</summary>
     public int? GroupId { get; set; }
 
-    public AccountRole Role { get; set; }
-
-    public UserTypes UserType { get; set; }
+    /// <summary>
+    /// The user-type ladder (Docs/40): Dependent &lt; Customer &lt;
+    /// AccountCreator &lt; Manager &lt; Admin. An Owner forces Dependent —
+    /// the database CHECK and the application keep that invariant.
+    /// </summary>
+    public PanelUserType Type { get; set; } = PanelUserType.Dependent;
 }

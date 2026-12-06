@@ -21,9 +21,14 @@ public class UserRowModel
 
     public bool IsMobileValid { get; set; }
 
-    public AccountRole Role { get; set; }
+    /// <summary>The user-type ladder value (Docs/40). The client renders the derived booleans, never the ladder itself.</summary>
+    public PanelUserType Type { get; set; }
 
-    public bool AllowSelfService { get; set; }
+    /// <summary>Docs/40 D5: may renew its own accounts and run its own wallet (Type ≥ Customer).</summary>
+    public bool CanRenew { get; set; }
+
+    /// <summary>Docs/40 D5: may buy new VPN accounts (Type ≥ AccountCreator).</summary>
+    public bool CanCreateAccount { get; set; }
 
     public PanelUserStatus Status { get; set; }
 

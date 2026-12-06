@@ -20,15 +20,19 @@ public interface IUserManagementApplication
 
     Task<ApiResult> SetPassword(string target, string password);
 
-    Task<ApiResult> SetRole(string target, AccountRole role);
+    /// <summary>
+    /// Docs/40: sets the target's ladder value (replaces set-role +
+    /// set-self-service). Admin: anyone but itself, never to Admin; manager:
+    /// promoting own dependents to Customer/AccountCreator only — the
+    /// promotion detaches them from the manager.
+    /// </summary>
+    Task<ApiResult> SetType(string target, PanelUserType type);
 
-    /// <summary>Attach (<paramref name="owner"/> set) or detach (null) the target's owner. Does not move the group (Docs/28).</summary>
+    /// <summary>Attach (<paramref name="owner"/> set) or detach (null) the target's owner — a Dependent target only (Docs/40 D2). Does not move the group (Docs/28).</summary>
     Task<ApiResult> SetOwner(string target, string? owner);
 
     /// <summary>Moves one non-admin user to a group. Admin only (Docs/28).</summary>
     Task<ApiResult> SetGroup(string target, int group_id);
-
-    Task<ApiResult> SetSelfService(string target, bool allow);
 
     /// <summary>
     /// Panel-level status change (Docs/22 D12): Active = portal reachable,

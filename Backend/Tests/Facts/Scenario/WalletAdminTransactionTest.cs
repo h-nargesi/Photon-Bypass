@@ -18,7 +18,7 @@ public class WalletAdminTransactionTest(ProgramLevelInitializer.Factory factory)
     {
         var target = "wal_target01";
 
-        await InsertAccount(target, UserTypes.None);
+        await InsertAccount(target, PanelUserType.Customer);
         await Login("admin", "admin");
 
         await WalletAdjust(target, (short)BalanceDirection.Credit, 5_000, "پرداخت حضوری");
@@ -68,7 +68,7 @@ public class WalletAdminTransactionTest(ProgramLevelInitializer.Factory factory)
     {
         var target = "wal_target04";
 
-        await InsertAccount(target, UserTypes.None);
+        await InsertAccount(target, PanelUserType.Customer);
         await Login("admin", "admin");
 
         await WalletAdjust(target, (short)BalanceDirection.Credit, 2_000, "کیف پول اولیه");
@@ -108,11 +108,11 @@ public class WalletAdminTransactionTest(ProgramLevelInitializer.Factory factory)
         {
             var panel_user_repo = scope.ServiceProvider.GetRequiredService<IPanelUserRepository>();
 
-            await InsertAccount(manager, UserTypes.AllowSelfService, AccountRole.Manager);
+            await InsertAccount(manager, PanelUserType.Manager);
 
             var manager_id = (await panel_user_repo.GetActiveUserId(manager))!.Value;
 
-            await InsertAccount(subordinate, UserTypes.None, owner_id: manager_id);
+            await InsertAccount(subordinate, PanelUserType.Dependent, owner_id: manager_id);
         }
 
         await Login(manager, "Passw0rd1");

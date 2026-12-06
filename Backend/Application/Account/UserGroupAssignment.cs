@@ -26,13 +26,13 @@ class UserGroupAssignment(
 
     public async Task AssignOnCreate(PanelUserEntity account, PanelUserEntity? actor, int? explicit_group_id)
     {
-        if (account.Role == AccountRole.Admin)
+        if (account.Type == PanelUserType.Admin)
         {
             account.GroupId = null;
             return;
         }
 
-        if (explicit_group_id != null && actor?.Role != AccountRole.Admin)
+        if (explicit_group_id != null && actor?.Type != PanelUserType.Admin)
         {
             throw new UserException("تعیین گروه فقط برای ادمین مجاز است!",
                 $"Non-admin tried to set a group on create: actor={actor?.Username}, group={explicit_group_id}");
@@ -61,7 +61,7 @@ class UserGroupAssignment(
             return;
         }
 
-        if (actor?.Role == AccountRole.Manager)
+        if (actor?.Type == PanelUserType.Manager)
         {
             if (actor.GroupId == null)
             {

@@ -89,8 +89,8 @@ public static class ServiceFactory
         builder.Services.AddAuthorization(options =>
         {
             options.AddPolicy(ManagerPolicy, policy => policy.RequireRole(
-                nameof(AccountRole.Manager), nameof(AccountRole.Admin)));
-            options.AddPolicy(AdminPolicy, policy => policy.RequireRole(nameof(AccountRole.Admin)));
+                nameof(PanelUserType.Manager), nameof(PanelUserType.Admin)));
+            options.AddPolicy(AdminPolicy, policy => policy.RequireRole(nameof(PanelUserType.Admin)));
         });
         builder.Services.AddMemoryCache();
 

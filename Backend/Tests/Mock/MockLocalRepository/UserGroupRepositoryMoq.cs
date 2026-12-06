@@ -53,7 +53,7 @@ internal class UserGroupRepositoryMoq : Mock<IUserGroupRepository>, IUnitLevelSe
 
                 foreach (var user in panel_users.Data.Values)
                 {
-                    if (user.GroupId == null && user.Role != AccountRole.Admin)
+                    if (user.GroupId == null && user.Type != PanelUserType.Admin)
                     {
                         user.GroupId = website_id;
                         count++;

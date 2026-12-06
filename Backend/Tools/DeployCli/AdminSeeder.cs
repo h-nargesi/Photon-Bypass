@@ -9,8 +9,8 @@ namespace PhotonBypass.DeployCli;
 /// Seeds the single first-release admin account. The structure scripts carry no
 /// admin seed anymore (Docs/09): the admin is created at deploy time with the
 /// operator's real password, with the exact flags of the former seed —
-/// Role = Admin (full access bypass, Docs/20 D2) and UserType = AllowSelfService
-/// (wallet/renewal gates, Docs/20 D11). Exactly one admin is allowed (Docs/20 D9).
+/// Type = Admin (full access bypass, Docs/20 D2, Docs/40 ladder). Exactly one
+/// admin is allowed (Docs/20 D9).
 /// </summary>
 public static class AdminSeeder
 {
@@ -31,20 +31,19 @@ public static class AdminSeeder
             DECLARE @status varchar(30);
             IF EXISTS (SELECT 1 FROM dbo.PanelUser WHERE Username = @username)
                 SET @status = 'duplicate-username';
-            ELSE IF EXISTS (SELECT 1 FROM dbo.PanelUser WHERE Role = @role)
+            ELSE IF EXISTS (SELECT 1 FROM dbo.PanelUser WHERE [Type] = @type)
                 SET @status = 'admin-exists';
             ELSE
             BEGIN
-                INSERT INTO dbo.PanelUser (Username, Password, Role, UserType)
-                VALUES (@username, @hash, @role, @userType);
+                INSERT INTO dbo.PanelUser (Username, Password, [Type])
+                VALUES (@username, @hash, @type);
                 SET @status = 'created';
             END
             SELECT @status;
             """;
         command.Parameters.Add(new SqlParameter("@username", SqlDbType.VarChar, 255) { Value = username });
         command.Parameters.Add(new SqlParameter("@hash", SqlDbType.VarChar, 200) { Value = PasswordHasher.Hash(password) });
-        command.Parameters.Add(new SqlParameter("@role", SqlDbType.TinyInt) { Value = (byte)AccountRole.Admin });
-        command.Parameters.Add(new SqlParameter("@userType", SqlDbType.TinyInt) { Value = (byte)UserTypes.AllowSelfService });
+        command.Parameters.Add(new SqlParameter("@type", SqlDbType.TinyInt) { Value = (byte)PanelUserType.Admin });
 
         return (string)command.ExecuteScalar()! switch
         {

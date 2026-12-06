@@ -155,7 +155,7 @@ class BillingApplication(
 
     public async Task<ApiResult<InvoiceModel?>> GetInvoice(int code)
     {
-        await SelfServiceGuard.Value.EnsureSelfService();
+        await SelfServiceGuard.Value.EnsureCanRenew();
 
         var invoice = await InvoiceRepo.GetByCodeOwner(JobContext.Value.Target, code)
                       ?? throw new UserException("فاکتور مورد نظر پیدا نشد!", $"Invoice not found: code={code}");
@@ -206,7 +206,7 @@ class BillingApplication(
 
     public async Task<ApiResult> RegisterReceipt(int code, byte[]? image, string? file_name, string? content_type, string? text)
     {
-        await SelfServiceGuard.Value.EnsureSelfService();
+        await SelfServiceGuard.Value.EnsureCanRenew();
 
         var invoice = await InvoiceRepo.GetByCodeOwner(JobContext.Value.Target, code)
                       ?? throw new UserException("فاکتور مورد نظر پیدا نشد!", $"Invoice not found: code={code}");
@@ -301,7 +301,7 @@ class BillingApplication(
 
     public async Task<ApiResult> SettleWallet(int code)
     {
-        await SelfServiceGuard.Value.EnsureSelfService();
+        await SelfServiceGuard.Value.EnsureCanRenew();
 
         var invoice = await InvoiceRepo.GetByCodeOwner(JobContext.Value.Target, code)
                       ?? throw new UserException("فاکتور مورد نظر پیدا نشد!", $"Invoice not found: code={code}");

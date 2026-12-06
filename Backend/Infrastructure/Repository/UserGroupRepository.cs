@@ -52,10 +52,10 @@ class UserGroupRepository(LocalDbContext context) : EditableRepository<UserGroup
                    update {PanelUserRepository.TableName}
                    set {nameof(PanelUserEntity.GroupId)} = @website_group_id
                    where {nameof(PanelUserEntity.GroupId)} is null
-                     and {nameof(PanelUserEntity.Role)} <> @admin
+                     and {nameof(PanelUserEntity.Type)} <> @admin
                    """;
 
-        return ExecuteAsync(sql, new { website_group_id, admin = (byte)AccountRole.Admin });
+        return ExecuteAsync(sql, new { website_group_id, admin = (byte)PanelUserType.Admin });
     }
 
     public async Task<int?> GetThresholdOfUser(int user_id)

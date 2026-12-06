@@ -256,7 +256,7 @@ public class PricingPlanRepositoryTest : OutSourceLevelServiceInitializer
             {
                 Username = "pl" + suffix,
                 Password = PasswordHasher.Hash("password"),
-                UserType = UserTypes.AllowSelfService,
+                Type = PanelUserType.Customer,
             };
 
             await provider.GetRequiredService<IPanelUserRepository>().Save(user);

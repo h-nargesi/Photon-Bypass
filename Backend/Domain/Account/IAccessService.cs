@@ -21,7 +21,7 @@ public interface IAccessService
     /// </summary>
     Task<bool> CheckAccountAccess(string username, int account_id);
 
-    void LoginEvent(string username, AccountRole role, IEnumerable<string>? area, IEnumerable<int>? accountIds = null);
+    void LoginEvent(string username, PanelUserType type, IEnumerable<string>? area, IEnumerable<int>? accountIds = null);
 
     void LogoutEvent(string username);
 

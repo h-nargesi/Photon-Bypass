@@ -38,7 +38,7 @@ public class ReceiptReviewRepositoryTest : OutSourceLevelServiceInitializer
         {
             Username = name,
             Password = PasswordHasher.Hash("password"),
-            UserType = UserTypes.AllowSelfService,
+            Type = PanelUserType.Customer,
         };
 
         await provider.GetRequiredService<IPanelUserRepository>().Save(user);

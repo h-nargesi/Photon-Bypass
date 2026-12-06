@@ -6,12 +6,12 @@ using PhotonBypass.Test.Initializer;
 namespace PhotonBypass.Test.Facts.Scenario;
 
 /// <summary>
-/// Payer separation in the money path (Docs/20 phase 2, D4/D6; Docs/29): the
-/// invoice, wallet credit/debit and balance always belong to the paying user —
-/// the acting user, or the target when an admin buys on their behalf — the
-/// renewed plan belongs to the target, and a dependent account
-/// (!AllowSelfService) is refused its own financial endpoints with a
-/// user-friendly 403.
+/// Payer separation in the money path (Docs/20 phase 2, D4/D6; Docs/29;
+/// Docs/40 D3/D5): the invoice, wallet credit/debit and balance always belong
+/// to the paying user — the acting user, or the payer the Docs/40 matrix
+/// picks when an admin buys on their behalf (the dependent's manager, or the
+/// target itself) — the renewed plan belongs to the target, and a dependent
+/// account is refused its own financial endpoints with a user-friendly 403.
 /// </summary>
 public class PayerSeparationTest(ProgramLevelInitializer.Factory factory) : HttpHandler(factory)
 {
@@ -22,7 +22,7 @@ public class PayerSeparationTest(ProgramLevelInitializer.Factory factory) : Http
 
         int account_id;
 
-        await InsertAccount(username, UserTypes.None);
+        await InsertAccount(username, PanelUserType.Dependent);
 
         // the dependent owns a VPN account (Docs/22 D9): the refusals below
         // come from the D6 self-service guard, not from a missing account
@@ -55,15 +55,16 @@ public class PayerSeparationTest(ProgramLevelInitializer.Factory factory) : Http
     }
 
     [Fact]
-    public async Task AdminRenewalOnBehalf_InvoiceAndDebitOnTarget_PlanOnTarget()
+    public async Task AdminRenewalOnBehalf_AnOwnerlessTarget_PaysFromTarget_PlanOnTarget()
     {
         var target = "dep_target02";
 
         int account_id;
 
-        // Docs/29: an admin's renewal of a target account is paid from the
-        // target's wallet, so the target must own one
-        await InsertAccount(target, UserTypes.AllowSelfService);
+        // Docs/40 D3: an admin's renewal of an ownerless target (dependent
+        // without a manager or an independent user) is paid from the target's
+        // own wallet
+        await InsertAccount(target, PanelUserType.Customer);
 
         // Docs/22 D9: the first purchase is always actor-scoped, so the
         // target's account is seeded directly (realm 1 = the scenario realm)
@@ -132,13 +133,27 @@ public class PayerSeparationTest(ProgramLevelInitializer.Factory factory) : Http
     }
 
     [Fact]
-    public async Task AdminRenewalOnBehalf_TargetWithoutWallet_IsRefused()
+    public async Task AdminRenewalOnBehalf_ADependentWithManager_PaysFromTheManagerWallet()
     {
+        var manager = "dep_mgr04";
         var target = "dep_target04";
 
         int account_id;
 
-        await InsertAccount(target, UserTypes.None);
+        await InsertAccount(manager, PanelUserType.Manager);
+
+        int manager_id;
+
+        using (var scope = ServiceProvider.CreateScope())
+        {
+            var panel_user_repo = scope.ServiceProvider.GetRequiredService<IPanelUserRepository>();
+
+            manager_id = (await panel_user_repo.GetActiveUserId(manager))!.Value;
+        }
+
+        // the target is the manager's dependent: every on-behalf purchase of
+        // its account pays from the manager's wallet (Docs/40 D3)
+        await InsertAccount(target, PanelUserType.Dependent, owner_id: manager_id);
 
         using (var scope = ServiceProvider.CreateScope())
         {
@@ -160,8 +175,42 @@ public class PayerSeparationTest(ProgramLevelInitializer.Factory factory) : Http
 
         await Login("admin", "admin");
 
-        // no self-service wallet: the admin cannot pay for this target
-        await Renewal(account_id, 1, 120, 50, status: 400);
+        var estimate = await Estimate(account_id, 1, 120, 50);
+        var price = int.Parse(estimate["price"]!);
+
+        await FakeAddMoney(manager, price);
+
+        var renewal = await Renewal(account_id, 1, 120, 50);
+        var code = int.Parse(renewal["invoiceCode"]!);
+
+        // the response names the wallet that pays: the manager, not the target
+        Assert.Equal(manager, renewal["payer"]);
+
+        // the admin settles the invoice from the manager's wallet view
+        await SettleWallet(code, target: manager);
+
+        using (var scope = ServiceProvider.CreateScope())
+        {
+            var panel_user_repo = scope.ServiceProvider.GetRequiredService<IPanelUserRepository>();
+            var wallet_repo = scope.ServiceProvider.GetRequiredService<IWalletRepository>();
+
+            var admin_id = await panel_user_repo.GetActiveUserId("admin");
+            var target_id = await panel_user_repo.GetActiveUserId(target);
+
+            // the admin's and the target's wallets are untouched; the manager
+            // paid, with the admin as the actor
+            Assert.Equal(0, await wallet_repo.GetBalance(admin_id!.Value));
+            Assert.Equal(0, await wallet_repo.GetBalance(target_id!.Value));
+            Assert.Equal(0, await wallet_repo.GetBalance(manager_id));
+            Assert.Contains(await wallet_repo.GetTransactions(manager_id),
+                w => w.Direction == BalanceDirection.Debit && w.InvoiceCode == code && w.ActorId == admin_id);
+        }
+
+        // the renewed plan is applied to the target's VPN account
+        var plan_info = await PlanInfo(account_id);
+        Assert.Equal(estimate["days"], plan_info["days"]);
+        Assert.Equal(estimate["gigabytes"], plan_info["gigabytes"]);
+        Assert.Equal(estimate["simultaneousUserCount"], plan_info["simultaneousUserCount"]);
     }
 
     [Fact]
@@ -169,7 +218,7 @@ public class PayerSeparationTest(ProgramLevelInitializer.Factory factory) : Http
     {
         var target = "dep_target05";
 
-        await InsertAccount(target, UserTypes.None);
+        await InsertAccount(target, PanelUserType.Customer);
 
         await Register("dep_payer06", "83", "Passw0rd1");
         await Login("dep_payer06", "Passw0rd1");
@@ -177,6 +226,35 @@ public class PayerSeparationTest(ProgramLevelInitializer.Factory factory) : Http
         // the on-behalf owner of a first purchase goes through the user-level
         // access check (Docs/29): a plain user owns no target but themself
         await NewAccount(username: null, realm_id: 1, users: 1, days: 120, gigs: 50, target: target, status: 403);
+    }
+
+    [Fact]
+    public async Task NewAccount_ACustomerIsRefusedEvenForItself()
+    {
+        var customer = "dep_customer07";
+
+        // Docs/40 D5: a Customer renews but never buys a first account — the
+        // actor gate refuses it for its own account (an admin promotes it to
+        // AccountCreator first)
+        await InsertAccount(customer, PanelUserType.Customer);
+        await Login(customer, "Passw0rd1");
+
+        await NewAccount(username: null, realm_id: 1, users: 1, days: 120, gigs: 50, status: 403);
+
+        // the estimate of a first purchase mirrors the same gate (Docs/34:
+        // estimate = purchase)
+        await EstimateFirstPurchase(1, 1, 120, 50, status: 403);
+    }
+
+    [Fact]
+    public async Task NewAccount_AnAccountCreatorBuysForItself_AnAdminBuysForADependent()
+    {
+        // registration lands on AccountCreator (Docs/40 D6): the website
+        // purchase funnel keeps working
+        await Register("dep_creator08", "84", "Passw0rd1");
+        await Login("dep_creator08", "Passw0rd1");
+
+        await NewAccount(username: null, realm_id: 1, users: 1, days: 120, gigs: 50);
     }
 
     [Fact]

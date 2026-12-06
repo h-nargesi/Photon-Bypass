@@ -69,13 +69,13 @@ class UserManagementApplication(
 
         var actor = await ResolveActor();
 
-        if (actor.Role == AccountRole.User)
+        if (!actor.Type.AtLeast(PanelUserType.Manager))
         {
             throw Forbidden("مشاهده لیست کاربران مجاز نیست!", actor);
         }
 
         // manager → own subordinates (inactive included); admin → everyone
-        int? owner_id = actor.Role == AccountRole.Admin ? null : actor.Id;
+        int? owner_id = actor.Type == PanelUserType.Admin ? null : actor.Id;
 
         var (rows, total) = await PanelUserRepo.SearchUsers(owner_id, search, page, ListPageSize);
 
@@ -86,7 +86,7 @@ class UserManagementApplication(
         // IDEAS 5 D2: balances are admin-only (Docs/20 §3 — a manager never
         // sees a wallet); one grouped read for the page, never per-row, and
         // through the counted-row rule (Docs/15 note 4) like the receipts queue
-        var balances = actor.Role == AccountRole.Admin
+        var balances = actor.Type == PanelUserType.Admin
             ? await WalletRepo.Value.GetBalances(rows.Select(row => row.Id))
             : null;
 
@@ -99,12 +99,13 @@ class UserManagementApplication(
             Mobile = row.Mobile,
             IsEmailValid = row.IsEmailValid,
             IsMobileValid = row.IsMobileValid,
-            Role = row.Role,
-            AllowSelfService = row.AllowSelfService,
+            Type = row.Type,
+            CanRenew = row.Type.AtLeast(PanelUserType.Customer),
+            CanCreateAccount = row.Type.AtLeast(PanelUserType.AccountCreator),
             Status = row.Status,
             Owner = row.Owner,
-            GroupId = actor.Role == AccountRole.Admin ? row.GroupId : null,
-            GroupTitle = actor.Role == AccountRole.Admin ? row.GroupTitle : null,
+            GroupId = actor.Type == PanelUserType.Admin ? row.GroupId : null,
+            GroupTitle = actor.Type == PanelUserType.Admin ? row.GroupTitle : null,
             Balance = balances?.GetValueOrDefault(row.Id),
             Created = row.Created,
             CreatedTitle = row.Created.ToPersianString(),
@@ -177,35 +178,41 @@ class UserManagementApplication(
             throw new UserException("این  شماره همراه قبلا استفاده شده است!", $"Duplicate mobile: {account.Mobile}", 409);
         }
 
-        if (actor.Role == AccountRole.Manager)
+        if (actor.Type == PanelUserType.Manager)
         {
-            if (model.Role is not (null or AccountRole.User) || !string.IsNullOrWhiteSpace(model.Owner))
+            // Docs/20 §3 + Docs/40: a manager always creates its own
+            // dependent — no type or owner choice
+            if (model.Type != null || !string.IsNullOrWhiteSpace(model.Owner))
             {
-                throw new UserException("تعیین نقش یا مالک فقط برای ادمین مجاز است!",
-                    $"Manager tried to create with role/owner: role={model.Role}, owner={model.Owner}, actor={actor.Username}");
+                throw new UserException("تعیین نوع یا مالک فقط برای ادمین مجاز است!",
+                    $"Manager tried to create with type/owner: type={model.Type}, owner={model.Owner}, actor={actor.Username}");
             }
 
             account.Owner = actor.Id;
+            account.Type = PanelUserType.Dependent;
         }
         else
         {
-            if (model.Role == AccountRole.Admin)
+            if (model.Type == PanelUserType.Admin)
             {
                 throw new UserException("ساخت حساب ادمین مجاز نیست!",
                     "Admin creation is refused (Docs/20 D9: exactly one admin, no promotion path).");
             }
 
-            account.Role = model.Role ?? AccountRole.User;
+            account.Type = model.Type ?? PanelUserType.Customer;
 
             if (!string.IsNullOrWhiteSpace(model.Owner))
             {
+                // Docs/40 D2: an owned user is always a dependent — the owner
+                // fixes the type, exactly like the database CHECK does
+                if (account.Type != PanelUserType.Dependent)
+                {
+                    throw new UserException("کاربرِ دارای مدیر باید «وابسته» باشد!",
+                        $"A created user with an owner must be a Dependent (Docs/40 D2): type={account.Type}, owner={model.Owner}");
+                }
+
                 account.Owner = (await ResolveManagerOwner(model.Owner, exclude: null)).Id;
             }
-        }
-
-        if (model.AllowSelfService)
-        {
-            account.UserType |= UserTypes.AllowSelfService;
         }
 
         // Docs/22 D9: a panel user is created bare — its VPN account (and
@@ -223,8 +230,8 @@ class UserManagementApplication(
         // this session (the /api/user/* endpoints check the relationship live)
         Access.Value.InvalidateTargetArea(actor.Username);
 
-        Log.Information("User created by {0}: username={1}, owner={2}, role={3}, self-service={4}",
-            actor.Username, account.Username, account.Owner, account.Role, model.AllowSelfService);
+        Log.Information("User created by {0}: username={1}, owner={2}, type={3}",
+            actor.Username, account.Username, account.Owner, account.Type);
 
         return ApiResult.Success("کاربر ساخته شد.");
     }
@@ -239,11 +246,11 @@ class UserManagementApplication(
         var actor = await ResolveActor();
         var account = await GetTarget(target);
 
-        if (actor.Role == AccountRole.Admin)
+        if (actor.Type == PanelUserType.Admin)
         {
             EnsureNotSelf(actor, account, "تغییر کلمه عبور خود از این مسیر مجاز نیست!");
         }
-        else if (actor.Role == AccountRole.Manager)
+        else if (actor.Type == PanelUserType.Manager)
         {
             EnsureSubordinate(actor, account);
         }
@@ -255,41 +262,94 @@ class UserManagementApplication(
         return await AccountApp.Value.ChangePassword(account, password);
     }
 
-    public async Task<ApiResult> SetRole(string target, AccountRole role)
+    /// <summary>
+    /// Docs/40: sets the target's ladder value — the one endpoint that
+    /// replaces set-role + set-self-service. Admin: anyone but itself and
+    /// never to Admin (D9). Manager: promoting its own dependents to
+    /// Customer or AccountCreator only — the promotion clears the Owner
+    /// atomically («مستقل کردن»), because the ownership rule (D2) leaves no
+    /// owned non-dependent. Demotion to Dependent is admin-only and keeps
+    /// or clears the Owner as delivered (an ownerless dependent is legal).
+    /// </summary>
+    public async Task<ApiResult> SetType(string target, PanelUserType type)
     {
-        var actor = await RequireAdmin();
+        var actor = await ResolveActor();
 
-        if (!Enum.IsDefined(role) || role == AccountRole.Admin)
+        if (!Enum.IsDefined(type))
         {
-            throw new UserException("این نقش قابل اعمال نیست!",
-                $"Role must be User or Manager — Admin has no promotion path (Docs/20 D9): {role}");
+            throw new UserException("این نوع کاربر قابل اعمال نیست!",
+                $"Undefined panel-user type (Docs/40): {type}");
         }
 
         var account = await GetTarget(target);
 
-        EnsureNotSelf(actor, account, "تغییر نقش خود مجاز نیست!");
-        EnsureNotAdmin(account, "نقش حساب ادمین قابل تغییر نیست!");
-
-        if (account.Role == AccountRole.Manager && role == AccountRole.User &&
-            await PanelUserRepo.HasActiveSubordinate(account.Id))
+        if (actor.Type == PanelUserType.Admin)
         {
-            throw new UserException("این مدیر زیر دست فعال دارد؛ ابتدا آنها را جدا یا غیرفعال کنید!",
-                $"Cannot demote a manager with active subordinates (Docs/20 §3): target={account.Username}");
+            EnsureNotSelf(actor, account, "تغییر نوع خود مجاز نیست!");
+            EnsureNotAdmin(account, "نوع حساب ادمین قابل تغییر نیست!");
+
+            if (type == PanelUserType.Admin)
+            {
+                throw new UserException("این نوع قابل اعمال نیست!",
+                    "Admin has no promotion path (Docs/20 D9: exactly one admin).");
+            }
+
+            // the old demotion guard: a manager with active subordinates
+            // keeps its type until the subordinates are gone
+            if (account.Type == PanelUserType.Manager && type < PanelUserType.Manager &&
+                await PanelUserRepo.HasActiveSubordinate(account.Id))
+            {
+                throw new UserException("این مدیر زیر دست فعال دارد؛ ابتدا آنها را جدا یا غیرفعال کنید!",
+                    $"Cannot demote a manager with active subordinates (Docs/20 §3): target={account.Username}");
+            }
+        }
+        else if (actor.Type == PanelUserType.Manager)
+        {
+            EnsureSubordinate(actor, account);
+
+            if (type is not (PanelUserType.Customer or PanelUserType.AccountCreator))
+            {
+                throw new UserException("مدیر فقط می‌تواند زیر دست خود را «مشتری» یا «اکانت‌ساز» کند!",
+                    $"A manager promotes its own dependents to Customer/AccountCreator only (Docs/40): target={account.Username}, requested={type}");
+            }
+        }
+        else
+        {
+            throw Forbidden("تغییر نوع کاربر مجاز نیست!", actor);
         }
 
-        account.Role = role;
+        var was_owned = account.Owner;
+
+        account.Type = type;
+
+        // Docs/40 D2 (the ownership rule): no owned non-dependent exists —
+        // every promotion to Customer or above detaches from the manager
+        if (type != PanelUserType.Dependent)
+        {
+            account.Owner = null;
+        }
 
         await PanelUserRepo.Save(account);
 
-        // the cached target area carries the role — drop it so the next
-        // login/checks pick the new one up immediately
+        // both target areas changed shape: the promoted user itself and the
+        // manager it was detached from
         Access.Value.InvalidateTargetArea(account.Username);
 
-        await SaveHistory(account.Id, $"نقش به «{PersianRole(role)}» تغییر کرد.");
+        if (was_owned.HasValue)
+        {
+            await InvalidateOwner(was_owned.Value);
+        }
 
-        Log.Information("Role changed by {0}: target={1}, role={2}", actor.Username, account.Username, role);
+        var note = type == PanelUserType.Dependent || was_owned == null
+            ? string.Empty
+            : " و از مدیر خود جدا شد";
 
-        return ApiResult.Success("نقش کاربر تغییر کرد.");
+        await SaveHistory(account.Id, $"نوع کاربر به «{PersianType(type)}» تغییر کرد{note}.");
+
+        Log.Information("User type changed by {0}: target={1}, type={2}, owner={3} -> {4}",
+            actor.Username, account.Username, type, was_owned, account.Owner);
+
+        return ApiResult.Success("نوع کاربر تغییر کرد.");
     }
 
     public async Task<ApiResult> SetOwner(string target, string? owner)
@@ -300,6 +360,15 @@ class UserManagementApplication(
 
         EnsureNotSelf(actor, account, "تغییر مالک خود مجاز نیست!");
         EnsureNotAdmin(account, "حساب ادمین زیر دست هیچ‌کس نیست!");
+
+        // Docs/40 D2: only a dependent carries an owner — attach or detach is
+        // a Dependent-target operation; promoting a user off the ladder's
+        // bottom happens through set-type instead
+        if (account.Type != PanelUserType.Dependent)
+        {
+            throw new UserException("فقط کاربر «وابسته» می‌تواند مدیر داشته باشد!",
+                $"set-owner accepts a Dependent target only (Docs/40 D2): target={account.Username}, type={account.Type}");
+        }
 
         var old_owner_id = account.Owner;
         var new_owner = string.IsNullOrWhiteSpace(owner) ? null : await ResolveManagerOwner(owner, exclude: account);
@@ -347,44 +416,6 @@ class UserManagementApplication(
         return ApiResult.Success("گروه کاربر تغییر کرد.");
     }
 
-    public async Task<ApiResult> SetSelfService(string target, bool allow)
-    {
-        var actor = await ResolveActor();
-        var account = await GetTarget(target);
-
-        if (actor.Role == AccountRole.Admin)
-        {
-            // the admin may flip anyone (Docs/20 §3)
-        }
-        else if (actor.Role == AccountRole.Manager)
-        {
-            EnsureSubordinate(actor, account);
-        }
-        else
-        {
-            throw Forbidden("تغییر وضعیت دسترسی مالی مجاز نیست!", actor);
-        }
-
-        if (allow)
-        {
-            account.UserType |= UserTypes.AllowSelfService;
-        }
-        else
-        {
-            account.UserType &= ~UserTypes.AllowSelfService;
-        }
-
-        await PanelUserRepo.Save(account);
-
-        await SaveHistory(account.Id, allow
-            ? "دسترسی مالی (self-service) فعال شد."
-            : "دسترسی مالی (self-service) غیرفعال شد.");
-
-        Log.Information("Self-service flag changed by {0}: target={1}, allow={2}", actor.Username, account.Username, allow);
-
-        return ApiResult.Success("وضعیت دسترسی مالی کاربر ذخیره شد.");
-    }
-
     public async Task<ApiResult> SetStatus(string target, PanelUserStatus status)
     {
         var actor = await ResolveActor();
@@ -392,11 +423,11 @@ class UserManagementApplication(
 
         EnsureNotSelf(actor, account, "تغییر وضعیت خود از این مسیر مجاز نیست!");
 
-        if (actor.Role == AccountRole.Admin)
+        if (actor.Type == PanelUserType.Admin)
         {
             // the admin may change anyone's status but itself — D9/D13
         }
-        else if (actor.Role == AccountRole.Manager)
+        else if (actor.Type == PanelUserType.Manager)
         {
             EnsureSubordinate(actor, account);
         }
@@ -491,7 +522,7 @@ class UserManagementApplication(
         var account = await VpnAccountRepo.Value.GetAccount(account_id)
                       ?? throw new UserException("اکانت VPN پیدا نشد!", $"VPN account not found: id={account_id}");
 
-        if (actor.Role != AccountRole.Admin)
+        if (actor.Type != PanelUserType.Admin)
         {
             var owner = await PanelUserRepo.GetActiveUser(account.UserId);
 
@@ -596,7 +627,7 @@ class UserManagementApplication(
     {
         var actor = await ResolveActor();
 
-        if (actor.Role != AccountRole.Admin)
+        if (actor.Type != PanelUserType.Admin)
         {
             throw Forbidden("این عملیات فقط برای ادمین مجاز است!", actor);
         }
@@ -608,7 +639,7 @@ class UserManagementApplication(
     {
         var actor = await ResolveActor();
 
-        if (actor.Role == AccountRole.User)
+        if (!actor.Type.AtLeast(PanelUserType.Manager))
         {
             throw Forbidden("این عملیات فقط برای مدیر و ادمین مجاز است!", actor);
         }
@@ -637,10 +668,10 @@ class UserManagementApplication(
         var owner = await PanelUserRepo.GetUser(owner_username)
                     ?? throw new UserException("مدیر جدید پیدا نشد!", $"Owner account not found: {owner_username}");
 
-        if (owner.Status == PanelUserStatus.Deactivated || owner.Role != AccountRole.Manager)
+        if (owner.Status == PanelUserStatus.Deactivated || owner.Type != PanelUserType.Manager)
         {
             throw new UserException("مالک جدید باید یک مدیر فعال باشد!",
-                $"Owner must be an active manager (Docs/20 §3): {owner_username}, role={owner.Role}, status={owner.Status}");
+                $"Owner must be an active manager (Docs/20 §3): {owner_username}, type={owner.Type}, status={owner.Status}");
         }
 
         if (exclude != null)
@@ -688,7 +719,7 @@ class UserManagementApplication(
 
     private static void EnsureNotAdmin(PanelUserEntity account, string message)
     {
-        if (account.Role == AccountRole.Admin)
+        if (account.Type == PanelUserType.Admin)
         {
             throw new UserException(message,
                 $"The single admin account is out of scope for management operations (Docs/20 D9): {account.Username}");
@@ -706,15 +737,18 @@ class UserManagementApplication(
     private static UserException Forbidden(string message, PanelUserEntity actor)
     {
         return new UserException(message,
-            $"Management operation refused (Docs/20 §3): actor={actor.Username}, role={actor.Role}", 403);
+            $"Management operation refused (Docs/20 §3): actor={actor.Username}, type={actor.Type}", 403);
     }
 
-    private static string PersianRole(AccountRole role)
+    private static string PersianType(PanelUserType type)
     {
-        return role switch
+        return type switch
         {
-            AccountRole.Manager => "مدیر",
-            _ => "کاربر",
+            PanelUserType.Dependent => "وابسته",
+            PanelUserType.Customer => "مشتری",
+            PanelUserType.AccountCreator => "اکانت‌ساز",
+            PanelUserType.Manager => "مدیر",
+            _ => "ادمین",
         };
     }
 

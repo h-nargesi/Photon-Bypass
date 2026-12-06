@@ -47,7 +47,7 @@ public class AuthController(
 
         var token = GenerateToken(result.Data);
 
-        AccessSrv.Value.LoginEvent(result.Data.Username, result.Data.Role, [.. result.Data.TargetArea.Keys],
+        AccessSrv.Value.LoginEvent(result.Data.Username, result.Data.Type, [.. result.Data.TargetArea.Keys],
             [.. result.Data.Accounts.Select(account => account.Id)]);
 
         return new ApiResult<object>
@@ -139,7 +139,9 @@ public class AuthController(
         {
             new(JwtRegisteredClaimNames.UniqueName, user.Username),
             new(JwtRegisteredClaimNames.Name, user.Fullname ?? string.Empty),
-            new(ClaimTypes.Role, user.Role.ToString()),
+            // Docs/40: the role claim carries the ladder value; a Manager or
+            // Admin Type satisfies the Manager/Admin policies one-to-one
+            new(ClaimTypes.Role, user.Type.ToString()),
         };
 
         var token = new JwtSecurityToken(

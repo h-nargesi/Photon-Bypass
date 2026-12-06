@@ -512,7 +512,7 @@ public class PricingPlanApplicationTest : UnitLevelServiceInitializer
 
     private static void AsAdmin(IServiceProvider provider)
     {
-        provider.GetRequiredService<PanelUserRepositoryMoq>().Data["User99"].Role = AccountRole.Admin;
+        provider.GetRequiredService<PanelUserRepositoryMoq>().Data["User99"].Type = PanelUserType.Admin;
         provider.GetRequiredService<IJobContext>().InjectJobContext(99, "User99", "User99");
     }
 }

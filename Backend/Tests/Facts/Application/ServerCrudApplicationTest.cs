@@ -77,7 +77,7 @@ public class ServerCrudApplicationTest : UnitLevelServiceInitializer
         (await Assert.ThrowsAsync<UserException>(() => application.GetList()))
             .HttpCode.Should().Be(403);
 
-        account_moq.Data["User99"].Role = AccountRole.Admin;
+        account_moq.Data["User99"].Type = PanelUserType.Admin;
         job_context.InjectJobContext(99, "User99", "User99");
 
         var list = (await application.GetList()).Data!;
@@ -128,7 +128,7 @@ public class ServerCrudApplicationTest : UnitLevelServiceInitializer
         var server_moq = scope.ServiceProvider.GetRequiredService<ServerRepositoryMoq>();
         var application = scope.ServiceProvider.GetRequiredService<IServerCrudApplication>();
 
-        account_moq.Data["User99"].Role = AccountRole.Admin;
+        account_moq.Data["User99"].Type = PanelUserType.Admin;
         job_context.InjectJobContext(99, "User99", "User99");
 
         await Assert.ThrowsAsync<UserException>(() => application.Create(Model(ip: "not-an-ip")));
@@ -174,7 +174,7 @@ public class ServerCrudApplicationTest : UnitLevelServiceInitializer
         var server_moq = scope.ServiceProvider.GetRequiredService<ServerRepositoryMoq>();
         var application = scope.ServiceProvider.GetRequiredService<IServerCrudApplication>();
 
-        account_moq.Data["User99"].Role = AccountRole.Admin;
+        account_moq.Data["User99"].Type = PanelUserType.Admin;
         job_context.InjectJobContext(99, "User99", "User99");
 
         await application.Create(Model(name: "SRV-Direct1", domain: "direct1", ip: "10.90.0.1", config: ChannelConfig()));
@@ -1027,7 +1027,7 @@ public class ServerCrudApplicationTest : UnitLevelServiceInitializer
         var job_context = scope.ServiceProvider.GetRequiredService<IJobContext>();
         var account_moq = scope.ServiceProvider.GetRequiredService<PanelUserRepositoryMoq>();
 
-        account_moq.Data["User99"].Role = AccountRole.Admin;
+        account_moq.Data["User99"].Type = PanelUserType.Admin;
         job_context.InjectJobContext(99, "User99", "User99");
 
         await Task.CompletedTask;
@@ -1073,7 +1073,7 @@ public class ServerCrudApplicationTest : UnitLevelServiceInitializer
         var server_moq = scope.ServiceProvider.GetRequiredService<ServerRepositoryMoq>();
         var application = scope.ServiceProvider.GetRequiredService<IServerCrudApplication>();
 
-        account_moq.Data["User99"].Role = AccountRole.Admin;
+        account_moq.Data["User99"].Type = PanelUserType.Admin;
         job_context.InjectJobContext(99, "User99", "User99");
 
         // exactly 1 PiB is the last accepted value (the admin form sends GB × 1024³)
@@ -1093,7 +1093,7 @@ public class ServerCrudApplicationTest : UnitLevelServiceInitializer
         var account_moq = scope.ServiceProvider.GetRequiredService<PanelUserRepositoryMoq>();
         var application = scope.ServiceProvider.GetRequiredService<IServerCrudApplication>();
 
-        account_moq.Data["User99"].Role = AccountRole.Admin;
+        account_moq.Data["User99"].Type = PanelUserType.Admin;
         job_context.InjectJobContext(99, "User99", "User99");
 
         // against the seeded fixture rows (ip 192.168.125.11 / name Server1)
@@ -1119,7 +1119,7 @@ public class ServerCrudApplicationTest : UnitLevelServiceInitializer
         var server_moq = scope.ServiceProvider.GetRequiredService<ServerRepositoryMoq>();
         var application = scope.ServiceProvider.GetRequiredService<IServerCrudApplication>();
 
-        account_moq.Data["User99"].Role = AccountRole.Admin;
+        account_moq.Data["User99"].Type = PanelUserType.Admin;
         job_context.InjectJobContext(99, "User99", "User99");
 
         var first = ChannelConfig();
@@ -1162,7 +1162,7 @@ public class ServerCrudApplicationTest : UnitLevelServiceInitializer
         var server_moq = scope.ServiceProvider.GetRequiredService<ServerRepositoryMoq>();
         var application = scope.ServiceProvider.GetRequiredService<IServerCrudApplication>();
 
-        account_moq.Data["User99"].Role = AccountRole.Admin;
+        account_moq.Data["User99"].Type = PanelUserType.Admin;
         job_context.InjectJobContext(99, "User99", "User99");
 
         await application.Create(Model(name: "SRV-Act01", domain: "act01", ip: "10.40.0.1"));
@@ -1194,7 +1194,7 @@ public class ServerCrudApplicationTest : UnitLevelServiceInitializer
         var server_moq = scope.ServiceProvider.GetRequiredService<ServerRepositoryMoq>();
         var application = scope.ServiceProvider.GetRequiredService<IServerCrudApplication>();
 
-        account_moq.Data["User99"].Role = AccountRole.Admin;
+        account_moq.Data["User99"].Type = PanelUserType.Admin;
         job_context.InjectJobContext(99, "User99", "User99");
 
         await application.Create(Model(name: "SRV-Cap01", domain: "cap01", ip: "10.50.0.1",

@@ -192,16 +192,17 @@ class PlanApplication(
     public async Task<ApiResult<EstimateResult>> Estimate(int? account_id, int? realm_id = null, string? target = null, byte? users = null,
         short? days = null, int? gigabytes = null, int? bandwidth = null, int? plan_id = null)
     {
-        await SelfServiceGuard.Value.EnsureSelfService();
-
-        var payer = await SelfServiceGuard.Value.ResolvePayingActor();
+        var actor = await SelfServiceGuard.Value.ResolvePayingActor();
 
         if (account_id is int id)
         {
             // Renewal's quote, exactly (Docs/34 D3): the live plan state feeds
-            // the calculator and the realm follows the stale re-pick rule
+            // the calculator and the realm follows the stale re-pick rule.
+            // The payer is resolved exactly like the purchase (Docs/40 D3) so
+            // an estimate never prices a purchase the renewal would refuse.
             var account = await GetRenewableAccount(id);
             var owner = await GetOwner(account);
+            _ = await PayingUser(actor, owner);
             var (stale, _) = await LoadStaleness(account);
 
             var renewal_realm = await EffectiveRenewalRealm(account, realm_id, stale);
@@ -209,7 +210,7 @@ class PlanApplication(
 
             EnsureNotPendingActivation(account, state);
 
-            var quote = await PlanPurchase.Quote(payer, owner, renewal_realm, plan_id,
+            var quote = await PlanPurchase.Quote(actor, owner, renewal_realm, plan_id,
                 users, days, gigabytes, bandwidth, state);
 
             await EnsurePlanSupportedByRealm(quote, renewal_realm);
@@ -218,18 +219,21 @@ class PlanApplication(
         }
 
         // first purchase (Docs/22 D9): NewAccount's quote path without the
-        // account — the realm is the picker's choice
+        // account — the realm is the picker's choice. The actor gate mirrors
+        // NewAccount (Docs/40 D5): only an AccountCreator or above.
+        EnsureCanCreateAccount(actor);
+
         if (realm_id is not int realm)
         {
             throw new UserException("انتخاب سرور الزامی است!",
-                $"Estimate without an account needs a realm: actor={payer.Username}, target={target}");
+                $"Estimate without an account needs a realm: actor={actor.Username}, target={target}");
         }
 
-        var owner_user = target is string username ? await GetOwnerUser(username) : payer;
+        var owner_user = target is string username ? await GetOwnerUser(username) : actor;
 
         await EnsureRealmSelectable(realm);
 
-        var new_quote = await PlanPurchase.Quote(payer, owner_user, realm, plan_id,
+        var new_quote = await PlanPurchase.Quote(actor, owner_user, realm, plan_id,
             users, days, gigabytes, bandwidth, state: null);
 
         await EnsurePlanSupportedByRealm(new_quote, realm);
@@ -254,7 +258,7 @@ class PlanApplication(
         var actor = await SelfServiceGuard.Value.ResolvePayingActor();
         var account = await GetRenewableAccount(account_id);
         var owner = await GetOwner(account);
-        var payer = PayingUser(actor, owner);
+        var payer = await PayingUser(actor, owner);
 
         await EnsureAtOrAboveFloor(payer);
 
@@ -309,13 +313,17 @@ class PlanApplication(
     {
         var actor = await SelfServiceGuard.Value.ResolvePayingActor();
 
+        // Docs/40 D5: only an AccountCreator or above buys a new account —
+        // for itself or on behalf of anyone
+        EnsureCanCreateAccount(actor);
+
         // Docs/20 on-behalf: the account belongs to the target user.
-        // An admin pays from the target's wallet (Docs/29); everyone else pays
-        // from the acting user's wallet.
+        // The payer follows the Docs/40 D3 matrix — the target's manager for
+        // a dependent, the target itself otherwise.
         var owner = string.IsNullOrWhiteSpace(target)
             ? actor
             : await GetOwnerUser(target);
-        var payer = PayingUser(actor, owner);
+        var payer = await PayingUser(actor, owner);
 
         await EnsureAtOrAboveFloor(payer);
 
@@ -356,7 +364,7 @@ class PlanApplication(
     {
         var actor = await SelfServiceGuard.Value.ResolveActor();
 
-        if (actor.Role != AccountRole.Admin)
+        if (actor.Type != PanelUserType.Admin)
         {
             throw new UserException("گزارش تمدید فقط برای ادمین است!", $"Renewal report refused for {actor.Username}", 403);
         }
@@ -1069,17 +1077,37 @@ class PlanApplication(
     }
 
     /// <summary>
-    /// Admin renewal pays from the target user's wallet. The target must be
-    /// allowed to hold one. Every other actor pays from their own wallet.
+    /// Docs/40 D5: a new VPN account needs an AccountCreator or above — for
+    /// itself or on behalf of anyone. A Customer renews but never buys a
+    /// first account; a dependent is served by its manager or the admin.
     /// </summary>
-    private static PanelUserEntity PayingUser(PanelUserEntity actor, PanelUserEntity owner)
+    private static void EnsureCanCreateAccount(PanelUserEntity actor)
     {
-        if (actor.Role != AccountRole.Admin || actor.Id == owner.Id) return actor;
-
-        if (!owner.UserType.HasFlag(UserTypes.AllowSelfService))
+        if (!actor.Type.AtLeast(PanelUserType.AccountCreator))
         {
-            throw new UserException("این کاربر کیف پول ندارد!",
-                $"Admin renewal refused because the target has no self-service wallet: target={owner.Username}");
+            throw new UserException("ساخت اکانت جدید برای این حساب فعال نیست!",
+                $"A new VPN account needs an AccountCreator (Docs/40 D5): actor={actor.Username}, type={actor.Type}", 403);
+        }
+    }
+
+    /// <summary>
+    /// The payer of an on-behalf purchase (Docs/40 D3): a dependent with a
+    /// manager pays from that manager's wallet (resolved live — a missing or
+    /// inactive manager is a friendly refusal); every other target pays from
+    /// its own wallet. A non-admin actor always pays from its own wallet,
+    /// which converges with the first row when a manager buys for its
+    /// subordinate. The former «این کاربر کیف پول ندارد!» refusal is gone:
+    /// every user pays from some wallet now.
+    /// </summary>
+    private async Task<PanelUserEntity> PayingUser(PanelUserEntity actor, PanelUserEntity owner)
+    {
+        if (actor.Type != PanelUserType.Admin || actor.Id == owner.Id) return actor;
+
+        if (owner.Type == PanelUserType.Dependent && owner.Owner is int manager_id)
+        {
+            return await PanelUserRepo.Value.GetActiveUser(manager_id)
+                   ?? throw new UserException("مدیر این کاربر در دسترس نیست؛ ابتدا مدیر را فعال یا کاربر را مستقل کنید!",
+                       $"The paying manager of a dependent target is missing or inactive (Docs/40 D3): target={owner.Username}, manager-id={manager_id}");
         }
 
         return owner;

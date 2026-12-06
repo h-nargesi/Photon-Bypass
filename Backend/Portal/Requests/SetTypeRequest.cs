@@ -2,9 +2,9 @@ using PhotonBypass.Domain.Account.Model;
 
 namespace PhotonBypass.Portal.Requests;
 
-public class SetRoleRequest
+public class SetTypeRequest
 {
     public string? Target { get; set; }
 
-    public AccountRole? Role { get; set; }
+    public PanelUserType? Type { get; set; }
 }

@@ -137,7 +137,7 @@ public class ServerCrudTest(ProgramLevelInitializer.Factory factory) : HttpHandl
 
         var manager = "srv_manager71";
 
-        await InsertAccount(manager, UserTypes.AllowSelfService, AccountRole.Manager);
+        await InsertAccount(manager, PanelUserType.Manager);
         await Login(manager, "Passw0rd1");
         await ServerList(status: 403);
 
@@ -270,7 +270,7 @@ public class ServerCrudTest(ProgramLevelInitializer.Factory factory) : HttpHandl
         await Login("srv_user78", "Passw0rd1");
         await AssertConnectionTestRefused();
 
-        await InsertAccount("srv_manager72", UserTypes.AllowSelfService, AccountRole.Manager);
+        await InsertAccount("srv_manager72", PanelUserType.Manager);
         await Login("srv_manager72", "Passw0rd1");
         await AssertConnectionTestRefused();
     }
@@ -423,7 +423,7 @@ public class ServerCrudTest(ProgramLevelInitializer.Factory factory) : HttpHandl
         await Login("srv_user80", "Passw0rd1");
         await AssertConfigRefused();
 
-        await InsertAccount("srv_manager73", UserTypes.AllowSelfService, AccountRole.Manager);
+        await InsertAccount("srv_manager73", PanelUserType.Manager);
         await Login("srv_manager73", "Passw0rd1");
         await AssertConfigRefused();
 
