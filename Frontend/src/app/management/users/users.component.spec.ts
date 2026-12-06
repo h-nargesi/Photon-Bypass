@@ -549,8 +549,10 @@ describe('UsersComponent (Docs/20 phase 6)', () => {
     expect(table.querySelectorAll('c-dropdown button[cdropdowntoggle]').length).toBe(2);
     expect(table.querySelectorAll('c-dropdown ul[cdropdownmenu] li').length).toBe(8);
 
-    // "act on behalf" stays a visible button of the row, next to the menu
-    const on_behalf = table.querySelectorAll<HTMLButtonElement>('td.actions-cell > button');
+    // "act on behalf" stays a visible button of the row, next to the menu.
+    // a1ba58c wrapped the cell's buttons in div.d-inline-flex; the direct-child
+    // selector missed them (Docs/38 phase 10). The dropdown toggle stays inside c-dropdown.
+    const on_behalf = table.querySelectorAll<HTMLButtonElement>('td.actions-cell > .d-inline-flex > button');
     expect(on_behalf.length).toBe(2);
     expect(on_behalf[0].closest('c-dropdown')).toBeNull();
 
