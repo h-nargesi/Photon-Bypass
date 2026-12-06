@@ -133,6 +133,38 @@ class RenewalRepository(LocalDbContext context) : EditableRepository<RenewalEnti
         return rows.ToList();
     }
 
+    public async Task<List<PendingFirstAuthRow>> GetPendingFirstAuth()
+    {
+        // Docs/39 D7: the latest renewal of each account only — D5 (renewal
+        // refused while pending) makes that structural, the subquery keeps it
+        // true against a race. Active accounts only: a swept one can no longer
+        // authenticate, so its end-time never appears.
+        var sql = $"""
+                   SELECT rn.{nameof(RenewalEntity.Id)} AS {nameof(PendingFirstAuthRow.RenewalId)}
+                          , va.{nameof(VpnAccountEntity.Id)} AS {nameof(PendingFirstAuthRow.AccountId)}
+                          , va.{nameof(VpnAccountEntity.Username)}
+                          , va.{nameof(VpnAccountEntity.RealmId)}
+                          , rn.{nameof(RenewalEntity.Created)} AS {nameof(PendingFirstAuthRow.RenewalCreated)}
+                          , rn.{nameof(RenewalEntity.TimeLimitInDays)} AS {nameof(PendingFirstAuthRow.Days)}
+                          , rn.{nameof(RenewalEntity.TrafficLimit)} AS {nameof(PendingFirstAuthRow.TrafficBytes)}
+                          , rn.{nameof(RenewalEntity.RateLimitInMeg)} AS {nameof(PendingFirstAuthRow.Rate)}
+                          , rn.{nameof(RenewalEntity.RateLimitBurstInMeg)} AS {nameof(PendingFirstAuthRow.Burst)}
+                   FROM {TableName} rn
+                   JOIN {VpnAccountRepository.TableName} va ON va.{nameof(VpnAccountEntity.Id)} = rn.{nameof(RenewalEntity.VpnAccountId)}
+                   WHERE rn.{nameof(RenewalEntity.FirstAuth)} = 1
+                     AND rn.{nameof(RenewalEntity.ActivationDate)} IS NULL
+                     AND va.{nameof(VpnAccountEntity.Status)} = @active
+                     AND rn.{nameof(RenewalEntity.Id)} = (
+                         SELECT MAX(x.{nameof(RenewalEntity.Id)})
+                         FROM {TableName} x
+                         WHERE x.{nameof(RenewalEntity.VpnAccountId)} = rn.{nameof(RenewalEntity.VpnAccountId)})
+                   """;
+
+        var rows = await QueryAsync<PendingFirstAuthRow>(sql, new { active = (byte)VpnAccountStatus.Active });
+
+        return [.. rows];
+    }
+
     /// <summary>Neutralizes the LIKE wildcards in a user-typed fragment.</summary>
     private static string EscapeLike(string value) =>
         value.Replace(@"\", @"\\").Replace("%", @"\%").Replace("_", @"\_").Replace("[", @"\[");

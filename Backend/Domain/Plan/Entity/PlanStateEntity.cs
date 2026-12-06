@@ -13,6 +13,9 @@ public class PlanStateEntity : IRenewalEntity, IBaseEntity
 
     public string Username { get; set; } = null!;
 
+    /// <summary>The latest renewal's id; NULL = the account has no renewal (Docs/29).</summary>
+    public int? RenewalId { get; set; }
+
     /// <summary>Owner panel user (Docs/22): the view joins VpnAccount.UserId in.</summary>
     public int UserId { get; set; }
 
@@ -32,6 +35,12 @@ public class PlanStateEntity : IRenewalEntity, IBaseEntity
 
     /// <summary>Burst twin of <see cref="RateLimitInMeg"/> from the renewal (Docs/37); NULL = no burst.</summary>
     public int? RateLimitBurstInMeg { get; set; }
+
+    /// <summary>First-auth lifecycle of the latest renewal (Docs/39).</summary>
+    public bool FirstAuth { get; set; }
+
+    /// <summary>NULL = the first-auth activation is still pending (Docs/39 D8).</summary>
+    public DateTime? ActivationDate { get; set; }
 
     // Last Usage Info
     public DateTime? LastConnectTime { get; set; }
