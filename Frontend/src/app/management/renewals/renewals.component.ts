@@ -9,6 +9,7 @@ import {
   FormSelectDirective,
   InputGroupComponent,
   InputGroupTextDirective,
+  SpinnerComponent,
 } from '@coreui/angular';
 import { IconDirective } from '@coreui/icons-angular';
 import { printMoney, printTraffic, TranslationPipe } from '../../@services';
@@ -18,6 +19,7 @@ import { RenewalReportRow, RenewalsService } from './renewals.service';
 @Component({
   selector: 'app-renewals',
   templateUrl: './renewals.component.html',
+  styleUrl: './renewals.component.scss',
   imports: [
     FormsModule,
     MatTableModule,
@@ -28,6 +30,7 @@ import { RenewalReportRow, RenewalsService } from './renewals.service';
     FormSelectDirective,
     InputGroupComponent,
     InputGroupTextDirective,
+    SpinnerComponent,
     IconDirective,
     TranslationPipe,
   ],
@@ -46,6 +49,7 @@ export class RenewalsComponent implements OnInit {
   readonly icons = ICON_SUBSET;
 
   rows: RenewalReportRow[] = [];
+  loading = false;
   username = '';
   sort = 'created';
 
@@ -54,6 +58,13 @@ export class RenewalsComponent implements OnInit {
   }
 
   reload(): void {
-    this.service.list(this.username, this.sort).subscribe((rows) => (this.rows = rows ?? []));
+    this.loading = true;
+    this.service.list(this.username, this.sort).subscribe({
+      next: (rows) => {
+        this.rows = rows ?? [];
+        this.loading = false;
+      },
+      error: () => (this.loading = false),
+    });
   }
 }

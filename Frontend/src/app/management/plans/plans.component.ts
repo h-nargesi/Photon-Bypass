@@ -19,6 +19,7 @@ import {
   ModalFooterComponent,
   ModalHeaderComponent,
   ModalTitleDirective,
+  SpinnerComponent,
 } from '@coreui/angular';
 import { RealmRow, ResultStatus } from '../../@models';
 import {
@@ -35,6 +36,7 @@ import { PlansService, PlanQuote, PricingPlanRow, SavePricingPlan, TestCalculato
 @Component({
   selector: 'app-plans',
   templateUrl: './plans.component.html',
+  styleUrl: './plans.component.scss',
   imports: [
     FormsModule,
     MatTableModule,
@@ -50,6 +52,7 @@ import { PlansService, PlanQuote, PricingPlanRow, SavePricingPlan, TestCalculato
     FormCheckComponent,
     BadgeComponent,
     CalloutComponent,
+    SpinnerComponent,
     ModalComponent,
     ModalHeaderComponent,
     ModalTitleDirective,
@@ -68,6 +71,8 @@ export class PlansComponent implements OnInit {
   rows: PricingPlanRow[] = [];
   groups: UserGroupRow[] = [];
   realms: RealmRow[] = [];
+  /// list load, separate from the save/delete `busy` flag
+  loading = false;
   busy = false;
   visible = false;
   editing?: PricingPlanRow;
@@ -117,7 +122,14 @@ export class PlansComponent implements OnInit {
   }
 
   reload(): void {
-    this.service.list().subscribe((rows) => (this.rows = rows ?? []));
+    this.loading = true;
+    this.service.list().subscribe({
+      next: (rows) => {
+        this.rows = rows ?? [];
+        this.loading = false;
+      },
+      error: () => (this.loading = false),
+    });
   }
 
   openCreate(): void {

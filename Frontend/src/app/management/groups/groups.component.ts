@@ -14,6 +14,7 @@ import {
   ModalFooterComponent,
   ModalHeaderComponent,
   ModalTitleDirective,
+  SpinnerComponent,
 } from '@coreui/angular';
 import { ResultStatus } from '../../@models';
 import { TranslationPipe, printMoney } from '../../@services';
@@ -22,6 +23,7 @@ import { GroupsService, SaveUserGroup, UserGroupRow } from './groups.service';
 @Component({
   selector: 'app-groups',
   templateUrl: './groups.component.html',
+  styleUrl: './groups.component.scss',
   imports: [
     FormsModule,
     MatTableModule,
@@ -29,6 +31,7 @@ import { GroupsService, SaveUserGroup, UserGroupRow } from './groups.service';
     CardHeaderComponent,
     CardBodyComponent,
     CalloutComponent,
+    SpinnerComponent,
     ButtonDirective,
     ButtonCloseDirective,
     FormControlDirective,
@@ -49,6 +52,8 @@ export class GroupsComponent implements OnInit {
   readonly columns = ['code', 'title', 'threshold', 'actions'];
 
   rows: UserGroupRow[] = [];
+  /// list load, separate from the save/delete `busy` flag
+  loading = false;
   busy = false;
   visible = false;
   editing?: UserGroupRow;
@@ -66,7 +71,14 @@ export class GroupsComponent implements OnInit {
   }
 
   reload(): void {
-    this.service.list().subscribe((rows) => (this.rows = rows ?? []));
+    this.loading = true;
+    this.service.list().subscribe({
+      next: (rows) => {
+        this.rows = rows ?? [];
+        this.loading = false;
+      },
+      error: () => (this.loading = false),
+    });
   }
 
   openCreate(): void {

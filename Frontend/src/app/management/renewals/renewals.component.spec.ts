@@ -102,4 +102,26 @@ describe('RenewalsComponent', () => {
 
     flushList('bandwidth');
   });
+
+  it('wraps the table, spins in the header while loading, and shows the empty row only afterwards (Docs/38 phase 7)', () => {
+    fixture.detectChanges();
+    const el = fixture.nativeElement as HTMLElement;
+    expect(el.querySelector('c-card-header c-spinner')).not.toBeNull();
+    expect(el.textContent).not.toContain('تمدیدی یافت نشد.');
+
+    flushList('created');
+    fixture.detectChanges();
+    expect(el.querySelector('c-card-header c-spinner')).toBeNull();
+    expect(el.querySelector('div.mat-elevation-z8.renewals-table table')).not.toBeNull();
+
+    component.reload();
+    fixture.detectChanges();
+    expect(el.querySelector('c-card-header c-spinner')).not.toBeNull();
+    http.expectOne(
+      req => req.method === 'GET' && req.url === '/api/plan/renewals' && req.params.get('sort') === 'created',
+    ).flush({ code: 200, data: [] }, { status: 200, statusText: 'OK' });
+    fixture.detectChanges();
+    expect(el.querySelector('c-card-header c-spinner')).toBeNull();
+    expect(el.textContent).toContain('تمدیدی یافت نشد.');
+  });
 });

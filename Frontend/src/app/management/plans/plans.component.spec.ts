@@ -395,4 +395,25 @@ describe('PlansComponent', () => {
     expect(component.quote).toBeUndefined();
     expect(component.testing).toBeFalse();
   });
+
+  it('wraps the table, spins in the header while loading, and shows the empty row only afterwards (Docs/38 phase 7)', () => {
+    fixture.detectChanges();
+    const el = fixture.nativeElement as HTMLElement;
+    expect(el.querySelector('c-card-header c-spinner')).not.toBeNull();
+    expect(el.textContent).not.toContain('پلنی ثبت نشده است.');
+
+    flush_init([plan_row()]);
+    fixture.detectChanges();
+    expect(el.querySelector('c-card-header c-spinner')).toBeNull();
+    expect(el.querySelector('div.mat-elevation-z8.plans-table table')).not.toBeNull();
+    expect(el.textContent).not.toContain('پلنی ثبت نشده است.');
+
+    component.reload();
+    fixture.detectChanges();
+    expect(el.querySelector('c-card-header c-spinner')).not.toBeNull();
+    flush_plans([]);
+    fixture.detectChanges();
+    expect(el.querySelector('c-card-header c-spinner')).toBeNull();
+    expect(el.textContent).toContain('پلنی ثبت نشده است.');
+  });
 });
