@@ -19,6 +19,11 @@ IF OBJECT_ID('PanelUser') IS NULL BEGIN
 		IsEmailValid		BIT				NOT NULL	CONSTRAINT DF_PanelUser_IsEmailValid DEFAULT 0,
 		-- Docs/28: null only for the admin. Every other user belongs to one group.
 		GroupId				INT					NULL	CONSTRAINT FK_PanelUser_GroupId_UserGroup FOREIGN KEY REFERENCES UserGroup (Id),
+		-- Docs/40: the ordered user-type ladder — 0=Dependent, 1=Customer,
+		-- 2=AccountCreator, 3=Manager, 4=Admin. Owner != NULL forces
+		-- Dependent (CK_PanelUser_Type_Owner below). Role/UserType stay
+		-- physical this release (unread); they go the next release.
+		[Type]				TINYINT			NOT NULL	CONSTRAINT DF_PanelUser_Type DEFAULT 0,
 		UserType			INT				NOT NULL	CONSTRAINT DF_PanelUser_UserType DEFAULT 0,
 		-- Docs/20 D2/D9: 0=User, 1=Manager, 2=Admin
 		Role				TINYINT			NOT NULL	CONSTRAINT DF_PanelUser_Role DEFAULT 0,
@@ -66,6 +71,35 @@ IF COL_LENGTH('PanelUser', 'GroupId') IS NOT NULL
    AND NOT EXISTS (SELECT * FROM sys.indexes WHERE name = 'IX_PanelUser_GroupId')
 CREATE INDEX IX_PanelUser_GroupId ON PanelUser(GroupId) WHERE GroupId IS NOT NULL;
 GO
+
+-- Docs/40: Role+UserType became the ordered Type ladder. The guarded block
+-- runs once on a database created before Docs/40: it adds the column and
+-- backfills every row — Admin from Role=2, Manager from Role=1, a dependent
+-- from Owner, everyone else Customer. The UserType bits are deliberately
+-- ignored (the retired bits 1/2 keep stored values; AllowSelfService is
+-- superseded by Type >= Customer), so every pre-existing ownerless
+-- non-manager lands on Customer. Report before deploying: managers that
+-- still have an Owner (the migration claim says none) — the CHECK below
+-- would reject that data on purpose.
+IF COL_LENGTH('PanelUser', 'Type') IS NULL BEGIN
+	ALTER TABLE PanelUser ADD [Type] TINYINT NOT NULL CONSTRAINT DF_PanelUser_Type DEFAULT 0;
+
+	UPDATE PanelUser SET [Type] = CASE
+		WHEN Role = 2 THEN 4 /* Admin */
+		WHEN Role = 1 THEN 3 /* Manager */
+		WHEN Owner IS NOT NULL THEN 0 /* Dependent */
+		ELSE 1 /* Customer */
+	END;
+END
+GO
+
+-- Docs/40 D2 (the ownership rule): an owned user is always a Dependent, and
+-- only a Dependent may carry an Owner. The constraint lands after the
+-- backfill — on a fresh database it guards every insert from the start.
+IF NOT EXISTS (SELECT * FROM sys.check_constraints WHERE name = 'CK_PanelUser_Type_Owner')
+ALTER TABLE PanelUser ADD CONSTRAINT CK_PanelUser_Type_Owner CHECK (Owner IS NULL OR [Type] = 0);
+GO
+
 
 -- Docs/28/29: the pricing group replaced CalculationMethod and nothing reads
 -- it anymore. Re-run on a database created before Docs/29: the foreign key is
