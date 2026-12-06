@@ -9,9 +9,9 @@ import {
 } from '@angular/material/paginator';
 import { MatTableModule } from '@angular/material/table';
 import {
-  BadgeComponent,
-  ButtonDirective,
-  CardBodyComponent,
+    BadgeComponent,
+    ButtonDirective,
+    CardBodyComponent,
   CardComponent,
   CardHeaderComponent,
   ColComponent,
@@ -24,6 +24,7 @@ import {
 import { IconDirective } from '@coreui/icons-angular';
 import { ActivatedRoute } from '@angular/router';
 import { ICON_SUBSET } from '../../@icons';
+import { UserPickerComponent } from '../../@components/user-picker/user-picker.component';
 import {
   BalanceDirection,
   BalanceStatus,
@@ -56,6 +57,7 @@ import { WalletService } from './wallet.service';
     FormSelectDirective,
     ButtonDirective,
     BadgeComponent,
+    UserPickerComponent,
     TranslationPipe,
     MatTableModule,
     MatPaginatorModule,
@@ -83,6 +85,10 @@ export class WalletComponent implements OnInit {
   result?: PagedResult<WalletTransaction>;
 
   target = '';
+  /// The target of the last loaded page (Docs/40 D8): `applyTarget` no-ops when
+  /// unchanged, so an Enter-pick (selected + keyup.enter) loads history once.
+  private loaded_target?: string;
+
   page = 1;
   loading = false;
 
@@ -119,6 +125,7 @@ export class WalletComponent implements OnInit {
         this.loading = false;
         this.result = result ?? undefined;
         this.page = result?.page ?? page;
+        this.loaded_target = target;
       },
       error: () => (this.loading = false),
     });
@@ -129,6 +136,8 @@ export class WalletComponent implements OnInit {
   }
 
   applyTarget(): void {
+    if (this.target.trim() === this.loaded_target) return;
+
     this.paginator?.firstPage();
     this.loadHistory(1, this.target);
   }

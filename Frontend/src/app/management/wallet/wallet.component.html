@@ -7,9 +7,8 @@
         <div class="row g-3">
           <div class="col-12 col-sm-6 col-xl-3">
             <label cLabel for="walletTarget">{{ "management.wallet.target" | translate }}</label>
-            <input cFormControl id="walletTarget" class="ltr" type="text" [(ngModel)]="target"
-              [placeholder]="'management.wallet.target-holder' | translate"
-              (keyup.enter)="applyTarget()" />
+            <app-user-picker id="walletTarget" [(ngModel)]="target" (keyup.enter)="applyTarget()"
+              (selected)="applyTarget()" />
           </div>
 
           <div class="col-12 col-sm-6 col-xl-3">
