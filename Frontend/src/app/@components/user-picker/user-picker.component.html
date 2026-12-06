@@ -13,7 +13,7 @@
   } @else {
     @for (row of rows; track row.username) {
       <mat-option [value]="row.username" [title]="row.username">
-        <span class="ltr user-picker-username">{{ row.username }}</span>
+        <span class="ltr">{{ row.username }}</span>
         @if (fullname(row)) {
           <span class="text-body-secondary user-picker-fullname">{{ fullname(row) }}</span>
         }
