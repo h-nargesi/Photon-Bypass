@@ -66,6 +66,9 @@ export interface PlanChoice {
   connectionsCeiling?: number | null;
   bandwidthBase?: number | null;
   bandwidthCeiling?: number | null;
+  /// Docs/39: the time window starts at the first authentication — the card
+  /// renders the «شروع با اولین اتصال» label.
+  startsOnFirstAuth?: boolean | null;
 }
 
 export interface PlanInfo {

@@ -107,6 +107,16 @@
       <input cFormCheckInput type="checkbox" id="plan-active" class="form-check-input" [(ngModel)]="active" />
       <label cFormCheckLabel for="plan-active">{{ "management.plans.fields.active" | translate }}</label>
     </div>
+    <div class="form-check mb-3">
+      <input cFormCheckInput type="checkbox" id="plan-first-auth" class="form-check-input" [(ngModel)]="starts_on_first_auth" />
+      <label cFormCheckLabel for="plan-first-auth">{{ "management.plans.fields.first-auth" | translate }}</label>
+    </div>
+    @if (starts_on_first_auth) {
+      <div class="mb-3">
+        <label class="form-label">{{ "management.plans.fields.activation-deadline" | translate }}</label>
+        <input cFormControl type="number" min="1" max="365" class="ltr" [(ngModel)]="activation_deadline" />
+      </div>
+    }
 
     <div class="row mb-3 ltr">
       <div class="col-3">

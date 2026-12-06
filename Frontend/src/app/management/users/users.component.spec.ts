@@ -375,6 +375,14 @@ describe('UsersComponent (Docs/20 phase 6)', () => {
     expect(accountStatusColor({ status: VpnAccountStatus.Active, planExhausted: true })).toBe('warning');
     expect(accountStatusTitle({ status: VpnAccountStatus.Active, planExhausted: false })).toBe('فعال');
 
+    // Docs/39 D8: the derived sixth state «شروع نشده» — a pending first-auth
+    // activation wins over «اتمام پلن» while the stored status is Active
+    expect(accountStatusTitle({ status: VpnAccountStatus.Active, activationPending: true })).toBe('شروع نشده');
+    expect(accountStatusColor({ status: VpnAccountStatus.Active, activationPending: true })).toBe('info');
+    expect(
+      accountStatusTitle({ status: VpnAccountStatus.Active, activationPending: true, planExhausted: true }),
+    ).toBe('شروع نشده');
+
     // IDEAS 5 D1: the toggle left the list row — one account line, no button
     fixture.detectChanges();
     const row = fixture.nativeElement.querySelector('app-user-account-row')!;
