@@ -72,6 +72,7 @@ import { RegisterService } from './register.service';
 })
 export class RegisterComponent implements OnInit {
   readonly icons = ICON_SUBSET;
+  readonly statusColor = MessageService.getStatusCode;
   readonly form!: FormGroup;
   readonly ValidatorValues = {
     username: {
@@ -211,10 +212,6 @@ export class RegisterComponent implements OnInit {
 
   private captcha_headers(): Record<string, string> | undefined {
     return this.captcha_required ? this.captcha_input?.headers() : undefined;
-  }
-
-  getColor(code: ResultStatus) {
-    return MessageService.getStatusCode(code);
   }
 
   createTelegramLink() {

@@ -13,9 +13,9 @@
         <h6 class="mb-3">{{ "management.users.detail.profile" | translate }}</h6>
 
         @if (readonly) {
-          <p class="text-body-secondary small mb-3">
+          <c-callout color="secondary">
             {{ "management.users.detail.profile-readonly" | translate }}
-          </p>
+          </c-callout>
         }
 
         <form cForm [formGroup]="form" [validated]="submitted" (ngSubmit)="save()">
@@ -79,9 +79,9 @@
             </div>
           </div>
 
-          <p class="form-text mt-3 mb-0">
+          <c-callout color="secondary" class="mb-0">
             {{ "management.users.detail.verify-note" | translate }}
-          </p>
+          </c-callout>
 
           @if (!readonly) {
             <div class="mt-3">

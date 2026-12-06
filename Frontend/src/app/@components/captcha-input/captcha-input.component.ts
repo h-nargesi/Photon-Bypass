@@ -42,6 +42,7 @@ import {
 })
 export class CaptchaInputComponent implements OnInit {
   readonly icons = ICON_SUBSET;
+  readonly statusColor = MessageService.getStatusCode;
 
   /** i18n prefix of the host page (login, register, …). */
   @Input() prefix = 'login';
@@ -80,9 +81,5 @@ export class CaptchaInputComponent implements OnInit {
   /** X-Captcha-* headers for the current challenge; undefined while empty. */
   headers(): Record<string, string> | undefined {
     return this.captcha.headers(this.code);
-  }
-
-  getColor(code: ResultStatus) {
-    return MessageService.getStatusCode(code);
   }
 }

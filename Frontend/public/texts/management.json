@@ -233,7 +233,7 @@
     }
   },
   "wallet": {
-    "target": "حساب:",
+    "target": "حساب",
     "target-holder": "username",
     "adjust": {
       "title": "تراکنش شفاف کیف پول",
@@ -307,6 +307,8 @@
   },
   "renewals": {
     "title": "گزارش تمدیدها",
+    "filter": "جستجوی اکانت…",
+    "sort": "مرتب‌سازی",
     "columns": {
       "username": "اکانت",
       "connections": "اتصال",
@@ -315,6 +317,9 @@
       "bandwidth": "پهنای‌باند",
       "price": "مبلغ",
       "created": "زمان"
+    },
+    "messages": {
+      "no-rows": "تمدیدی یافت نشد."
     }
   },
   "groups": {
@@ -342,7 +347,8 @@
     },
     "messages": {
       "saved": "گروه ذخیره شد.",
-      "deleted": "گروه حذف شد."
+      "deleted": "گروه حذف شد.",
+      "no-rows": "گروهی ثبت نشده است."
     }
   },
   "plans": {
@@ -384,6 +390,9 @@
     "confirm": {
       "title": "حذف پلن",
       "body": "این پلن حذف می‌شود؛ مطمئن هستید؟"
+    },
+    "messages": {
+      "no-rows": "پلنی ثبت نشده است."
     },
     "tester": {
       "open": "تست محاسبه‌گر",

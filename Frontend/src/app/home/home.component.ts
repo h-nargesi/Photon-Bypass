@@ -30,6 +30,7 @@ import { Router } from '@angular/router';
 })
 export class HomeComponent {
   readonly icons = ICON_SUBSET;
+  readonly statusColor = MessageService.getStatusCode;
   prices?: PriceModel[];
   result?: ApiResult;
 
@@ -42,10 +43,6 @@ export class HomeComponent {
       this.result = result.status() >= ResultStatus.warning ? result : undefined;
       this.prices = result.data ?? undefined;
     });
-  }
-
-  getColor(code: ResultStatus) {
-    return MessageService.getStatusCode(code);
   }
 
   public lines(key: string): string[] {

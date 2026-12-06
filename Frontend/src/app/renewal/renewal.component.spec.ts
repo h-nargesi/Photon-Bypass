@@ -252,6 +252,14 @@ describe('RenewalComponent', () => {
 
     const element = harness.fixture.nativeElement as HTMLElement;
 
+    // Docs/38 phase 5: the mode toggle is a pair of btn-check radios and the
+    // checked one follows the component mode ('renew' for a loaded account)
+    const mode_radios = element.querySelectorAll<HTMLInputElement>('input[name="renewalMode"]');
+    expect(mode_radios.length).toBe(2);
+    expect(mode_radios[0].id).toBe('renewal-mode-renew');
+    expect(mode_radios[0].checked).toBeTrue();
+    expect(mode_radios[1].checked).toBeFalse();
+
     // traffic steps by the plan base (25) from 25 to the 300 GB ceiling
     const traffic = element.querySelector<HTMLInputElement>('#traffic-range')!;
     expect(traffic.type).toBe('range');
@@ -484,6 +492,14 @@ describe('RenewalComponent', () => {
     await drain();
 
     expect(component.mode).toBe('new-account');
+
+    // Docs/38 phase 1: the vpn-username field is a CoreUI input-group form
+    // control (the no-op cText is gone)
+    await harness.detectChanges();
+    const usernameInput = (harness.fixture.nativeElement as HTMLElement)
+      .querySelector('.input-group input.form-control') as HTMLInputElement | null;
+    expect(usernameInput).not.toBeNull();
+    expect(usernameInput!.value).toBe('main');
 
     // no plan before a realm is picked
     http.expectNone((req) => req.url === '/api/plan/estimate');

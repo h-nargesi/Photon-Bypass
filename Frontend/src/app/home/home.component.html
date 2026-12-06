@@ -134,11 +134,11 @@
         <c-row class="justify-content-center">
             <c-col xl="10" class="p-5">
                 <!-- RESULT (top-level route: no toaster, shown inline) -->
-                <c-alert *ngIf="result" [color]="getColor(result.status())">{{ result.message }}</c-alert>
+                <c-alert *ngIf="result" [color]="statusColor(result.status())">{{ result.message }}</c-alert>
                 <c-row class="justify-content-center">
                     @for (price of prices; track price) {
                     <c-col sm="6">
-                        <div class="h-100 w-=100 bg-sucess">
+                        <div class="h-100">
                             <h5 (click)="renewal()" class="pointer">
                                 <svg [cIcon]="icons.cilStar" height="24"></svg>
                                 {{ price.title }}

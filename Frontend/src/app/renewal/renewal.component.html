@@ -4,16 +4,21 @@
             <c-card-header class="d-flex">
                 <h5 class="me-auto">{{ 'renewal.title' | translate }}</h5>
                 @if (hasAccounts && canStartNewAccount) {
-                <div class="btn-group" role="group">
-                    <button cButton size="sm" [color]="mode === 'renew' ? 'primary' : 'secondary'"
-                            (click)="switchMode('renew')">
+                <c-button-group>
+                    <input type="radio" class="btn-check" name="renewalMode" value="renew" id="renewal-mode-renew"
+                        autocomplete="off" [ngModel]="mode" (ngModelChange)="switchMode($event)" />
+                    <label cButton cFormCheckLabel for="renewal-mode-renew" size="sm"
+                        [color]="mode === 'renew' ? 'primary' : 'secondary'">
                         {{ 'renewal.mode.renew' | translate }}
-                    </button>
-                    <button cButton size="sm" [color]="mode === 'new-account' ? 'primary' : 'secondary'"
-                            (click)="switchMode('new-account')">
+                    </label>
+                    <input type="radio" class="btn-check" name="renewalMode" value="new-account"
+                        id="renewal-mode-new-account" autocomplete="off" [ngModel]="mode"
+                        (ngModelChange)="switchMode($event)" />
+                    <label cButton cFormCheckLabel for="renewal-mode-new-account" size="sm"
+                        [color]="mode === 'new-account' ? 'primary' : 'secondary'">
                         {{ 'renewal.mode.new-account' | translate }}
-                    </button>
-                </div>
+                    </label>
+                </c-button-group>
                 }
             </c-card-header>
             <c-card-body class="d-flex" *ngIf="hasSubUsers">
@@ -44,7 +49,9 @@
             <c-card-body class="d-flex">
                 <div class="w-100 mx-5 mb-3">
                     <label>{{ 'renewal.labels.vpn-username' | translate }}</label>
-                    <input class="ltr" cText [(ngModel)]="newAccount.username!" />
+                    <c-input-group class="ltr">
+                        <input cFormControl type="text" [(ngModel)]="newAccount.username!" />
+                    </c-input-group>
                 </div>
             </c-card-body>
             }

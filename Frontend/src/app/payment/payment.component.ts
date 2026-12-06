@@ -5,11 +5,13 @@ import { ActivatedRoute, Router } from '@angular/router';
 import {
   BorderDirective,
   ButtonDirective,
+  ButtonGroupComponent,
   CardBodyComponent,
   CardComponent,
   CardFooterComponent,
   CardHeaderComponent,
   ColComponent,
+  FormCheckLabelDirective,
   FormControlDirective,
   RowComponent,
 } from '@coreui/angular';
@@ -44,6 +46,8 @@ enum ReceiptMode {
     CardFooterComponent,
     BorderDirective,
     ButtonDirective,
+    ButtonGroupComponent,
+    FormCheckLabelDirective,
     FormControlDirective,
     TranslationPipe,
   ],

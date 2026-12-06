@@ -159,6 +159,21 @@ describe('UsersComponent (Docs/20 phase 6)', () => {
     expect(component.displayedColumns).not.toContain('owner');
   });
 
+  it('the list card uses a CoreUI header and drops the Material elevation (Docs/38 phase 8)', async () => {
+    await primeUser(AccountRole.Manager);
+    fixture.detectChanges();
+
+    const el = fixture.nativeElement as HTMLElement;
+    const header = el.querySelector('c-card-header');
+    expect(header).not.toBeNull();
+    expect(header!.querySelector('c-spinner')).not.toBeNull();
+    expect(el.querySelector('.mat-elevation-z8')).toBeNull();
+
+    flushList();
+    fixture.detectChanges();
+    expect(header!.querySelector('c-spinner')).toBeNull();
+  });
+
   it('drops the email column and keeps the balance column admin-only (IDEAS 5)', async () => {
     await primeUser(AccountRole.Manager);
     fixture.detectChanges();
@@ -257,6 +272,16 @@ describe('UsersComponent (Docs/20 phase 6)', () => {
     flushList();
 
     component.openCreate();
+    fixture.detectChanges();
+
+    // Docs/38 phase 3: the admin block is pattern C — a form-label above
+    // each field, a real form-select, and the conditional group field rendered
+    const el = fixture.nativeElement as HTMLElement;
+    expect(el.querySelector('label[for="createUserRole"]')?.classList.contains('form-label')).toBeTrue();
+    expect(el.querySelector('#createUserRole')?.classList.contains('form-select')).toBeTrue();
+    expect(el.querySelector('label[for="createUserOwner"]')).not.toBeNull();
+    expect(el.querySelector('#createUserGroup')).not.toBeNull();
+
     component.create_form.controls['username'].setValue('newuser');
     component.create_form.controls['password'].setValue('Passw0rd1');
     component.create_form.controls['email'].setValue('new@test.local');
@@ -524,8 +549,10 @@ describe('UsersComponent (Docs/20 phase 6)', () => {
     expect(table.querySelectorAll('c-dropdown button[cdropdowntoggle]').length).toBe(2);
     expect(table.querySelectorAll('c-dropdown ul[cdropdownmenu] li').length).toBe(8);
 
-    // "act on behalf" stays a visible button of the row, next to the menu
-    const on_behalf = table.querySelectorAll<HTMLButtonElement>('td.actions-cell > button');
+    // "act on behalf" stays a visible button of the row, next to the menu.
+    // a1ba58c wrapped the cell's buttons in div.d-inline-flex; the direct-child
+    // selector missed them (Docs/38 phase 10). The dropdown toggle stays inside c-dropdown.
+    const on_behalf = table.querySelectorAll<HTMLButtonElement>('td.actions-cell > .d-inline-flex > button');
     expect(on_behalf.length).toBe(2);
     expect(on_behalf[0].closest('c-dropdown')).toBeNull();
 

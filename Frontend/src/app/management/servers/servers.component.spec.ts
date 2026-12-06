@@ -143,6 +143,21 @@ describe('ServersComponent (Docs/20 phase 6)', () => {
     expect(text).not.toContain('تست اتصال همین فرم');
     expect(fixture.nativeElement.querySelectorAll('input[id^="feature"]').length).toBe(component.feature_flags.length);
 
+    // Docs/38 pattern C: every field is a form-label above its form-control, no input-group label
+    const labels = modal.querySelectorAll('label.form-label');
+    expect(modal.querySelectorAll('c-input-group').length).toBe(0);
+    expect(labels.length).toBe(7); // name, ip, domain, realm, capacity, os, features
+    const name_input = modal.querySelector('input[id="serverName"]') as HTMLElement;
+    const name_label = labels[0] as HTMLElement;
+    expect(name_label.getAttribute('for')).toBe('serverName');
+    expect(name_label.getBoundingClientRect().bottom).toBeLessThanOrEqual(name_input.getBoundingClientRect().top);
+
+    // Docs/38 phase 4 (D4): the create form's block hints render as callouts —
+    // the capacity hint and the config-after-create note
+    const callouts = modal.querySelectorAll('c-callout');
+    expect(callouts.length).toBe(2);
+    expect(callouts[0]!.classList).toContain('callout-secondary');
+
     component.feature_state[ServerFeature.Xui] = true;
     fixture.detectChanges();
     expect(fixture.nativeElement.textContent).toContain('سقف تعداد کاربر');
@@ -185,7 +200,7 @@ describe('ServersComponent (Docs/20 phase 6)', () => {
     expect(fieldRect.top).toBeGreaterThanOrEqual(contentRect.top);
 
     body.scrollTop = body.scrollHeight;
-    const hints = modal.querySelectorAll('small.text-body-secondary');
+    const hints = modal.querySelectorAll('c-callout');
     const hint = hints[hints.length - 1]!.getBoundingClientRect();
 
     expect(hint.bottom).toBeLessThanOrEqual(contentRect.bottom + 2);
@@ -247,6 +262,16 @@ describe('ServersComponent (Docs/20 phase 6)', () => {
 
   it('loads the server list', () => {
     fixture.detectChanges();
+
+    // Docs/38 phase 8: both lists use a card header; only the server list has a
+    // loading flag, so only its header spins, and neither table carries Material elevation
+    const el = fixture.nativeElement as HTMLElement;
+    const headers = el.querySelectorAll('c-card-header');
+    expect(headers.length).toBe(2);
+    expect(headers[0].querySelector('c-spinner')).toBeNull();
+    expect(headers[1].querySelector('c-spinner')).not.toBeNull();
+    expect(el.querySelector('.mat-elevation-z8')).toBeNull();
+
     flushList();
 
     expect(component.rows.length).toBe(1);
@@ -695,6 +720,8 @@ describe('ServersComponent (Docs/20 phase 6)', () => {
     expect(text).toContain('کانفیگ سرور');
     expect(text).toContain('مقدار •••••• یعنی همان راز ذخیره‌شده');
     expect(text).toContain('ذخیره‌شده: config/7.key');
+    // Docs/38 phase 4 (D4): the stored key is reported by a success-tinted callout
+    expect(modal.querySelectorAll('c-callout.callout-success').length).toBe(1);
     expect(text).toContain('حذف کلید');
     expect(text).toContain('ذخیره‌ی کانفیگ');
     // ngModel writes the model into the DOM after a microtask
@@ -719,7 +746,7 @@ describe('ServersComponent (Docs/20 phase 6)', () => {
     let modal: HTMLElement = fixture.nativeElement.querySelector('c-modal.server-config');
 
     expect(modal.textContent).toContain('بدون کلید');
-    expect(modal.querySelector('.alert-warning')).toBeNull();
+    expect(modal.querySelector('.callout-warning')).toBeNull();
 
     // Docs/20 D6: stored but unreadable → re-enter it here
     openConfig({ hasConfig: true, hasSshKey: false, config: null });
@@ -730,7 +757,7 @@ describe('ServersComponent (Docs/20 phase 6)', () => {
     expect(component.transport).toBe(ServerTransport.Direct);
 
     modal = fixture.nativeElement.querySelector('c-modal.server-config');
-    expect((modal.querySelector('.alert-warning') as HTMLElement).textContent).toContain('قابل خواندن نیست');
+    expect((modal.querySelector('.callout-warning') as HTMLElement).textContent).toContain('قابل خواندن نیست');
     expect((modal.querySelector('textarea') as HTMLTextAreaElement).value).toBe('');
   });
 

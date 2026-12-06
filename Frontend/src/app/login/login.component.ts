@@ -62,6 +62,7 @@ import {
 })
 export class LoginComponent {
   readonly icons = ICON_SUBSET;
+  readonly statusColor = MessageService.getStatusCode;
   readonly redirect: string;
   isValidated = false;
   busy = false;
@@ -138,10 +139,6 @@ export class LoginComponent {
         setTimeout(() => this.router.navigateByUrl(this.redirect), 1000);
       }
     });
-  }
-
-  getColor(code: ResultStatus) {
-    return MessageService.getStatusCode(code);
   }
 
   private showCaptcha(): void {

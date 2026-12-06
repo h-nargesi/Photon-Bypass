@@ -42,6 +42,15 @@ describe('MessageService', () => {
     expect(registered.addToast).not.toHaveBeenCalled();
   });
 
+  it('maps every ResultStatus onto one CoreUI color', () => {
+    expect(MessageService.getStatusCode(ResultStatus.info)).toBe('info');
+    expect(MessageService.getStatusCode(ResultStatus.success)).toBe('success');
+    expect(MessageService.getStatusCode(ResultStatus.warning)).toBe('warning');
+    expect(MessageService.getStatusCode(ResultStatus.error)).toBe('danger');
+    expect(MessageService.getStatusCode(ResultStatus.serverFatal)).toBe('danger');
+    expect(MessageService.getStatusCode(ResultStatus.uiFatal)).toBe('danger');
+  });
+
   it('unregistering a different instance keeps the registered one', () => {
     const registered = toaster();
     service.registerToaster(registered);

@@ -60,6 +60,7 @@ import { ForgotPasswordService } from './forgot-password.service';
 })
 export class ForgotPasswordComponent {
   readonly icons = ICON_SUBSET;
+  readonly statusColor = MessageService.getStatusCode;
   readonly form!: FormGroup;
 
   isValidated = false;
@@ -107,10 +108,6 @@ export class ForgotPasswordComponent {
         setTimeout(() => this.router.navigate(['login']), 1000);
       }
     });
-  }
-
-  getColor(code: ResultStatus) {
-    return MessageService.getStatusCode(code);
   }
 
   private showCaptcha(): void {

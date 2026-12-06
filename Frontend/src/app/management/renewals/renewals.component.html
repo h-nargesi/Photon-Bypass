@@ -1,15 +1,28 @@
 <c-card>
-  <c-card-header>{{ "management.renewals.title" | translate }}</c-card-header>
-  <c-card-body>
-    <div class="d-flex gap-2 mb-3">
-      <input cFormControl class="ltr" [(ngModel)]="username" (keyup.enter)="reload()" />
-      <select cFormControl [(ngModel)]="sort" (ngModelChange)="reload()">
+  <c-card-header class="d-flex flex-wrap align-items-center gap-2">
+    <h3 class="me-auto mb-0">{{ "management.renewals.title" | translate }}</h3>
+    <c-input-group>
+      <input cFormControl class="ltr" type="text" [(ngModel)]="username"
+        [placeholder]="'management.renewals.filter' | translate" (keyup.enter)="reload()" />
+      <span cInputGroupText class="pointer" (click)="reload()">
+        <svg [cIcon]="icons.cilMagnifyingGlass"></svg>
+      </span>
+    </c-input-group>
+    <c-input-group>
+      <span cInputGroupText>{{ "management.renewals.sort" | translate }}</span>
+      <select cSelect [(ngModel)]="sort" (ngModelChange)="reload()">
         @for (key of sorts; track key) {
           <option [value]="key">{{ "management.renewals.columns." + key | translate }}</option>
         }
       </select>
-    </div>
-    <table mat-table [dataSource]="rows" class="w-100">
+    </c-input-group>
+    @if (loading) {
+      <c-spinner size="sm"></c-spinner>
+    }
+  </c-card-header>
+  <c-card-body>
+    <div class="renewals-table">
+      <table mat-table [dataSource]="rows">
       <ng-container matColumnDef="username">
         <th mat-header-cell *matHeaderCellDef>{{ "management.renewals.columns.username" | translate }}</th>
         <td mat-cell *matCellDef="let row">{{ row.username }}</td>
@@ -40,6 +53,14 @@
       </ng-container>
       <tr mat-header-row *matHeaderRowDef="columns"></tr>
       <tr mat-row *matRowDef="let row; columns: columns"></tr>
-    </table>
+      <tr class="mat-row" *matNoDataRow>
+        <td class="mat-cell" [colSpan]="columns.length">
+          @if (!loading) {
+            {{ "management.renewals.messages.no-rows" | translate }}
+          }
+        </td>
+      </tr>
+      </table>
+    </div>
   </c-card-body>
 </c-card>

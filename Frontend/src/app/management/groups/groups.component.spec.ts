@@ -44,6 +44,10 @@ describe('GroupsComponent', () => {
 
     expect(component.rows.length).toBe(1);
     expect(component.rows[0].isSystem).toBeTrue();
+
+    // Docs/38 phase 4 (D4): the page hint renders as a neutral callout
+    expect(fixture.nativeElement.querySelector('c-callout.callout-secondary')?.textContent)
+      .toContain('گروه فقط برای ادمین است');
   });
 
   it('saves a new group without a threshold', () => {
@@ -102,5 +106,26 @@ describe('GroupsComponent', () => {
     component.askRemove(component.rows[0]);
 
     expect(component.confirm_visible).toBeFalse();
+  });
+
+  it('wraps the table, spins in the header while loading, and shows the empty row only afterwards (Docs/38 phase 7)', () => {
+    fixture.detectChanges();
+    const el = fixture.nativeElement as HTMLElement;
+    expect(el.querySelector('c-card-header c-spinner')).not.toBeNull();
+    expect(el.textContent).not.toContain('گروهی ثبت نشده است.');
+
+    flushList();
+    fixture.detectChanges();
+    expect(el.querySelector('c-card-header c-spinner')).toBeNull();
+    expect(el.querySelector('div.groups-table table')).not.toBeNull();
+    expect(el.querySelector('.mat-elevation-z8')).toBeNull();
+
+    component.reload();
+    fixture.detectChanges();
+    http.expectOne(req => req.method === 'GET' && req.url === '/api/user-group/list')
+      .flush({ code: 200, data: [] }, { status: 200, statusText: 'OK' });
+    fixture.detectChanges();
+    expect(el.querySelector('c-card-header c-spinner')).toBeNull();
+    expect(el.textContent).toContain('گروهی ثبت نشده است.');
   });
 });

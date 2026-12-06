@@ -1,5 +1,5 @@
 .choice-card {
-  --choice-tint: #3c4b64;
+  --choice-tint: var(--cui-dark, #212631);
 
   min-width: min(10rem, 100%);
   max-width: 16rem;

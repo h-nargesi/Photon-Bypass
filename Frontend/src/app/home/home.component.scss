@@ -22,7 +22,7 @@
   }
 
   .caption {
-    background-color: #0003;
+    background-color: rgba(0, 0, 0, 0.2);
     padding: 0.7rem 0;
     text-transform: uppercase;
     font-weight: 900;
@@ -42,7 +42,7 @@
     display: block;
     padding: 0.7rem 2rem;
     margin: 30px auto 60px;
-    background-color: #478ac9;
+    background-color: var(--cui-primary);
     color: white;
     text-transform: uppercase;
     text-decoration: none;
@@ -66,7 +66,7 @@
     .slogan-svg {
       margin: 2rem;
       max-width: 5.5rem;
-      fill: #db545a;
+      fill: var(--cui-danger);
     }
 
     .slogan-svg-link {
@@ -84,20 +84,20 @@
 
   p,
   span {
-    color: #666;
+    color: var(--cui-secondary-color);
     display: block;
   }
 
   a {
-    color: black;
+    color: var(--cui-body-color);
     text-decoration: none;
     padding-bottom: 3pt;
-    border-bottom: 2px solid #db545a;
+    border-bottom: 2px solid var(--cui-danger);
   }
 }
 
 footer {
   min-height: 7rem;
-  background-color: #444;
-  color: #eee;
+  background-color: var(--cui-dark, #212631);
+  color: var(--cui-light, #f3f4f7);
 }

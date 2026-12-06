@@ -69,6 +69,12 @@ describe('ReceiptsComponent (Docs/15 review phase)', () => {
 
     expect(component.filter).toBe(ReceiptFilter.Verifying);
     expect(service.receipts).toHaveBeenCalledWith(ReceiptFilter.Verifying, 1);
+
+    // Docs/38 phase 8: the filter select lives in the card header; the hint stays in the body
+    const el = fixture.nativeElement as HTMLElement;
+    expect(el.querySelector('c-card-header select')).not.toBeNull();
+    expect(el.querySelector('c-card-body c-callout')).not.toBeNull();
+    expect(el.querySelector('.mat-elevation-z8')).toBeNull();
     expect(component.rows).toEqual([row]);
     expect(component.total).toBe(1);
     expect(component.filterTitle(ReceiptFilter.All)).toBe('همه');

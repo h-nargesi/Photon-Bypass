@@ -19,6 +19,7 @@ yarn install
 yarn start     # ng serve با proxy به :5226
 yarn build     # تولید
 yarn test      # Karma/Jasmine
+yarn check-theme  # گارد hex خام و کلاس مردهٔ bg-light- (Docs/38 D8)
 ```
 
 Proxy در `Frontend/proxy.conf.json`: مسیر `/api` → `http://localhost:5226` (هدف بک‌اند Portal).
@@ -97,6 +98,10 @@ flowchart LR
 - **کش پروفایل**: `UserService` هرگز یک load ناموفق را کش نمی‌کند؛ فراخوان بعدی دوباره درخواست می‌زند.
 - **لچ redirect روی 401** (`ApiBaseService.is_logout`): فقط با یک session پذیرفته‌شده (لاگین موفق یا probe موفق — `rearmOnSuccess`) یا logout صریح دوباره مسلح می‌شود؛ رسیدن به صفحه‌ی لاگین آن را تغییر نمی‌دهد (Docs/14 H11).
 - **آبجکت options**: همیشه داخل فراخوان ساخته شود (`{ show_message: … }`)، نه به‌صورت ثابت مشترک — سرویس پایه `result`/`service` را داخل همان آبجکت می‌نویسد.
+
+## الگوهای CoreUI (Docs/38)
+
+صفحات ورود/ثبت‌نام/بازیابی فیلد را با `c-input-group` و آیکون و placeholder می‌سازند. مودال‌های ادمین لیبل `cLabel` را بالای `cFormControl` در گرید `row g-3` می‌گذارند. input-group فقط برای آیکون، واحد، پیشوند/پسوند و اکشن است. hint بلوکی `c-callout` است، سوییچ حالت `btn-check`، بولی `form-switch`، و رنگ از متغیر `--cui-*` (hex خام فقط در `_theme.scss` و رنگ برند). پوستهٔ جدول‌های ادمین یک `c-card-header` با عنوان و spinner است، بدون `mat-elevation-z8`. جزئیات و انحراف‌ها در Docs/38.
 
 ## Design references
 

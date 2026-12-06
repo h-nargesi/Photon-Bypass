@@ -90,16 +90,20 @@
                     @if (invoice.payable > 0) {
                     <div class="p-3 border rounded">
                         <h6>{{ 'payment.receipt.title' | translate }}</h6>
-                        <div class="btn-group mb-3" role="group">
-                            <button cButton [color]="receipt_mode === receipt_modes.File ? 'primary' : 'secondary'" type="button"
-                                (click)="receipt_mode = receipt_modes.File">
+                        <c-button-group class="mb-3">
+                            <input type="radio" class="btn-check" name="receiptMode" [value]="receipt_modes.File"
+                                id="receipt-mode-file" autocomplete="off" [(ngModel)]="receipt_mode" />
+                            <label cButton cFormCheckLabel for="receipt-mode-file"
+                                [color]="receipt_mode === receipt_modes.File ? 'primary' : 'secondary'">
                                 {{ 'payment.receipt.file' | translate }}
-                            </button>
-                            <button cButton [color]="receipt_mode === receipt_modes.Text ? 'primary' : 'secondary'" type="button"
-                                (click)="receipt_mode = receipt_modes.Text">
+                            </label>
+                            <input type="radio" class="btn-check" name="receiptMode" [value]="receipt_modes.Text"
+                                id="receipt-mode-text" autocomplete="off" [(ngModel)]="receipt_mode" />
+                            <label cButton cFormCheckLabel for="receipt-mode-text"
+                                [color]="receipt_mode === receipt_modes.Text ? 'primary' : 'secondary'">
                                 {{ 'payment.receipt.text' | translate }}
-                            </button>
-                        </div>
+                            </label>
+                        </c-button-group>
                         @if (receipt_mode === receipt_modes.File) {
                         <input cFormControl type="file" accept=".jpg,.jpeg,.png,.webp" (change)="onFileChange($event)"
                             [disabled]="busy" />
