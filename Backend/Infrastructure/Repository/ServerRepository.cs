@@ -110,24 +110,24 @@ class ServerRepository(LocalDbContext context, IMemoryCache cache, IServerConfig
             .ToList();
     }
 
-    public Task<List<ServerEntity>> GetAllActiveRadius()
+    public async Task<List<ServerEntity>> GetAllActiveRadius()
     {
-        return cache.GetOrCreateAsync(nameof(GetAllActiveRadius), async entry =>
+        return (await cache.GetOrCreateAsync(nameof(GetAllActiveRadius), async entry =>
         {
             entry.AbsoluteExpirationRelativeToNow = RadiusCacheDuration;
 
             return await LoadAllActiveRadius();
-        });
+        }))!;
     }
 
-    public Task<List<ServerEntity>> GetActiveRadiusInRealmOrAll(int? realm_id)
+    public async Task<List<ServerEntity>> GetActiveRadiusInRealmOrAll(int? realm_id)
     {
-        return cache.GetOrCreateAsync($"{nameof(GetActiveRadiusInRealmOrAll)}:{realm_id}", async entry =>
+        return (await cache.GetOrCreateAsync($"{nameof(GetActiveRadiusInRealmOrAll)}:{realm_id}", async entry =>
         {
             entry.AbsoluteExpirationRelativeToNow = RadiusCacheDuration;
 
             return await LoadActiveRadiusInRealmOrAll(realm_id);
-        });
+        }))!;
     }
 
     private async Task<List<ServerEntity>> LoadAllActiveRadius()

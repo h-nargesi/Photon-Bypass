@@ -43,7 +43,7 @@ flowchart LR
 | `Docs/` | **This documentation set** (generated, agent-focused) |
 | `Scripts/` | First-release deploy script (`deploy.sh`: ordered DB install + `DeployCli` admin bootstrap); logs under `Scripts/logs/` (gitignored) |
 
-> Note: `Backend/Administration/` exists on disk but is **not** part of the solution (orphan folder, empty controllers). `Backend/Tik4net/` holds the vendored `tik4net` library (solution folder `Tik4net`), not `ThirdParty/`.
+> Note: `Backend/Administration/` exists on disk but is **not** part of the solution (orphan folder, empty controllers). `Backend/Tik4net/` holds the vendored `tik4net` library (solution folder `Tik4net`), not `ThirdParty/`; `Tik4net/tik4net.tests` (the upstream MSTest integration tests — they compile against MSTest and need the live router of their `App.config`) is likewise an orphan folder kept out of the solution, so the solution build stays green.
 
 ---
 

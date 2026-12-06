@@ -81,7 +81,7 @@ class EmailHandler(IOptions<EmailOptions> options, EmailSendLimiter send_limiter
             Subject = message.Subject,
         };
 
-        mime.From.Add(new MailboxAddress(options.FullName, options.Address));
+        mime.From.Add(new MailboxAddress(options.FullName, options.Address!));
         mime.To.Add(new MailboxAddress(message.ToName, message.ToAddress));
 
         var alternative = new Multipart("alternative");

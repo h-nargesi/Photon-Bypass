@@ -982,9 +982,9 @@ class PlanApplication(
         }
     }
 
-    private Task<PanelUserEntity> GetOwner(VpnAccountEntity account)
+    private async Task<PanelUserEntity> GetOwner(VpnAccountEntity account)
     {
-        return PanelUserRepo.Value.GetActiveUser(account.UserId)
+        return await PanelUserRepo.Value.GetActiveUser(account.UserId)
                ?? throw new UserException("کاربر پیدا نشد!", $"Owner not found or inactive: id={account.UserId}");
     }
 

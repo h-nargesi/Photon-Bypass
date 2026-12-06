@@ -160,7 +160,7 @@ namespace tik4net.Api
 
                 try
                 {
-                    sslStream.AuthenticateAsClientAsync(host, null, SslProtocols.Tls, false).GetAwaiter().GetResult();
+                    sslStream.AuthenticateAsClientAsync(host, null, SslProtocols.None, false).GetAwaiter().GetResult();
                 }
                 catch(AuthenticationException ex)
                 {
