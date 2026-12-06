@@ -23,7 +23,7 @@
               <p class="text-body-secondary">{{ `register.${isEdit ? 'edit' : 'new'}-caption` | translate }}</p>
 
                 <!-- RESULT -->
-                <c-alert *ngIf="result" [color]="getColor(result.status())">{{ result.message }}</c-alert>
+                <c-alert *ngIf="result" [color]="statusColor(result.status())">{{ result.message }}</c-alert>
 
               <!-- USERNAME -->
               <c-input-group class="mb-3 ltr" [ngClass]="isEdit ? [] : [ 'has-validation' ]"

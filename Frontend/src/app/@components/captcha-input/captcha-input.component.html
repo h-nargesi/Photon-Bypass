@@ -1,5 +1,5 @@
 <!-- RESULT (the host page is a top-level route: no toaster, shown inline) -->
-<c-alert *ngIf="result" [color]="getColor(result.status())" class="mt-2">
+<c-alert *ngIf="result" [color]="statusColor(result.status())" class="mt-2">
   {{ result.message }}
   <button cButton type="button" color="secondary" size="sm" class="ms-2" (click)="refresh()"
     [disabled]="busy" [title]="prefix + '.captcha.refresh' | translate">

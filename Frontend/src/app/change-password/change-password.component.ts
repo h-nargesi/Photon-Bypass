@@ -70,6 +70,7 @@ import { ChangePasswordService } from './change-password.service';
 })
 export class ChangePasswordComponent {
   readonly icons = ICON_SUBSET;
+  readonly statusColor = MessageService.getStatusCode;
   readonly form!: FormGroup;
   readonly ValidatorValues = {
     password: {
@@ -198,10 +199,6 @@ export class ChangePasswordComponent {
 
   private captcha_headers(): Record<string, string> | undefined {
     return this.captcha_required ? this.captcha_input?.headers() : undefined;
-  }
-
-  getColor(code: ResultStatus) {
-    return MessageService.getStatusCode(code);
   }
 
   private onValidate() {
