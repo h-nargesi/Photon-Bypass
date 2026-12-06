@@ -35,6 +35,8 @@ public static class ServiceFactory
         builder.Services.AddLazyTransient<IConnectionApplication, ConnectionApplication>();
         builder.Services.AddLazyTransient<IPlanApplication, PlanApplication>();
         builder.Services.AddLazyTransient<IPlanUsageReader, PlanUsageReader>();
+        // Docs/39 D7: the hourly first-auth activation read-back
+        builder.Services.AddLazyTransient<IFirstAuthActivationSync, FirstAuthActivationSync>();
         builder.Services.AddLazyTransient<IBillingApplication, BillingApplication>();
         builder.Services.AddLazyTransient<IWalletApplication, WalletApplication>();
         builder.Services.AddLazyTransient<IReceiptReviewApplication, ReceiptReviewApplication>();

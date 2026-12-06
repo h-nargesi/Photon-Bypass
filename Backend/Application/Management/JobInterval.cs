@@ -1,4 +1,5 @@
 using Microsoft.Extensions.DependencyInjection;
+using PhotonBypass.Application.Plan;
 using PhotonBypass.Domain.Account;
 using PhotonBypass.Domain.Account.Model;
 using PhotonBypass.Domain.Management;
@@ -30,6 +31,22 @@ public class JobInterval(IServiceProvider service_provider) : IJob
         catch (Exception error)
         {
             Log.Error(error, "UpdateTrafficData failed; the rest of JobInterval continues.");
+        }
+
+        // Docs/39 D7: the first-auth activation read-back corrects the pending
+        // renewals whose router profile started; a failure never stops the hour
+        using (var scope_activation = service_provider.CreateScope())
+        {
+            var activation_sync = scope_activation.ServiceProvider.GetRequiredService<IFirstAuthActivationSync>();
+
+            try
+            {
+                await activation_sync.Run();
+            }
+            catch (Exception error)
+            {
+                Log.Error(error, "FirstAuthActivationSync failed; the rest of JobInterval continues.");
+            }
         }
 
         var plan_state_repo = scope_main.ServiceProvider.GetRequiredService<IPlanStateRepository>();

@@ -112,4 +112,34 @@ public class SessionRadiusSyncService(
 
         return [..loaded_data_list_group.SelectMany(list => list)];
     }
+
+    public async Task<List<FirstAuthEndTimesBinding>> GetFirstAuthEndTimes(int realm_id, IEnumerable<FirstAuthQuery> queries)
+    {
+        var query_list = queries.ToList();
+
+        if (query_list.Count == 0) return [];
+
+        var radius_list = await ServerRepo.Value.GetActiveRadiusInRealmOrAll(realm_id);
+
+        if (radius_list.Count <= 0)
+        {
+            Log.Warning("No radius server found for realm-id: ({0})", realm_id);
+            return [];
+        }
+
+        var observed_list = await radius_list.RunJob(radius =>
+        {
+            var sync = ResolveSync(radius);
+            return sync == null
+                ? Task.FromResult(new List<FirstAuthEndTimesBinding>())
+                : sync.Value.GetFirstAuthEndTimes(radius, query_list);
+        });
+
+        // one row per username: the same profile twin resolves on every server of
+        // the realm, so the newest observed end-time is the router's answer
+        return [.. observed_list
+            .SelectMany(bindings => bindings)
+            .GroupBy(binding => binding.Username)
+            .Select(group => group.OrderByDescending(binding => binding.EndTime).First())];
+    }
 }

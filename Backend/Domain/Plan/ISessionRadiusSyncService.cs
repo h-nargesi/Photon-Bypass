@@ -15,4 +15,11 @@ public interface ISessionRadiusSyncService
 
     Task<List<TrafficDataBinding>> GetTrafficData(IReadOnlyCollection<ServerEntity> radius_list,
         Dictionary<int, DateTime?> indexes);
+
+    /// <summary>
+    /// Reads the router's <c>user-profile.end-time</c> for the pending
+    /// first-auth renewals of one realm (Docs/39 D7) — the activation
+    /// read-back the hourly job corrects the renewals from.
+    /// </summary>
+    Task<List<FirstAuthEndTimesBinding>> GetFirstAuthEndTimes(int realm_id, IEnumerable<FirstAuthQuery> queries);
 }

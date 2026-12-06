@@ -119,6 +119,50 @@ public class SessionRadiusSyncUserManagerService(
             .ToList();
     }
 
+    public async Task<List<FirstAuthEndTimesBinding>> GetFirstAuthEndTimes(ServerEntity radius, IEnumerable<FirstAuthQuery> queries)
+    {
+        var query_list = queries
+            .Where(query => !string.IsNullOrEmpty(query.Username) && InjectionRegex.Username().Match(query.Username).Success)
+            .ToList();
+
+        if (query_list.Count == 0) return [];
+
+        // a read, like the hourly traffic scan: it queues behind the dashboard
+        // reads and takes the per-server token without a cap
+        using var token = await synchronization.GetToken(radius.Name);
+        using var connection = await handler.ConnectTo(radius);
+
+        var result = new List<FirstAuthEndTimesBinding>();
+
+        foreach (var query in query_list)
+        {
+            // Docs/39 D7: one exact profile row — by user and the deterministic
+            // profile name, never a date filter (the API date literal selects
+            // nothing on 7.20.6, Docs/27 F5)
+            var profile_name = UserManagerHelper.ProfileNameOf(query.Days, query.TrafficBytes, query.Rate, query.Burst, first_auth: true);
+
+            var rows = connection.LoadList<UserProfileModel>(
+                TikParam.Equal<UserProfileModel>(nameof(UserProfileModel.Username), query.Username),
+                TikParam.Equal<UserProfileModel>(nameof(UserProfileModel.Profile), profile_name));
+
+            // the waiting row answers the literal not-yet-running (Docs/39 §probe):
+            // EndTime is the raw string and only a parsed date means the
+            // activation happened
+            var end_time = rows.Select(row => row.EndTimeAsDate()).FirstOrDefault(date => date.HasValue);
+
+            if (end_time.HasValue)
+            {
+                result.Add(new FirstAuthEndTimesBinding
+                {
+                    Username = query.Username,
+                    EndTime = end_time.Value,
+                });
+            }
+        }
+
+        return result;
+    }
+
     private async Task<ResourceSynchronization.Token> ReadToken(string name)
     {
         try

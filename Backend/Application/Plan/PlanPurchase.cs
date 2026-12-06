@@ -103,13 +103,34 @@ class PlanPurchase(
         var package = await calculator.CalculatePackage(plan.Id, plan.CalculatorCode, input);
 
         // a constrained axis takes the client's value, an open one the calculator's (Docs/29)
-        return package with
+        var quote = package with
         {
             Connections = connections_set ? users : package.Connections,
             Days = days_set ? days : package.Days,
             TrafficBytes = traffic_set ? traffic : package.TrafficBytes,
             Bandwidth = bandwidth_set ? bandwidth : package.Bandwidth,
+            // Docs/39 D3: host-stamped from the plan row, never a script output
+            StartsOnFirstAuth = plan.StartsOnFirstAuth,
+            ActivationDeadlineDays = plan.ActivationDeadlineDays,
         };
+
+        // Docs/39 D11: a first-auth plan without a time window is a contract break
+        if (quote.StartsOnFirstAuth)
+        {
+            if (quote.Days is null)
+            {
+                throw new UserException("پلن «شروع با اولین اتصال» باید مدت زمان محدود داشته باشد!",
+                    $"A first-auth plan must quote a finite Days axis: plan={plan.Id}, group={plan.GroupCode}");
+            }
+
+            if (quote.ActivationDeadlineDays is not short deadline || deadline < 1)
+            {
+                throw new UserException("مهلت فعال‌سازی این پلن معتبر نیست!",
+                    $"A first-auth plan must carry an activation deadline: plan={plan.Id}, deadline={quote.ActivationDeadlineDays}");
+            }
+        }
+
+        return quote;
     }
 
     /// <summary>An axis is constrained only when both of its limits are set; the table's CHECKs keep the pair whole.</summary>

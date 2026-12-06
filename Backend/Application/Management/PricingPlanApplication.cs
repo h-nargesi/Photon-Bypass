@@ -91,6 +91,8 @@ class PricingPlanApplication(
                 CalculatorCode = plan.CalculatorCode,
                 Active = plan.Active,
                 IsSystem = plan.Name == PricingPlanEntity.WebsiteName,
+                StartsOnFirstAuth = plan.StartsOnFirstAuth,
+                ActivationDeadlineDays = plan.ActivationDeadlineDays,
                 DaysBase = plan.DaysBase,
                 DaysCeiling = plan.DaysCeiling,
                 TrafficBase = plan.TrafficBase,
@@ -141,6 +143,7 @@ class PricingPlanApplication(
         Calculator.Value.ValidateScript(code);
 
         EnsureAxisPairs(model);
+        EnsureFirstAuthDeadline(model);
         var realm_ids = await EnsureRealms(model);
 
         PricingPlanEntity plan;
@@ -155,6 +158,8 @@ class PricingPlanApplication(
             plan.Description = description;
             plan.CalculatorCode = code;
             plan.Active = model.Active;
+            plan.StartsOnFirstAuth = model.StartsOnFirstAuth;
+            plan.ActivationDeadlineDays = model.ActivationDeadlineDays;
             plan.DaysBase = model.DaysBase;
             plan.DaysCeiling = model.DaysCeiling;
             plan.TrafficBase = model.TrafficBase;
@@ -198,6 +203,8 @@ class PricingPlanApplication(
                 Description = description,
                 CalculatorCode = code,
                 Active = model.Active,
+                StartsOnFirstAuth = model.StartsOnFirstAuth,
+                ActivationDeadlineDays = model.ActivationDeadlineDays,
                 DaysBase = model.DaysBase,
                 DaysCeiling = model.DaysCeiling,
                 TrafficBase = model.TrafficBase,
@@ -357,6 +364,22 @@ class PricingPlanApplication(
         {
             throw new UserException($"محدودهٔ {axis_title} پلن نامعتبر است!",
                 $"Invalid {axis_name} axis pair: base={@base}, ceiling={ceiling} (Docs/33).");
+        }
+    }
+
+    /// <summary>
+    /// Docs/39 D2: the friendly twin of <c>CK_PricingPlan_FirstAuth</c> — a
+    /// first-auth plan carries an activation deadline of 1..365 days. The
+    /// message names the rule; the table's CHECK stays the backstop.
+    /// </summary>
+    private static void EnsureFirstAuthDeadline(SavePricingPlanModel model)
+    {
+        if (!model.StartsOnFirstAuth) return;
+
+        if (model.ActivationDeadlineDays is not short days || days < 1 || days > 365)
+        {
+            throw new UserException("پلن «شروع با اولین اتصال» باید مهلت فعال‌سازی بین ۱ تا ۳۶۵ روز داشته باشد!",
+                $"A first-auth plan needs an activation deadline of 1..365 days (Docs/39 D2): {model.ActivationDeadlineDays}");
         }
     }
 

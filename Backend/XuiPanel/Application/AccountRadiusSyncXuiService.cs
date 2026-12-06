@@ -59,6 +59,15 @@ public class AccountRadiusSyncXuiService(
 
     public async Task SyncUserAndActive(ServerEntity radius, VpnAccountEntity account, RenewalEntity renewal)
     {
+        // Docs/39 D9 (IDEAS 7): the x-ui data plane has no first-auth semantics —
+        // the issue-time guard keeps such plans off x-ui realms, and this throw
+        // is the last line of defense for one that slipped through
+        if (renewal.FirstAuth)
+        {
+            throw new UserException("پلن «شروع با اولین اتصال» روی سرورهای x-ui پشتیبانی نمی‌شود!",
+                $"The x-ui adapter refuses a first-auth renewal (Docs/39 D9): server={radius.Name}, user={account.Username}, renewal={renewal.Id}");
+        }
+
         var uuid = string.IsNullOrEmpty(account.VpnPassword)
             ? Guid.NewGuid().ToString()
             : account.VpnPassword;

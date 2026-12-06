@@ -36,6 +36,16 @@ public sealed record PlanQuote
     /// means no burst, and a set burst needs its base.
     /// </summary>
     public required int? BandwidthBurst { get; init; }
+
+    /// <summary>
+    /// First-auth lifecycle (Docs/39 D3): host-stamped from the plan row like
+    /// <see cref="PlanId"/> — never a script output, so the Roslyn contract of
+    /// existing scripts is untouched.
+    /// </summary>
+    public bool StartsOnFirstAuth { get; init; }
+
+    /// <summary>Activation deadline in days (Docs/39 D1); set when <see cref="StartsOnFirstAuth"/>.</summary>
+    public short? ActivationDeadlineDays { get; init; }
 }
 
 /// <summary>
