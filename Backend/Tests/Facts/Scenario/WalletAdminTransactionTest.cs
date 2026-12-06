@@ -68,7 +68,9 @@ public class WalletAdminTransactionTest(ProgramLevelInitializer.Factory factory)
     {
         var target = "wal_target04";
 
-        await InsertAccount(target, PanelUserType.Customer);
+        // an ownerless dependent (Docs/40 D2): the D6 self-view refusal below
+        // must come from the type, not from a missing manager
+        await InsertAccount(target, PanelUserType.Dependent);
         await Login("admin", "admin");
 
         await WalletAdjust(target, (short)BalanceDirection.Credit, 2_000, "کیف پول اولیه");
