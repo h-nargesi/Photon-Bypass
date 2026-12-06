@@ -30,6 +30,14 @@ internal static class FakeNasProbe
 
     public static readonly TimeSpan TargetRead = TimeSpan.FromSeconds(20);
 
+    /// <summary>
+    /// A planted session table is removed with one RouterOS <c>remove [find]</c>.
+    /// The panel command timeout is 30s; after the probe's own full-table scans
+    /// that remove outlasts it, and cancelling the command leaves rows behind.
+    /// The session probe already budgets ten minutes for this class of command.
+    /// </summary>
+    public static readonly TimeSpan SessionRemoveTimeout = TimeSpan.FromMinutes(10);
+
     /// <summary>A planted table: the rows it holds and what the seeding cost.</summary>
     public sealed record Planted(int Rows, FakeNasSessions.Report Calibration, FakeNasSessions.Report Rest, double CalibrationReadMilliseconds);
 
@@ -84,7 +92,8 @@ internal static class FakeNasProbe
         var users_regex = ConsoleRegex(FakeNasRouter.UserPrefix);
 
         await GuardAsync("stop_open_rows", () => sessions.StopOpenAsync(), line);
-        await GuardAsync("remove_sessions", () => TestVmAdmin.Run(vmKey, $"{SessionMenu} remove [find where nas-ip-address={nas}]"), line);
+        await GuardAsync("remove_sessions", () => TestVmAdmin.Run(
+            vmKey, $"{SessionMenu} remove [find where nas-ip-address={nas}]", SessionRemoveTimeout), line);
         await GuardAsync("remove_router_entry", () => FakeNasRouter.RemoveAsync(vmKey), line);
         await GuardAsync("remove_users", () => FakeNasRouter.RemoveUsersAsync(scope, router, users), line);
 

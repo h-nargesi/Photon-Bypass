@@ -30,7 +30,11 @@ class SshHandlerMoq : Mock<ISshHandler>, IUnitLevelService
             command.StartsWith("/certificate export-certificate"))
             return "some data";
 
-        else if (command.StartsWith(":put [/file get"))
+        // the export path waits for the router to flush the files (MikrotikDirectService)
+        if (command.StartsWith(":delay"))
+            return string.Empty;
+
+        if (command.StartsWith(":put [/file get"))
             return KeyCode;
 
         throw new NotImplementedException();

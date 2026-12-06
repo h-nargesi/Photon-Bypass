@@ -23,7 +23,7 @@ public class SessionRadiusTest : UnitLevelServiceInitializer
         scope.ServiceProvider.GetRequiredService<Tik4NetHandlerMoq>().OnExecute += (command_text, parameters) =>
             executed.Enqueue((command_text, parameters));
 
-        // Server3 carries four User3 sessions in the fixture
+        // Server3 carries every User3 row in the fixture, closed and open
         var radius = new ServerEntity { Id = 3, Name = "Server3" };
 
         await scope.ServiceProvider
@@ -34,9 +34,11 @@ public class SessionRadiusTest : UnitLevelServiceInitializer
         // under /user-manager/session, a bare one answers "no such command or directory"
         var commands = executed.Select(entry => entry.Command).ToArray();
 
-        Assert.Equal(4, commands.Length);
+        Assert.Equal(8, commands.Length);
         Assert.All(commands, command => Assert.Equal("/user-manager/session/close-session", command));
-        Assert.Equal(["*12", "*13", "*27", "*30"], executed.Select(entry => entry.Parameters.Single().Value).ToArray());
+        Assert.Equal(
+            ["*12", "*13", "*25", "*26", "*27", "*28", "*29", "*30"],
+            executed.Select(entry => entry.Parameters.Single().Value).ToArray());
     }
 
     [Fact]

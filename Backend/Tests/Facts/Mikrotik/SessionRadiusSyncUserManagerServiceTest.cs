@@ -142,12 +142,16 @@ public class SessionRadiusSyncUserManagerServiceTest
         {
             var mock = new Mock<ITik4NetHandler>();
 
-            // Yield so the service's synchronous API read blocks a pool thread, not the test thread.
+            // The service calls LoadList synchronously after ConnectTo. Task.Yield
+            // resumes inline on a thread-pool thread here, so that read blocked the
+            // test thread and the gate was never released. Queue the connection
+            // instead and keep the task incomplete until that work runs.
             mock.Setup(handler => handler.ConnectTo(It.IsAny<ServerEntity>()))
-                .Returns(async () =>
+                .Returns(() =>
                 {
-                    await Task.Yield();
-                    return Connection();
+                    var ready = new TaskCompletionSource<ITikConnection>(TaskCreationOptions.RunContinuationsAsynchronously);
+                    ThreadPool.UnsafeQueueUserWorkItem(_ => ready.TrySetResult(Connection()), null);
+                    return ready.Task;
                 });
 
             Handler = mock.Object;

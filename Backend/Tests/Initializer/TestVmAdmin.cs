@@ -14,11 +14,14 @@ internal static class TestVmAdmin
 {
     private static readonly ServerBridgeOptions Defaults = new();
 
-    public static async Task<SshCommandResult> Run(string vmKey, string command, CancellationToken ct = default)
+    public static Task<SshCommandResult> Run(string vmKey, string command, CancellationToken ct = default) =>
+        Run(vmKey, command, TimeSpan.FromSeconds(Defaults.SshCommandTimeoutSeconds), ct);
+
+    public static async Task<SshCommandResult> Run(string vmKey, string command, TimeSpan timeout, CancellationToken ct = default)
     {
         using var channel = await Open(vmKey, ct);
 
-        return channel.Execute(command, TimeSpan.FromSeconds(Defaults.SshCommandTimeoutSeconds));
+        return channel.Execute(command, timeout);
     }
 
     /// <summary>
