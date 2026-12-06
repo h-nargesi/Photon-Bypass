@@ -408,25 +408,39 @@ describe('ServersComponent (Docs/20 phase 6)', () => {
     expect(text).toContain('کانفیگ دارد');
     expect(text).toContain('کانفیگ سرور');
     expect(text).not.toContain('کلید خصوصی SSH'); // the key row is the config modal's
-    expect(text).toContain('تست اتصال همین فرم'); // the edit footer keeps the form test
+    expect(text).toContain('تست اتصال همین فرم'); // the edit body keeps the form test
     expect(text).toContain('ثبت و ادامه');
+
+    // the form test moved from the footer into the body: its own row beside the
+    // config button, separate from the chips row above (info row ≠ action row)
+    const footer = modal.querySelector('c-modal-footer') as HTMLElement;
+    const buttons = Array.from(modal.querySelectorAll<HTMLElement>('button'));
+    const config_button = buttons.find(button => button.textContent?.includes('کانفیگ سرور'));
+    const test_button = buttons.find(button => button.textContent?.includes('تست اتصال همین فرم'));
+    const chips_row = modal.querySelector('c-badge.bg-warning')?.closest('div.d-flex');
+
+    expect(footer.textContent).not.toContain('تست اتصال همین فرم');
+    expect(config_button?.closest('div.d-flex')).toBe(test_button?.closest('div.d-flex'));
+    expect(chips_row).not.toBe(test_button?.closest('div.d-flex'));
 
     // the chips carry their color: tunnel transport → warning, has-config → success
     const transport_chip = modal.querySelector('c-badge.bg-warning');
-    const config_chip = modal.querySelector('c-badge.text-bg-success');
+    const config_chip = modal.querySelector('c-badge.bg-success');
 
     expect(transport_chip?.textContent).toContain('تانل SSH (SshTunnel)');
     expect(config_chip?.textContent).toContain('کانفیگ دارد');
 
     // the row's config-less twin: no transport chip (there is no config to name one),
-    // and the no-config chip stays readable — text-bg-light, never white-on-light
+    // and the no-config chip stays readable — text-dark on bg-light, never white on light
     component.openEdit({ ...rows[0], hasConfig: false, transport: 'Direct' });
     fixture.detectChanges();
 
     expect(modal.textContent).toContain('بدون کانفیگ');
     expect(modal.querySelector('c-badge.bg-warning')).toBeNull();
     expect(modal.querySelector('c-badge.bg-secondary')).toBeNull();
-    expect(modal.querySelector('c-badge.text-bg-light')?.textContent).toContain('بدون کانفیگ');
+    const light_chip = modal.querySelector('c-badge.bg-light');
+    expect(light_chip?.textContent).toContain('بدون کانفیگ');
+    expect(light_chip?.classList.contains('text-dark')).toBeTrue();
   });
 
   it('the edit modal test posts the scalars against the stored config, and no config is ever sent', () => {
@@ -1107,7 +1121,7 @@ describe('ServersComponent (Docs/20 phase 6)', () => {
     http.expectNone(req => req.method === 'POST' && req.url.startsWith('/api/server/'));
   });
 
-  it('the list renders the has-config chip with a readable contrast: text-bg, never white on light', () => {
+  it('the list renders the has-config chip like the other table badges: bg-* with text-dark on light', () => {
     fixture.detectChanges();
     http
       .expectOne(req => req.method === 'GET' && req.url === '/api/server/list')
@@ -1120,15 +1134,19 @@ describe('ServersComponent (Docs/20 phase 6)', () => {
       .flush({ code: 200, data: [] }, OK);
     fixture.detectChanges();
 
-    // the no-config state uses CoreUI's contrast-aware text-bg-light (Docs/20 §8 D13 amendment)
-    const light = fixture.nativeElement.querySelector('c-badge.text-bg-light');
+    // the has-config chip follows the table's badge pattern ([color] → bg-*, like the
+    // status/os/feature chips); the no-config state carries text-dark so it never
+    // renders white on light (Docs/20 §8 D13 amendment, 2026-12-06)
+    const element = fixture.nativeElement as HTMLElement;
+    const badges = Array.from(element.querySelectorAll<HTMLElement>('c-badge'));
+    const light = badges.find(badge => badge.textContent?.includes('بدون کانفیگ'));
+    const success = badges.find(badge => badge.textContent?.includes('کانفیگ دارد'));
 
-    expect(light?.textContent).toContain('بدون کانفیگ');
-    expect(light?.classList.contains('text-bg-light')).toBeTrue();
-    expect(light?.classList.contains('bg-light')).toBeFalse();
+    expect(light?.classList.contains('bg-light')).toBeTrue();
+    expect(light?.classList.contains('text-dark')).toBeTrue();
+    expect(light?.classList.contains('text-bg-light')).toBeFalse();
 
-    const success = fixture.nativeElement.querySelector('c-badge.text-bg-success');
-
-    expect(success?.textContent).toContain('کانفیگ دارد');
+    expect(success?.classList.contains('bg-success')).toBeTrue();
+    expect(success?.classList.contains('text-bg-success')).toBeFalse();
   });
 });

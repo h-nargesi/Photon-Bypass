@@ -133,7 +133,7 @@
                 {{ "management.servers.columns.config" | translate }}
               </th>
               <td mat-cell *matCellDef="let row">
-                <c-badge [textBgColor]="row.hasConfig ? 'success' : 'light'">
+                <c-badge [color]="row.hasConfig ? 'success' : 'light'" [class]="row.hasConfig ? '' : 'text-dark'">
                   {{ (row.hasConfig ? "management.servers.has-config" : "management.servers.no-config") | translate }}
                 </c-badge>
               </td>
@@ -277,21 +277,28 @@
         </c-callout>
       } @else {
         <div class="col-12">
-          <div class="d-flex flex-wrap align-items-center gap-2 mb-1">
-            <span>{{ "management.servers.transport.label" | translate }}:</span>
-            @if (edit_row; as row) {
+          @if (edit_row; as row) {
+            <!-- the chips (info) and the buttons (actions) are separate rows: a <br>
+                 never breaks a d-flex row, so the split needs two flex containers -->
+            <div class="d-flex flex-wrap align-items-center gap-2 mb-1">
+              <span>{{ "management.servers.transport.label" | translate }}:</span>
               @if (row.hasConfig) {
                 <c-badge [color]="transportColor(row.transport)">{{ storedTransportTitle(row) }}</c-badge>
               }
-              <c-badge [textBgColor]="row.hasConfig ? 'success' : 'light'">
+              <c-badge [color]="row.hasConfig ? 'success' : 'light'" [class]="row.hasConfig ? '' : 'text-dark'">
                 {{ (row.hasConfig ? "management.servers.has-config" : "management.servers.no-config") | translate }}
               </c-badge>
+            </div>
+            <div class="d-flex flex-wrap gap-2 mb-1">
               <button cButton color="light" size="sm" (click)="openConfig(row)">
                 <svg [cIcon]="icons.cilCode" class="me-1"></svg>
                 {{ "management.servers.actions.config" | translate }}
               </button>
-            }
-          </div>
+              <button cButton variant="outline" color="warning" size="sm" [disabled]="busy || testing" (click)="testForm()">
+                {{ "management.servers.modals.test-form" | translate }}
+              </button>
+            </div>
+          }
           <c-callout color="secondary" class="mb-0">
             {{ "management.servers.modals.transport-stored" | translate }}
           </c-callout>
@@ -303,12 +310,7 @@
     <button cButton color="secondary" (click)="edit_visible = false">
       {{ "management.modals.cancel" | translate }}
     </button>
-    @if (edit_id !== 0) {
-      <button cButton color="info" [disabled]="busy || testing" (click)="testForm()">
-        {{ "management.servers.modals.test-form" | translate }}
-      </button>
-    }
-    <button cButton color="success" [disabled]="busy || testing" (click)="submit(true)">
+    <button cButton variant="outline" color="primary" [disabled]="busy || testing" (click)="submit(true)">
       {{ "management.servers.modals.submit-continue" | translate }}
     </button>
     <button cButton color="primary" [disabled]="busy || testing" (click)="submit(false)">
@@ -370,7 +372,7 @@
     <button cButton color="secondary" (click)="config_visible = false">
       {{ "management.modals.cancel" | translate }}
     </button>
-    <button cButton color="info" [disabled]="busy || testing" (click)="testConfig()">
+    <button cButton variant="outline" color="warning" [disabled]="busy || testing" (click)="testConfig()">
       {{ "management.servers.modals.test-form" | translate }}
     </button>
     <button cButton color="primary" [disabled]="busy || testing" (click)="submitConfig()">
