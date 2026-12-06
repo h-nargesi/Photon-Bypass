@@ -112,7 +112,8 @@ describe('RenewalsComponent', () => {
     flushList('created');
     fixture.detectChanges();
     expect(el.querySelector('c-card-header c-spinner')).toBeNull();
-    expect(el.querySelector('div.mat-elevation-z8.renewals-table table')).not.toBeNull();
+    expect(el.querySelector('div.renewals-table table')).not.toBeNull();
+    expect(el.querySelector('.mat-elevation-z8')).toBeNull();
 
     component.reload();
     fixture.detectChanges();

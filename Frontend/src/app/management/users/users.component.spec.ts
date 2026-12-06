@@ -159,6 +159,21 @@ describe('UsersComponent (Docs/20 phase 6)', () => {
     expect(component.displayedColumns).not.toContain('owner');
   });
 
+  it('the list card uses a CoreUI header and drops the Material elevation (Docs/38 phase 8)', async () => {
+    await primeUser(AccountRole.Manager);
+    fixture.detectChanges();
+
+    const el = fixture.nativeElement as HTMLElement;
+    const header = el.querySelector('c-card-header');
+    expect(header).not.toBeNull();
+    expect(header!.querySelector('c-spinner')).not.toBeNull();
+    expect(el.querySelector('.mat-elevation-z8')).toBeNull();
+
+    flushList();
+    fixture.detectChanges();
+    expect(header!.querySelector('c-spinner')).toBeNull();
+  });
+
   it('drops the email column and keeps the balance column admin-only (IDEAS 5)', async () => {
     await primeUser(AccountRole.Manager);
     fixture.detectChanges();

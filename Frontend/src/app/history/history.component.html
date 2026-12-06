@@ -1,9 +1,9 @@
 <c-row class="g-4">
     <c-col>
         <c-card class="mb-3">
-            <c-card-body class="d-flex">
-                <h3 class="w-100">{{ "history.title" | translate }}</h3>
-                <c-input-group class="ms-3">
+            <c-card-header class="d-flex flex-wrap align-items-center gap-2">
+                <h3 class="me-auto mb-0">{{ "history.title" | translate }}</h3>
+                <c-input-group>
                     <input cFormControl [(ngModel)]="fromDate" [matDatepicker]="fromDatePicker"
                         [placeholder]='"history.labels.from-date" | translate' (dateChange)="loadWithFilter()" />
                     <span cInputGroupText (click)="fromDatePicker.open()" class="pointer">
@@ -11,7 +11,7 @@
                     </span>
                     <mat-datepicker #fromDatePicker></mat-datepicker>
                 </c-input-group>
-                <c-input-group class="ms-3">
+                <c-input-group>
                     <input cFormControl [(ngModel)]="toDate" [matDatepicker]="toDatePicker"
                         [placeholder]='"history.labels.to-date" | translate' (dateChange)="loadWithFilter()" />
                     <span cInputGroupText (click)="toDatePicker.open()" class="pointer">
@@ -19,10 +19,20 @@
                     </span>
                     <mat-datepicker #toDatePicker></mat-datepicker>
                 </c-input-group>
-            </c-card-body>
+                <c-input-group>
+                    <input #input cFormControl type="text" (keyup)="applyFilter($event)"
+                        [placeholder]="'history.labels.filter-placeholder' | translate" />
+                    <span cInputGroupText class="pointer" (click)="applyFilter(input)">
+                        <svg [cIcon]="icons.cilMagnifyingGlass"></svg>
+                    </span>
+                </c-input-group>
+                @if (loading) {
+                    <c-spinner size="sm"></c-spinner>
+                }
+            </c-card-header>
             <c-card-body>
-                <div class="mat-elevation-z8">
-                    <table mat-table [dataSource]="dataSource" matSort>
+                <div>
+                    <table mat-table class="w-100" [dataSource]="dataSource" matSort>
 
                         <!-- Event Time Column -->
                         <ng-container matColumnDef="eventTimeTitle">
@@ -71,21 +81,13 @@
 
                         <!-- Row shown when there is no matching data. -->
                         <tr class="mat-row" *matNoDataRow>
-                            <td class="mat-cell" colspan="5">
+                            <td class="mat-cell" [colSpan]="displayedColumns.length">
                                 {{ "history.messages.not-found" | translate : [input.value] }}
                             </td>
                         </tr>
                     </table>
 
-                    <div class="d-flex align-items-left">
-                        <mat-form-field class="w-25">
-                            <mat-label>{{ "history.labels.filter" | translate }}</mat-label>
-                            <input matInput (keyup)="applyFilter($event)" #input
-                                [placeholder]="'history.labels.filter-placeholder' | translate">
-                        </mat-form-field>
-
-                        <mat-paginator class="w-100" [pageSizeOptions]="[5, 10, 25, 100]"></mat-paginator>
-                    </div>
+                    <mat-paginator [pageSizeOptions]="[5, 10, 25, 100]"></mat-paginator>
                 </div>
             </c-card-body>
         </c-card>

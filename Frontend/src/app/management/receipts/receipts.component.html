@@ -1,7 +1,7 @@
 <c-row class="g-4">
   <c-col>
     <c-card class="mb-3">
-      <c-card-body class="d-flex flex-wrap align-items-center gap-2">
+      <c-card-header class="d-flex flex-wrap align-items-center gap-2">
         <h3 class="me-auto mb-0">{{ "management.receipts.title" | translate }}</h3>
         <c-input-group>
           <span cInputGroupText>{{ "management.receipts.filter" | translate }}</span>
@@ -12,13 +12,13 @@
           </select>
         </c-input-group>
         @if (loading) {
-          <c-spinner size="sm" class="ms-2"></c-spinner>
+          <c-spinner size="sm"></c-spinner>
         }
-      </c-card-body>
+      </c-card-header>
       <c-card-body>
         <c-callout color="secondary" class="mb-2">{{ "management.receipts.hint" | translate }}</c-callout>
-        <div class="mat-elevation-z8 receipts-table">
-          <table mat-table [dataSource]="rows">
+        <div class="receipts-table">
+          <table mat-table class="w-100" [dataSource]="rows">
 
             <ng-container matColumnDef="code">
               <th mat-header-cell *matHeaderCellDef>

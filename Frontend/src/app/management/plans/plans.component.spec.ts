@@ -405,7 +405,8 @@ describe('PlansComponent', () => {
     flush_init([plan_row()]);
     fixture.detectChanges();
     expect(el.querySelector('c-card-header c-spinner')).toBeNull();
-    expect(el.querySelector('div.mat-elevation-z8.plans-table table')).not.toBeNull();
+    expect(el.querySelector('div.plans-table table')).not.toBeNull();
+    expect(el.querySelector('.mat-elevation-z8')).toBeNull();
     expect(el.textContent).not.toContain('پلنی ثبت نشده است.');
 
     component.reload();

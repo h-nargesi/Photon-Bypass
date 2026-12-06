@@ -76,7 +76,16 @@ describe('WalletComponent (Docs/20 phase 6)', () => {
 
   it('loads the own wallet history on start', () => {
     fixture.detectChanges();
+
+    // Docs/38 phase 8: the history title is a card header with the in-flight spinner;
+    // the adjust form stays a body grid and still has no input-group
+    const el = fixture.nativeElement as HTMLElement;
+    expect(el.querySelector('c-card-header c-spinner')).not.toBeNull();
+    expect(el.querySelector('.mat-elevation-z8')).toBeNull();
+
     flushHistory();
+    fixture.detectChanges();
+    expect(el.querySelector('c-card-header c-spinner')).toBeNull();
 
     expect(component.rows.length).toBe(1);
     expect(component.statusTitle(history.items[0])).toBe('انجام‌شده');
@@ -84,7 +93,6 @@ describe('WalletComponent (Docs/20 phase 6)', () => {
 
     // Docs/38 phase 3: the adjust form is pattern C — a form-label above
     // each field, a real form-select, no label-prepend input-groups
-    const el = fixture.nativeElement as HTMLElement;
     expect(el.querySelector('label[for="walletTarget"]')?.classList.contains('form-label')).toBeTrue();
     expect(el.querySelector('#walletDirection')?.classList.contains('form-select')).toBeTrue();
     expect(el.querySelectorAll('c-input-group').length).toBe(0);

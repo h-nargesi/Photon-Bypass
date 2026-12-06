@@ -1,7 +1,7 @@
 <c-row class="g-4">
   <c-col>
     <c-card class="mb-3">
-      <c-card-body class="d-flex flex-wrap align-items-center gap-2">
+      <c-card-header class="d-flex flex-wrap align-items-center gap-2">
         <h3 class="me-auto mb-0">
           {{ (isAdmin ? 'management.users.title-admin' : 'management.users.title') | translate }}
         </h3>
@@ -12,17 +12,20 @@
             <svg [cIcon]="icons.cilMagnifyingGlass"></svg>
           </span>
         </c-input-group>
+        @if (loading) {
+          <c-spinner size="sm"></c-spinner>
+        }
         <button cButton color="primary" (click)="openCreate()">
           <svg [cIcon]="icons.cilPlus" class="me-1"></svg>
           {{ "management.users.create" | translate }}
         </button>
-      </c-card-body>
+      </c-card-header>
       <c-card-body>
         @if (isAdmin) {
           <p class="text-body-secondary small mb-2">{{ "management.users.hint" | translate }}</p>
         }
-        <div class="mat-elevation-z8 users-table">
-          <table mat-table [dataSource]="rows">
+        <div class="users-table">
+          <table mat-table class="w-100" [dataSource]="rows">
 
             <ng-container matColumnDef="username">
               <th mat-header-cell *matHeaderCellDef>

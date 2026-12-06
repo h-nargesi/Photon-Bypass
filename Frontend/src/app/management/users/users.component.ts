@@ -23,6 +23,7 @@ import {
   ButtonDirective,
   CardBodyComponent,
   CardComponent,
+  CardHeaderComponent,
   ColComponent,
   DropdownComponent,
   DropdownItemDirective,
@@ -44,6 +45,7 @@ import {
   ModalHeaderComponent,
   ModalTitleDirective,
   RowComponent,
+  SpinnerComponent,
   TooltipDirective,
 } from '@coreui/angular';
 import { IconDirective } from '@coreui/icons-angular';
@@ -85,6 +87,8 @@ const dialog_actions = new Set(['password', 'role', 'owner', 'group']);
     ColComponent,
     CardComponent,
     CardBodyComponent,
+    CardHeaderComponent,
+    SpinnerComponent,
     InputGroupComponent,
     InputGroupTextDirective,
     IconDirective,

@@ -77,6 +77,18 @@ describe('HistoryComponent', () => {
   it('loads history without date filters by default', async () => {
     fixture.detectChanges();
 
+    // Docs/38 phase 8: dates and the text filter sit in the header; the paginator
+    // is alone in the body, with no Material form-field and no elevation
+    const el = fixture.nativeElement as HTMLElement;
+    const header = el.querySelector('c-card-header');
+    expect(header).not.toBeNull();
+    expect(header!.querySelectorAll('c-input-group').length).toBe(3);
+    expect(header!.querySelector('c-spinner')).not.toBeNull();
+    // the paginator's own page-size select is a mat-form-field; the text filter is not
+    expect(el.querySelector('mat-form-field:not(.mat-mdc-paginator-page-size-select)')).toBeNull();
+    expect(el.querySelector('.mat-elevation-z8')).toBeNull();
+    expect(el.querySelector('c-card-body mat-paginator')).not.toBeNull();
+
     const request = http.expectOne(req => req.url === '/api/account/history');
     expect(request.request.params.keys()).toEqual([]);
     request.flush({ code: 200, data: [] }, { status: 200, statusText: 'OK' });

@@ -46,15 +46,15 @@
 
     <!-- history -->
     <c-card class="mb-3">
+      <c-card-header class="d-flex flex-wrap align-items-center gap-2">
+        <h3 class="me-auto mb-0">{{ "management.wallet.history.title" | translate }}</h3>
+        @if (loading) {
+          <c-spinner size="sm"></c-spinner>
+        }
+      </c-card-header>
       <c-card-body>
-        <div class="d-flex align-items-center mb-2">
-          <h4 class="me-auto mb-0">{{ "management.wallet.history.title" | translate }}</h4>
-          @if (loading) {
-            <c-spinner size="sm" class="ms-2"></c-spinner>
-          }
-        </div>
-        <div class="mat-elevation-z8 wallet-table">
-          <table mat-table [dataSource]="rows">
+        <div class="wallet-table">
+          <table mat-table class="w-100" [dataSource]="rows">
 
             <ng-container matColumnDef="time">
               <th mat-header-cell *matHeaderCellDef>
@@ -119,7 +119,7 @@
             <tr mat-row *matRowDef="let row; columns: displayedColumns;"></tr>
 
             <tr class="mat-row" *matNoDataRow>
-              <td class="mat-cell" colspan="7">
+              <td class="mat-cell" [colSpan]="displayedColumns.length">
                 {{ "management.wallet.history.no-rows" | translate }}
               </td>
             </tr>

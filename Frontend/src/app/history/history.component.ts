@@ -9,8 +9,6 @@ import {
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { FormsModule } from '@angular/forms';
 import { provideNativeDateAdapter } from '@angular/material/core';
-import { MatFormFieldModule } from '@angular/material/form-field';
-import { MatInputModule } from '@angular/material/input';
 import {
   MatPaginator,
   MatPaginatorIntl,
@@ -21,11 +19,13 @@ import { MatTableDataSource, MatTableModule } from '@angular/material/table';
 import {
   CardBodyComponent,
   CardComponent,
+  CardHeaderComponent,
   ColComponent,
   FormControlDirective,
   InputGroupComponent,
   InputGroupTextDirective,
   RowComponent,
+  SpinnerComponent,
 } from '@coreui/angular';
 import { EventCategory, EventType, HistoryRecord } from '../@models';
 import { TranslationPipe, TranslationService, UserService, printMoney } from '../@services';
@@ -44,14 +44,14 @@ import { PaginatorInt } from './paginator-int';
     RowComponent,
     ColComponent,
     CardComponent,
+    CardHeaderComponent,
     CardBodyComponent,
     InputGroupComponent,
     InputGroupTextDirective,
     IconDirective,
     FormControlDirective,
+    SpinnerComponent,
     TranslationPipe,
-    MatFormFieldModule,
-    MatInputModule,
     MatTableModule,
     MatSortModule,
     MatPaginatorModule,
@@ -86,6 +86,7 @@ export class HistoryComponent implements AfterViewInit {
 
   fromDate?: Date;
   toDate?: Date;
+  loading = false;
 
   constructor(
     private readonly service: HistoryService,
@@ -117,17 +118,27 @@ export class HistoryComponent implements AfterViewInit {
       ? new Date(this.toDate).setHours(23, 59, 59, 999)
       : undefined;
 
+    this.loading = true;
     this.service
       .load(this.user_service.targetName, from, to)
-      .subscribe((result) => {
-        this.dataSource = new MatTableDataSource(result);
-        if (this.paginator) this.dataSource.paginator = this.paginator;
-        if (this.sort) this.dataSource.sort = this.sort;
+      .subscribe({
+        next: (result) => {
+          this.loading = false;
+          this.dataSource = new MatTableDataSource(result);
+          if (this.paginator) this.dataSource.paginator = this.paginator;
+          if (this.sort) this.dataSource.sort = this.sort;
+        },
+        error: () => (this.loading = false),
       });
   }
 
-  applyFilter(event: Event) {
-    const filterValue = (event.target as HTMLInputElement).value;
+  /// keyup passes the input event; the search icon passes the input itself
+  applyFilter(source: Event | HTMLInputElement) {
+    if (!this.dataSource) return;
+    const filterValue = (source instanceof HTMLInputElement
+      ? source
+      : (source.target as HTMLInputElement)
+    ).value;
     this.dataSource.filter = filterValue.trim().toLowerCase();
 
     if (this.dataSource.paginator) {

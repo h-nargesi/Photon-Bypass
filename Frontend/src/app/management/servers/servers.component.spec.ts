@@ -262,6 +262,16 @@ describe('ServersComponent (Docs/20 phase 6)', () => {
 
   it('loads the server list', () => {
     fixture.detectChanges();
+
+    // Docs/38 phase 8: both lists use a card header; only the server list has a
+    // loading flag, so only its header spins, and neither table carries Material elevation
+    const el = fixture.nativeElement as HTMLElement;
+    const headers = el.querySelectorAll('c-card-header');
+    expect(headers.length).toBe(2);
+    expect(headers[0].querySelector('c-spinner')).toBeNull();
+    expect(headers[1].querySelector('c-spinner')).not.toBeNull();
+    expect(el.querySelector('.mat-elevation-z8')).toBeNull();
+
     flushList();
 
     expect(component.rows.length).toBe(1);

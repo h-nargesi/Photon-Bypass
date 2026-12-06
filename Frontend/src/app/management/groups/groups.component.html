@@ -1,18 +1,16 @@
 <c-card>
-  <c-card-header class="d-flex justify-content-between align-items-center">
-    <span>{{ "management.groups.title" | translate }}</span>
-    <span class="d-flex align-items-center gap-2">
-      @if (loading) {
-        <c-spinner size="sm"></c-spinner>
-      }
-      <button cButton color="primary" size="sm" (click)="openCreate()">
-        {{ "management.groups.create" | translate }}
-      </button>
-    </span>
+  <c-card-header class="d-flex flex-wrap align-items-center gap-2">
+    <h3 class="me-auto mb-0">{{ "management.groups.title" | translate }}</h3>
+    @if (loading) {
+      <c-spinner size="sm"></c-spinner>
+    }
+    <button cButton color="primary" (click)="openCreate()">
+      {{ "management.groups.create" | translate }}
+    </button>
   </c-card-header>
   <c-card-body>
     <c-callout color="secondary">{{ "management.groups.hint" | translate }}</c-callout>
-    <div class="mat-elevation-z8 groups-table">
+    <div class="groups-table">
       <table mat-table [dataSource]="rows">
       <ng-container matColumnDef="code">
         <th mat-header-cell *matHeaderCellDef>{{ "management.groups.columns.code" | translate }}</th>

@@ -1,16 +1,16 @@
 <c-row class="g-4">
   <c-col>
     <c-card class="mb-3">
-      <c-card-body class="d-flex flex-wrap align-items-center gap-2">
+      <c-card-header class="d-flex flex-wrap align-items-center gap-2">
         <h3 class="me-auto mb-0">{{ "management.servers.realms.title" | translate }}</h3>
         <button cButton color="primary" (click)="openRealmCreate()">
           <svg [cIcon]="icons.cilPlus" class="me-1"></svg>
           {{ "management.servers.realms.create" | translate }}
         </button>
-      </c-card-body>
+      </c-card-header>
       <c-card-body>
-        <div class="mat-elevation-z8 servers-table">
-          <table mat-table [dataSource]="realms">
+        <div class="servers-table">
+          <table mat-table class="w-100" [dataSource]="realms">
             <ng-container matColumnDef="realm-name">
               <th mat-header-cell *matHeaderCellDef>{{ "management.servers.columns.name" | translate }}</th>
               <td mat-cell *matCellDef="let realm">{{ realm.name }}</td>
@@ -43,7 +43,7 @@
             <tr mat-header-row *matHeaderRowDef="realmColumns"></tr>
             <tr mat-row *matRowDef="let row; columns: realmColumns;"></tr>
             <tr class="mat-row" *matNoDataRow>
-              <td class="mat-cell" colspan="5">{{ "management.servers.realms.messages.no-rows" | translate }}</td>
+              <td class="mat-cell" [colSpan]="realmColumns.length">{{ "management.servers.realms.messages.no-rows" | translate }}</td>
             </tr>
           </table>
         </div>
@@ -55,16 +55,19 @@
 <c-row class="g-4">
   <c-col>
     <c-card class="mb-3">
-      <c-card-body class="d-flex flex-wrap align-items-center gap-2">
+      <c-card-header class="d-flex flex-wrap align-items-center gap-2">
         <h3 class="me-auto mb-0">{{ "management.servers.title" | translate }}</h3>
+        @if (loading) {
+          <c-spinner size="sm"></c-spinner>
+        }
         <button cButton color="primary" (click)="openCreate()">
           <svg [cIcon]="icons.cilPlus" class="me-1"></svg>
           {{ "management.servers.create" | translate }}
         </button>
-      </c-card-body>
+      </c-card-header>
       <c-card-body>
-        <div class="mat-elevation-z8 servers-table">
-          <table mat-table [dataSource]="rows">
+        <div class="servers-table">
+          <table mat-table class="w-100" [dataSource]="rows">
 
             <ng-container matColumnDef="name">
               <th mat-header-cell *matHeaderCellDef>
@@ -184,7 +187,7 @@
             <tr mat-row *matRowDef="let row; columns: displayedColumns;"></tr>
 
             <tr class="mat-row" *matNoDataRow>
-              <td class="mat-cell" colspan="11">
+              <td class="mat-cell" [colSpan]="displayedColumns.length">
                 {{ "management.servers.messages.no-rows" | translate }}
               </td>
             </tr>

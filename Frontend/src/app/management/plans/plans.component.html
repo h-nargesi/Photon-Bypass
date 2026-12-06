@@ -1,18 +1,16 @@
 <c-card>
-  <c-card-header class="d-flex justify-content-between align-items-center">
-    <span>{{ "management.plans.title" | translate }}</span>
-    <span class="d-flex align-items-center gap-2">
-      @if (loading) {
-        <c-spinner size="sm"></c-spinner>
-      }
-      <button cButton color="primary" size="sm" (click)="openCreate()">
-        {{ "management.plans.create" | translate }}
-      </button>
-    </span>
+  <c-card-header class="d-flex flex-wrap align-items-center gap-2">
+    <h3 class="me-auto mb-0">{{ "management.plans.title" | translate }}</h3>
+    @if (loading) {
+      <c-spinner size="sm"></c-spinner>
+    }
+    <button cButton color="primary" (click)="openCreate()">
+      {{ "management.plans.create" | translate }}
+    </button>
   </c-card-header>
   <c-card-body>
     <c-callout color="secondary">{{ "management.plans.hint" | translate }}</c-callout>
-    <div class="mat-elevation-z8 plans-table">
+    <div class="plans-table">
       <table mat-table [dataSource]="rows">
       <ng-container matColumnDef="name">
         <th mat-header-cell *matHeaderCellDef>{{ "management.plans.columns.name" | translate }}</th>

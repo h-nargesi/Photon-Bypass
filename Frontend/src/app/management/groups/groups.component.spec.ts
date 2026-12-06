@@ -117,7 +117,8 @@ describe('GroupsComponent', () => {
     flushList();
     fixture.detectChanges();
     expect(el.querySelector('c-card-header c-spinner')).toBeNull();
-    expect(el.querySelector('div.mat-elevation-z8.groups-table table')).not.toBeNull();
+    expect(el.querySelector('div.groups-table table')).not.toBeNull();
+    expect(el.querySelector('.mat-elevation-z8')).toBeNull();
 
     component.reload();
     fixture.detectChanges();

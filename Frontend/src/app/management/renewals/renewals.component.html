@@ -1,29 +1,27 @@
 <c-card>
-  <c-card-header class="d-flex align-items-center">
-    <span class="me-auto">{{ "management.renewals.title" | translate }}</span>
+  <c-card-header class="d-flex flex-wrap align-items-center gap-2">
+    <h3 class="me-auto mb-0">{{ "management.renewals.title" | translate }}</h3>
+    <c-input-group>
+      <input cFormControl class="ltr" type="text" [(ngModel)]="username"
+        [placeholder]="'management.renewals.filter' | translate" (keyup.enter)="reload()" />
+      <span cInputGroupText class="pointer" (click)="reload()">
+        <svg [cIcon]="icons.cilMagnifyingGlass"></svg>
+      </span>
+    </c-input-group>
+    <c-input-group>
+      <span cInputGroupText>{{ "management.renewals.sort" | translate }}</span>
+      <select cSelect [(ngModel)]="sort" (ngModelChange)="reload()">
+        @for (key of sorts; track key) {
+          <option [value]="key">{{ "management.renewals.columns." + key | translate }}</option>
+        }
+      </select>
+    </c-input-group>
     @if (loading) {
       <c-spinner size="sm"></c-spinner>
     }
   </c-card-header>
   <c-card-body>
-    <div class="d-flex flex-wrap gap-2 mb-3">
-      <c-input-group>
-        <input cFormControl class="ltr" type="text" [(ngModel)]="username"
-          [placeholder]="'management.renewals.filter' | translate" (keyup.enter)="reload()" />
-        <span cInputGroupText class="pointer" (click)="reload()">
-          <svg [cIcon]="icons.cilMagnifyingGlass"></svg>
-        </span>
-      </c-input-group>
-      <c-input-group>
-        <span cInputGroupText>{{ "management.renewals.sort" | translate }}</span>
-        <select cSelect [(ngModel)]="sort" (ngModelChange)="reload()">
-          @for (key of sorts; track key) {
-            <option [value]="key">{{ "management.renewals.columns." + key | translate }}</option>
-          }
-        </select>
-      </c-input-group>
-    </div>
-    <div class="mat-elevation-z8 renewals-table">
+    <div class="renewals-table">
       <table mat-table [dataSource]="rows">
       <ng-container matColumnDef="username">
         <th mat-header-cell *matHeaderCellDef>{{ "management.renewals.columns.username" | translate }}</th>
