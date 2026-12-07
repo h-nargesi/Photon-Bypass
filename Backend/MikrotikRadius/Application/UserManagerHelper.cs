@@ -174,7 +174,7 @@ public static class UserManagerHelper
 
         if (traffic.HasValue)
         {
-            profile_name += $"-{traffic.Value}B";
+            profile_name += $"-{traffic.Value / StaticValues.BytesInGigLong}G";
         }
 
         if (days.HasValue)
@@ -184,18 +184,22 @@ public static class UserManagerHelper
 
         if (rate.HasValue)
         {
-            profile_name += $"-{rate.Value}M";
-
-            // D1 (Docs/37): the burst rides the profile name after its base
+            // D1 (Docs/37): the burst rides the profile name before its base
             if (burst.HasValue)
             {
                 profile_name += $"-{burst.Value}M";
             }
+
+            profile_name += $"-{rate.Value}M";
         }
 
         if (first_auth)
         {
             profile_name += "-fa";
+        }
+        else
+        {
+            profile_name += "-as";
         }
 
         return profile_name;
@@ -206,7 +210,7 @@ public static class UserManagerHelper
         // D2/D6 (Docs/37): the burst never changes the base — same rate
         // fields, plus burst = rate, threshold = base, time = 20s; the
         // symmetric rx/tx of the operator's open-8to4 row
-        var limitation_name = $"limit-speed-{rate}M" + (burst.HasValue ? $"-{burst.Value}M" : string.Empty);
+        var limitation_name = $"limit-speed" + (burst.HasValue ? $"-{burst.Value}M-{rate}M" : string.Empty);
         limitation = connection.LoadList<LimitationModel>(
                 TikParam.Equal<LimitationModel>(nameof(LimitationModel.Name),
                     limitation_name))?
@@ -248,7 +252,7 @@ public static class UserManagerHelper
 
     public static bool GetTrafficLimit(this ITikConnection connection, long bytes, out LimitationModel limitation)
     {
-        var limitation_name = $"limit-traffic-{bytes}B";
+        var limitation_name = $"limit-traffic-{bytes / StaticValues.BytesInGigLong}GB";
         limitation = connection.LoadList<LimitationModel>(
                 TikParam.Equal<LimitationModel>(nameof(LimitationModel.Name),
                     limitation_name))?
@@ -283,7 +287,7 @@ public static class UserManagerHelper
 
         if (bytes.HasValue)
         {
-            profile_name += $" {bytes.Value / (double)StaticValues.BytesInGigLong:0.##} Gigabytes";
+            profile_name += $" {bytes.Value / StaticValues.BytesInGigDouble:0.##} Gigabytes";
         }
 
         if (days.HasValue)
@@ -293,11 +297,13 @@ public static class UserManagerHelper
 
         if (speed.HasValue)
         {
-            profile_name += $" {speed} M";
-
             if (burst.HasValue)
             {
-                profile_name += $" ({burst} M burst)";
+                profile_name += $" {burst} mbit/s ({speed} mbit/s download)";
+            }
+            else
+            {
+                profile_name += $" {speed} mbit/s";
             }
         }
 
