@@ -8,8 +8,8 @@
 
 | Entity file | DB table | Group | Notes |
 |---|---|---|---|
-| `Domain/Account/Entity/PanelUserEntity.cs` | `PanelUser` | PanelUser | نیمه‌ی پنل از تفکیک `Account` (Docs/22 D1): یوزرنیم یکتا، پسورد هش‌شده، `Owner` (FK خود-ارجاع برای زیرمجموعه)، تماس/تلگرام/`GroupId` (گروه قیمت، Docs/28)/`Role`/`UserType`؛ `Status` از نوع `PanelUserStatus` (0/2). `CalculationMethod` حذف شد (Docs/29). |
-| `Domain/Account/Entity/VpnAccountEntity.cs` | `VpnAccount` | VpnAccount | نیمه‌ی VPN: `UserId` (FK به PanelUser)، `RealmId` (NOT NULL)، `Username` یکتای سراسری (قاعده‌ی D3: پیشوند یوزرنیم پنل + پسوند اختیاری، ≤32)، `VpnPassword`، `Status` از نوع `VpnAccountStatus`، مهرهای هشدار/چرخش. |
+| `Domain/Account/Entity/PanelUserEntity.cs` | `PanelUser` | PanelUser | نیمه‌ی پنل از تفکیک `Account` (Docs/22 D1): یوزرنیم یکتا، پسورد هش‌شده، `Owner` (FK خود-ارجاع برای زیرمجموعه)، تماس/تلگرام/`GroupId` (گروه قیمت، Docs/28)/`Type` (نردبان Docs/40)؛ `AccountPrefix` (Docs/42: ریشه‌ی فضای نامِ یوزرنیم‌های VPN آینده؛ پیش‌فرض = یوزرنیم پنل، NULL = فریز ادمینی ساخت اکانت جدید)؛ `Status` از نوع `PanelUserStatus` (0/2). `CalculationMethod` حذف شد (Docs/29). |
+| `Domain/Account/Entity/VpnAccountEntity.cs` | `VpnAccount` | VpnAccount | نیمه‌ی VPN: `UserId` (FK به PanelUser)، `RealmId` (NOT NULL)، `Username` یکتای سراسری (قاعده‌ی D3: پیشوندِ `AccountPrefix` مالک + پسوند اختیاری، ≤32 — Docs/42)؛ `VpnPassword`، `Status` از نوع `VpnAccountStatus`، مهرهای هشدار/چرخش. |
 | `Domain/Account/Entity/WalletEntity.cs` | `Wallet` | Account | کیف پول؛ `Direction` (Credit/Debit)، `Status`، `InvoiceCode`، `Action` (رشته‌ی تمدید تعویق‌یافته). |
 | `Domain/Account/Entity/HistoryEntity.cs` | `History` | Account | لاگ رویدادها روی یک target. |
 | `Domain/Account/Entity/ResetPassEntity.cs` | `ResetPassword` | Account | توکن فراموشی پسورد. |
