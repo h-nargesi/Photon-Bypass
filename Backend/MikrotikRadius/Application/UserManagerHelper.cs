@@ -174,23 +174,25 @@ public static class UserManagerHelper
 
         if (traffic.HasValue)
         {
-            profile_name += $"-{traffic.Value / StaticValues.BytesInGigLong}G";
+            profile_name += $"-tr{traffic.Value / StaticValues.BytesInGigLong}G";
         }
 
         if (days.HasValue)
         {
-            profile_name += $"-{days.Value}d";
+            profile_name += $"-ex{days.Value}d";
         }
 
         if (rate.HasValue)
         {
+            profile_name += "-sp"
+
             // D1 (Docs/37): the burst rides the profile name before its base
             if (burst.HasValue)
             {
-                profile_name += $"-{burst.Value}M";
+                profile_name += $"{burst.Value}M";
             }
 
-            profile_name += $"-{rate.Value}M";
+            profile_name += $"{rate.Value}M";
         }
 
         if (first_auth)
@@ -210,7 +212,7 @@ public static class UserManagerHelper
         // D2/D6 (Docs/37): the burst never changes the base — same rate
         // fields, plus burst = rate, threshold = base, time = 20s; the
         // symmetric rx/tx of the operator's open-8to4 row
-        var limitation_name = $"limit-speed" + (burst.HasValue ? $"-{burst.Value}M-{rate}M" : string.Empty);
+        var limitation_name = $"limit-speed" + (burst.HasValue ? $"-{burst.Value}Mb-{rate}Mb" : string.Empty);
         limitation = connection.LoadList<LimitationModel>(
                 TikParam.Equal<LimitationModel>(nameof(LimitationModel.Name),
                     limitation_name))?
