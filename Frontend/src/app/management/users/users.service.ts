@@ -42,6 +42,12 @@ export class UsersService extends ApiBaseService {
     return this.job(`${USER_API_URL}/set-owner`, { target, owner });
   }
 
+  /// Docs/42: sets (or clears with null) the target's account prefix — the
+  /// namespace root of its future VPN usernames. Admin-only.
+  setPrefix(target: string, prefix: string | null): Observable<ApiResult> {
+    return this.job(`${USER_API_URL}/set-prefix`, { target, prefix });
+  }
+
   setGroup(target: string, groupId: number): Observable<ApiResult> {
     return this.job(`${USER_API_URL}/set-group`, { target, groupId });
   }

@@ -56,6 +56,7 @@ describe('DashboardComponent', () => {
             code: 200,
             data: {
               allowRegistration: false,
+              allowNewAccount: false,
               supportContactInfo: '@support',
               supportDescription: 'پشتیبانی آنلاین',
             },

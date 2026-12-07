@@ -120,6 +120,10 @@
             @if (isAdmin) {
               <dt>{{ "management.users.columns.owner" | translate }}</dt>
               <dd class="ltr-end">{{ row.owner || "—" }}</dd>
+
+              <!-- Docs/42: null = new-account creation frozen for this user -->
+              <dt>{{ "management.users.columns.prefix" | translate }}</dt>
+              <dd class="ltr-end">{{ row.accountPrefix || "—" }}</dd>
             }
           </dl>
         </div>

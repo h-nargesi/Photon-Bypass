@@ -21,6 +21,7 @@ import {
   BadgeComponent,
   ButtonCloseDirective,
   ButtonDirective,
+  CalloutComponent,
   CardBodyComponent,
   CardComponent,
   CardHeaderComponent,
@@ -29,10 +30,10 @@ import {
   DropdownItemDirective,
   DropdownMenuDirective,
   DropdownToggleDirective,
-  FormControlDirective,
-  FormDirective,
-  FormFeedbackComponent,
-  FormLabelDirective,
+    FormControlDirective,
+    FormDirective,
+    FormFeedbackComponent,
+    FormLabelDirective,
   FormSelectDirective,
   InputGroupComponent,
   InputGroupTextDirective,
@@ -72,7 +73,7 @@ import { GroupsService, UserGroupRow } from '../groups/groups.service';
 import { UsersService } from './users.service';
 
 /// Menu keys whose dialog must not stack on the open user card.
-const dialog_actions = new Set(['password', 'type', 'owner', 'group']);
+const dialog_actions = new Set(['password', 'type', 'owner', 'group', 'prefix']);
 
 @Component({
   selector: 'app-users',
@@ -97,7 +98,8 @@ const dialog_actions = new Set(['password', 'type', 'owner', 'group']);
     TranslationPipe,
     TooltipDirective,
     FormDirective,
-          FormFeedbackComponent,
+    FormFeedbackComponent,
+    CalloutComponent,
     ModalComponent,
     ModalHeaderComponent,
     ModalTitleDirective,
@@ -158,12 +160,14 @@ export class UsersComponent implements OnInit {
   password_visible = false;
   type_visible = false;
   owner_visible = false;
+  prefix_visible = false;
   busy = false;
 
   selected?: UserRow;
   new_password?: string;
   new_type: PanelUserType = PanelUserType.Customer;
   new_owner?: string;
+  new_prefix?: string;
 
   /// The open user card (IDEAS 5 D7); `detail_row` is re-pointed to the
   /// refreshed row after every list load so the card stays current.
@@ -322,6 +326,13 @@ export class UsersComponent implements OnInit {
           icon: this.icons.cilShare,
           label: 'management.users.actions.set-owner',
           run: (target) => this.openOwner(target),
+        },
+        {
+          // Docs/42: the namespace root of the target's future VPN usernames
+          key: 'prefix',
+          icon: this.icons.cilTags,
+          label: 'management.users.actions.set-prefix',
+          run: (target) => this.openPrefix(target),
         },
         {
           key: 'group',
@@ -515,6 +526,39 @@ export class UsersComponent implements OnInit {
         this.owner_visible = false;
         this.load();
       });
+  }
+
+  // --- account prefix (Docs/42: admin only) ---
+
+  openPrefix(row: UserRow): void {
+    this.selected = row;
+    this.new_prefix = row.accountPrefix ?? '';
+    this.prefix_visible = true;
+  }
+
+  submitPrefix(): void {
+    const prefix = this.new_prefix?.trim() ?? '';
+    if (!this.selected || this.busy) return;
+
+    // the friendly pre-check of the 3..18 window (Docs/42 D5); the server
+    // re-validates and the unique index is the last word
+    if (prefix && !/^[a-zA-Z][a-zA-Z0-9_-]{1,16}[a-zA-Z0-9]$/.test(prefix)) {
+      this.messages.messageHandler(
+        ResultStatus.error,
+        this.translation.translate('management.users.modals.prefix-title'),
+        this.translation.translate('management.users.modals.prefix-requirement'),
+      );
+      return;
+    }
+
+    this.busy = true;
+    this.service.setPrefix(this.selected.username, prefix || null).subscribe((result) => {
+      this.busy = false;
+      if (result.status() !== ResultStatus.success) return;
+
+      this.prefix_visible = false;
+      this.load();
+    });
   }
 
   // --- group (admin only; does not follow a later owner change) ---

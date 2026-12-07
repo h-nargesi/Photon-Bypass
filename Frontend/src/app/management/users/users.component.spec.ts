@@ -38,6 +38,7 @@ describe('UsersComponent (Docs/20 phase 6)', () => {
         email: 's1@t.l',
         mobile: '+989120000001',
         type: PanelUserType.Dependent,
+        accountPrefix: 'sub1',
         canRenew: false,
         canCreateAccount: false,
         status: PanelUserStatus.Active,
@@ -69,6 +70,7 @@ describe('UsersComponent (Docs/20 phase 6)', () => {
         surname: 'Two',
         email: 's2@t.l',
         type: PanelUserType.Dependent,
+        accountPrefix: null,
         canRenew: false,
         canCreateAccount: false,
         status: PanelUserStatus.Deactivated,
@@ -460,6 +462,82 @@ describe('UsersComponent (Docs/20 phase 6)', () => {
     flushList();
   });
 
+  it('set-prefix posts the trimmed prefix of the selected row (Docs/42)', async () => {
+    await primeUser(true);
+    fixture.detectChanges();
+    flushList();
+
+    // the modal opens on the row's current namespace root
+    component.openPrefix(component.rows[0]);
+    expect(component.new_prefix).toBe('sub1');
+
+    component.new_prefix = ' shop1 ';
+    component.submitPrefix();
+
+    const request = http.expectOne(
+      req => req.method === 'POST' && req.url === '/api/user/set-prefix',
+    );
+    expect(request.request.body).toEqual({ target: 'sub1', prefix: 'shop1' });
+    request.flush(
+      { code: 200, message: 'تغییر کرد' },
+      { status: 200, statusText: 'OK' },
+    );
+
+    expect(component.prefix_visible).toBeFalse();
+    flushList();
+  });
+
+  it('an empty prefix posts null — the per-user freeze (Docs/42)', async () => {
+    await primeUser(true);
+    fixture.detectChanges();
+    flushList();
+
+    component.openPrefix(component.rows[0]);
+    component.new_prefix = '   ';
+    component.submitPrefix();
+
+    const request = http.expectOne(
+      req => req.method === 'POST' && req.url === '/api/user/set-prefix',
+    );
+    expect(request.request.body).toEqual({ target: 'sub1', prefix: null });
+    request.flush(
+      { code: 200, message: 'حذف شد' },
+      { status: 200, statusText: 'OK' },
+    );
+
+    flushList();
+  });
+
+  it('an invalid prefix is refused before any request (Docs/42)', async () => {
+    await primeUser(true);
+    fixture.detectChanges();
+    flushList();
+
+    component.openPrefix(component.rows[0]);
+    component.new_prefix = 'x';
+    component.submitPrefix();
+
+    http.expectNone(
+      req => req.method === 'POST' && req.url === '/api/user/set-prefix',
+    );
+    expect(component.prefix_visible).toBeTrue();
+  });
+
+  it('a dialog-opening prefix action from the card closes the card first (Docs/42)', async () => {
+    await primeUser(true);
+    fixture.detectChanges();
+    flushList();
+
+    const row = component.rows[0];
+    component.openDetail(row);
+
+    component.runFromDetail(component.detailActions(row).find(item => item.key === 'prefix')!);
+
+    expect(component.detail_visible).toBeFalse();
+    expect(component.prefix_visible).toBeTrue();
+    expect(component.selected).toBe(row);
+  });
+
   it('password reset posts the chosen password for the target', async () => {
     await primeUser(false);
     fixture.detectChanges();
@@ -592,13 +670,13 @@ describe('UsersComponent (Docs/20 phase 6)', () => {
     expect(inactive.find(item => item.key === 'status')!.label).toBe('management.users.actions.activate');
   });
 
-  it('the admin menu adds owner/group on non-admin rows and hides password/type/status on its own row', async () => {
+  it('the admin menu adds owner/prefix/group on non-admin rows and hides password/type/status on its own row', async () => {
     await primeUser(true);
     fixture.detectChanges();
     flushList();
 
     expect(keys(component.menuItems(component.rows[0]))).toEqual([
-      'details', 'password', 'type', 'status', 'owner', 'group',
+      'details', 'password', 'type', 'status', 'owner', 'prefix', 'group',
     ]);
 
     // D9/D13: the server refuses self password/type/status changes

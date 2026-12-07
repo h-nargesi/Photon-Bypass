@@ -43,6 +43,7 @@ describe('UserDetailModalComponent (IDEAS 5 D7 — the user card)', () => {
     isEmailValid: true,
     isMobileValid: false,
     type: PanelUserType.Dependent,
+    accountPrefix: 'sub1',
     canRenew: false,
     canCreateAccount: false,
     status: PanelUserStatus.Active,
@@ -268,8 +269,9 @@ describe('UserDetailModalComponent (IDEAS 5 D7 — the user card)', () => {
 
     const terms = list.querySelectorAll('dt');
     const values = list.querySelectorAll<HTMLElement>('dd');
-    expect(terms.length).toBe(5);
-    expect(values.length).toBe(5);
+    // username, created, type, status + the admin pair owner/prefix (Docs/42)
+    expect(terms.length).toBe(6);
+    expect(values.length).toBe(6);
 
     // username and manager name are Latin: LTR character order, but aligned
     // to the start like every other value — never hugging the left edge
@@ -277,7 +279,18 @@ describe('UserDetailModalComponent (IDEAS 5 D7 — the user card)', () => {
     expect(values[0].classList).toContain('ltr-end');
     expect(values[4].textContent!.trim()).toBe('main');
     expect(values[4].classList).toContain('ltr-end');
+
+    // the namespace root prints in the value column; a cleared prefix shows
+    // the em dash like every other empty fact
+    expect(values[5].textContent!.trim()).toBe('sub1');
+    expect(values[5].classList).toContain('ltr-end');
     values.forEach(value => expect(value.classList).not.toContain('col-sm-8'));
+
+    component.row = row({ accountPrefix: null });
+    fixture.detectChanges();
+    expect(
+      element().querySelector('.detail-access .spec-list')!.querySelectorAll<HTMLElement>('dd')[5].textContent!.trim(),
+    ).toBe('—');
   });
 
   it('never shows a wallet section to a manager', async () => {

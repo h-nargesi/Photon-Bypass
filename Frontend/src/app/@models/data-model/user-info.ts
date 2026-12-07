@@ -59,9 +59,13 @@ export interface UserModel extends Target {
   picture?: string;
   balance: number;
   type: PanelUserType;
+  /// Docs/42: namespace root of the user's future VPN usernames; null = the
+  /// admin froze new-account creation for this user.
+  accountPrefix?: string | null;
   /// Docs/40 D5: may renew its own accounts and run its own wallet.
   canRenew: boolean;
-  /// Docs/40 D5: may buy new VPN accounts.
+  /// Docs/40 D5 + Docs/42: may buy new VPN accounts (ladder level and a set
+  /// account prefix) — arrives derived, the UI never re-derives it.
   canCreateAccount: boolean;
   isManager: boolean;
   isAdmin: boolean;

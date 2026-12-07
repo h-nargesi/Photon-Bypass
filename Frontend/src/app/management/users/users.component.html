@@ -302,6 +302,32 @@
   </c-modal-footer>
 </c-modal>
 
+<!-- set account prefix (admin, Docs/42) -->
+<c-modal [(visible)]="prefix_visible">
+  <c-modal-header>
+    <h5 cModalTitle>{{ "management.users.modals.prefix-title" | translate }}</h5>
+    <button cButtonClose (click)="prefix_visible = false"></button>
+  </c-modal-header>
+  <c-modal-body>
+    <p>{{ "management.users.modals.prefix-caption" | translate : [selected?.username ?? ''] }}</p>
+    @if (!(new_prefix ?? '').trim()) {
+      <c-callout color="warning">
+        {{ "management.users.modals.prefix-clear-warning" | translate }}
+      </c-callout>
+    }
+    <input cFormControl type="text" class="ltr" [(ngModel)]="new_prefix"
+      [placeholder]="'management.users.fields.prefix-holder' | translate" (keyup.enter)="submitPrefix()" />
+  </c-modal-body>
+  <c-modal-footer>
+    <button cButton color="secondary" (click)="prefix_visible = false">
+      {{ "management.modals.cancel" | translate }}
+    </button>
+    <button cButton color="primary" [disabled]="busy" (click)="submitPrefix()">
+      {{ "management.modals.submit" | translate }}
+    </button>
+  </c-modal-footer>
+</c-modal>
+
 <!-- set group (admin) -->
 <c-modal [(visible)]="group_visible">
   <c-modal-header>

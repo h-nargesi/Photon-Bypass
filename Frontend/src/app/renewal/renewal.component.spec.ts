@@ -81,10 +81,24 @@ describe('RenewalComponent', () => {
           type: 2,
           canRenew: true,
           canCreateAccount: true,
+          accountPrefix: 'main',
           targetArea: { main: { username: 'main', fullname: 'Main', email: 'm@t.l' } },
           accounts: [{ id: 7, username: 'main', realmId: 1, realmName: 'R1', status, created: 0 }],
         },
       },
+      { status: 200, statusText: 'OK' },
+    );
+
+    // the component fetches the public app-config on init alongside the
+    // user (Docs/42) — every user flush pairs with it (freeze off)
+    flushAppConfig();
+  }
+
+  /// Docs/42: the component fetches the public app-config on init — every
+  /// user flush pairs with it (default: the freeze is off).
+  function flushAppConfig(allowNewAccount = true) {
+    http.expectOne('/api/basics/app-config').flush(
+      { code: 200, data: { allowRegistration: true, allowNewAccount } },
       { status: 200, statusText: 'OK' },
     );
   }
@@ -155,7 +169,8 @@ describe('RenewalComponent', () => {
     const component = await harness.navigateByUrl('/renewal', RenewalComponent);
 
     // ngOnInit order: the awaited user load gates the mode decision, then
-    // plan-info (renew mode) with realms/prices racing after it
+    // plan-info (renew mode) with realms/prices racing after it; the
+    // app-config fetch (Docs/42) rides the flushUser helper
     flushUser(requiresRealmChoice ? 2 : 0);
     await drain();
 
@@ -393,12 +408,14 @@ describe('RenewalComponent', () => {
           type: 2,
           canRenew: true,
           canCreateAccount: true,
+          accountPrefix: 'main',
           targetArea: { main: { username: 'main', fullname: 'Main', email: 'm@t.l' } },
           accounts: [],
         },
       },
       { status: 200, statusText: 'OK' },
     );
+    flushAppConfig();
     await drain();
 
     http.expectOne('/api/plan/suggest-username').flush(
@@ -603,7 +620,9 @@ describe('RenewalComponent', () => {
     const harness = await RouterTestingHarness.create();
     const component = await harness.navigateByUrl('/renewal', RenewalComponent);
 
-    // a panel user without a VPN account buys the first one (Docs/22 D9)
+    // a panel user without a VPN account buys the first one (Docs/22 D9);
+    // Docs/42: its namespace root differs from the panel username — the
+    // form must base the username on it
     http.expectOne('/api/account/get-user').flush(
       {
         code: 200,
@@ -615,16 +634,19 @@ describe('RenewalComponent', () => {
           type: 2,
           canRenew: true,
           canCreateAccount: true,
+          accountPrefix: 'alias',
           targetArea: { main: { username: 'main', fullname: 'Main', email: 'm@t.l' } },
           accounts: [],
         },
       },
       { status: 200, statusText: 'OK' },
     );
+    flushAppConfig();
     await drain();
 
+    // the suggestion basing on the prefix (the wire stays full usernames)
     http.expectOne('/api/plan/suggest-username').flush(
-      { code: 200, data: 'main' },
+      { code: 200, data: 'alias' },
       { status: 200, statusText: 'OK' },
     );
     http.expectOne('/api/plan/realms').flush(
@@ -639,13 +661,14 @@ describe('RenewalComponent', () => {
 
     expect(component.mode).toBe('new-account');
 
-    // Docs/38 phase 1: the vpn-username field is a CoreUI input-group form
-    // control (the no-op cText is gone)
+    // Docs/42 + Docs/38 phase 1: the username field is a CoreUI input-group
+    // whose prepend carries the prefix and whose input edits the suffix only
     await harness.detectChanges();
-    const usernameInput = (harness.fixture.nativeElement as HTMLElement)
-      .querySelector('.input-group input.form-control') as HTMLInputElement | null;
-    expect(usernameInput).not.toBeNull();
-    expect(usernameInput!.value).toBe('main');
+    const group = (harness.fixture.nativeElement as HTMLElement)
+      .querySelector('.input-group') as HTMLElement | null;
+    const usernameInput = group!.querySelector('input.form-control') as HTMLInputElement;
+    expect(group!.querySelector('.input-group-text')!.textContent!.trim()).toBe('alias');
+    expect(usernameInput.value).toBe('');
 
     // no plan before a realm is picked
     http.expectNone((req) => req.url === '/api/plan/estimate');
@@ -668,13 +691,18 @@ describe('RenewalComponent', () => {
       simultaneousUserCount: 1,
     });
 
+    // a typed suffix composes back onto the prefix on the wire (Docs/42 D8)
+    usernameInput.value = 'shop';
+    usernameInput.dispatchEvent(new Event('input'));
+    await harness.detectChanges();
+
     component.submit();
 
     const request = http.expectOne(
       req => req.method === 'POST' && req.url === '/api/plan/new-account',
     );
     expect(request.request.body).toEqual({
-      username: 'main',
+      username: 'aliasshop',
       realmId: 1,
       planId: 1,
       gigabytes: 25,
@@ -689,6 +717,102 @@ describe('RenewalComponent', () => {
     await harness.fixture.whenStable();
 
     expect(router.url).toBe('/payment?invoice=9015');
+  });
+
+  it('a frozen new-account key keeps the first-purchase form closed (Docs/42)', async () => {
+    const harness = await RouterTestingHarness.create();
+    const component = await harness.navigateByUrl('/renewal', RenewalComponent);
+
+    // the capable user, the app-level freeze on: the register -> buy
+    // journey stays closed — no suggestion, no first-purchase form
+    http.expectOne('/api/account/get-user').flush(
+      {
+        code: 200,
+        data: {
+          username: 'main',
+          fullname: 'Main',
+          email: 'main@test.local',
+          balance: 0,
+          type: 2,
+          canRenew: true,
+          canCreateAccount: true,
+          accountPrefix: 'main',
+          targetArea: { main: { username: 'main', fullname: 'Main', email: 'm@t.l' } },
+          accounts: [],
+        },
+      },
+      { status: 200, statusText: 'OK' },
+    );
+    flushAppConfig(false);
+    await drain();
+
+    http.expectOne('/api/plan/realms').flush(
+      { code: 200, data: [{ id: 1, name: 'R1', title: 'سرور یکم', isSelectable: true }] },
+      { status: 200, statusText: 'OK' },
+    );
+    http.expectOne('/api/basics/prices').flush(
+      { code: 200, data: [] },
+      { status: 200, statusText: 'OK' },
+    );
+    await drain();
+
+    expect(component.mode).toBe('unavailable');
+    expect(component.canStartNewAccount).toBeFalse();
+
+    // no username was suggested — nothing to buy
+    http.expectNone((req) => req.url.includes('/api/plan/suggest-username'));
+
+    // the mode toggle never renders without the capability
+    await harness.detectChanges();
+    const element = harness.fixture.nativeElement as HTMLElement;
+    expect(element.querySelectorAll('input[name="renewalMode"]').length).toBe(0);
+  });
+
+  it('the freeze does not close the admin\'s own first-purchase form (Docs/42 D9)', async () => {
+    const harness = await RouterTestingHarness.create();
+    const component = await harness.navigateByUrl('/renewal', RenewalComponent);
+
+    // the admin keeps the tool while the freeze is on, exactly like the
+    // server's exemption
+    http.expectOne('/api/account/get-user').flush(
+      {
+        code: 200,
+        data: {
+          username: 'main',
+          fullname: 'Main',
+          email: 'main@test.local',
+          balance: 0,
+          type: 4,
+          canRenew: true,
+          canCreateAccount: true,
+          accountPrefix: 'main',
+          isManager: true,
+          isAdmin: true,
+          targetArea: { main: { username: 'main', fullname: 'Main', email: 'm@t.l' } },
+          accounts: [],
+        },
+      },
+      { status: 200, statusText: 'OK' },
+    );
+    flushAppConfig(false);
+    await drain();
+
+    http.expectOne('/api/plan/suggest-username').flush(
+      { code: 200, data: 'main' },
+      { status: 200, statusText: 'OK' },
+    );
+    http.expectOne('/api/plan/realms').flush(
+      { code: 200, data: [] },
+      { status: 200, statusText: 'OK' },
+    );
+    http.expectOne('/api/basics/prices').flush(
+      { code: 200, data: [] },
+      { status: 200, statusText: 'OK' },
+    );
+    await drain();
+
+    expect(component.mode).toBe('new-account');
+    expect(component.canStartNewAccount).toBeTrue();
   });
 
   async function openOnBehalfRenewal(): Promise<[RouterTestingHarness, RenewalComponent]> {
@@ -710,6 +834,7 @@ describe('RenewalComponent', () => {
           type: 2,
           canRenew: true,
           canCreateAccount: true,
+          accountPrefix: 'main',
           targetArea: {
             main: { username: 'main', fullname: 'Main', email: 'm@t.l' },
             sub: { username: 'sub', fullname: 'Sub', email: 's@t.l' },
@@ -719,6 +844,7 @@ describe('RenewalComponent', () => {
       },
       { status: 200, statusText: 'OK' },
     );
+    flushAppConfig();
     await drain();
 
     http.expectOne(
@@ -833,6 +959,7 @@ describe('RenewalComponent', () => {
           type: 2,
           canRenew: true,
           canCreateAccount: true,
+          accountPrefix: 'main',
           targetArea: {
             main: { username: 'main', fullname: 'Main', email: 'm@t.l' },
             sub: { username: 'sub', fullname: 'Sub', email: 's@t.l' },
@@ -842,6 +969,7 @@ describe('RenewalComponent', () => {
       },
       { status: 200, statusText: 'OK' },
     );
+    flushAppConfig();
     await drain();
 
     http.expectOne(
@@ -883,12 +1011,14 @@ describe('RenewalComponent', () => {
           type: 2,
           canRenew: true,
           canCreateAccount: true,
+          accountPrefix: 'main',
           targetArea: { main: { username: 'main', fullname: 'Main', email: 'm@t.l' } },
           accounts: [],
         },
       },
       { status: 200, statusText: 'OK' },
     );
+    flushAppConfig();
     await drain();
 
     http.expectOne('/api/plan/suggest-username').flush(
