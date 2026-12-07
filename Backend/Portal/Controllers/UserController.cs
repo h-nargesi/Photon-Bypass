@@ -62,13 +62,18 @@ public class UserController(
         return SafeApiResult(result);
     }
 
-    [Authorize(Policy = ServiceFactory.AdminPolicy)]
-    [HttpPost("set-role")]
-    public async Task<ApiResult> SetRole([FromBody] SetRoleRequest request)
+    [Authorize(Policy = ServiceFactory.ManagerPolicy)]
+    [HttpPost("set-type")]
+    public async Task<ApiResult> SetType([FromBody] SetTypeRequest request)
     {
         await LoadJobContextAsync();
 
-        var result = await application.SetRole(request.Target!, request.Role ?? AccountRole.User);
+        if (request.Type is not { } type)
+        {
+            throw new UserException("نوع کاربر مشخص نشده!", "set-type requires a Type value.");
+        }
+
+        var result = await application.SetType(request.Target!, type);
 
         return SafeApiResult(result);
     }
@@ -84,6 +89,22 @@ public class UserController(
         return SafeApiResult(result);
     }
 
+    /// <summary>
+    /// Sets (or clears) the target's account prefix — the namespace root of
+    /// its future VPN usernames (Docs/42). Admin-only; a cleared prefix
+    /// freezes new-account creation for the target.
+    /// </summary>
+    [Authorize(Policy = ServiceFactory.AdminPolicy)]
+    [HttpPost("set-prefix")]
+    public async Task<ApiResult> SetPrefix([FromBody] SetPrefixRequest request)
+    {
+        await LoadJobContextAsync();
+
+        var result = await application.SetPrefix(request.Target!, request.Prefix);
+
+        return SafeApiResult(result);
+    }
+
     [Authorize(Policy = ServiceFactory.AdminPolicy)]
     [HttpPost("set-group")]
     public async Task<ApiResult> SetGroup([FromBody] SetGroupRequest request)
@@ -91,17 +112,6 @@ public class UserController(
         await LoadJobContextAsync();
 
         var result = await application.SetGroup(request.Target!, request.GroupId ?? 0);
-
-        return SafeApiResult(result);
-    }
-
-    [Authorize(Policy = ServiceFactory.ManagerPolicy)]
-    [HttpPost("set-self-service")]
-    public async Task<ApiResult> SetSelfService([FromBody] SetSelfServiceRequest request)
-    {
-        await LoadJobContextAsync();
-
-        var result = await application.SetSelfService(request.Target!, request.Allow);
 
         return SafeApiResult(result);
     }

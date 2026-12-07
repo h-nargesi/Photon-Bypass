@@ -166,11 +166,11 @@ internal class VpnAccountRepositoryMoq : Mock<IVpnAccountRepository>, IUnitLevel
             });
 
         Setup(x => x.SuggestUsername(It.IsNotNull<string>()))
-            .Returns<string>(panel_username =>
+            .Returns<string>(base_username =>
             {
                 var taken = Data.Select(account => account.Username).ToHashSet();
 
-                foreach (var candidate in PhotonBypass.Domain.Account.Business.AccountBusiness.SuggestVpnUsernameSequence(panel_username))
+                foreach (var candidate in PhotonBypass.Domain.Account.Business.AccountBusiness.SuggestVpnUsernameSequence(base_username))
                 {
                     if (!taken.Contains(candidate))
                     {
@@ -179,7 +179,7 @@ internal class VpnAccountRepositoryMoq : Mock<IVpnAccountRepository>, IUnitLevel
                 }
 
                 throw new PhotonBypass.ErrorHandler.UserException("ظرفیت نام کاربری برای این کاربر تکمیل است!",
-                    $"No free VPN username suggestion within the length cap (Docs/22 D3): owner={panel_username}");
+                    $"No free VPN username suggestion within the length cap (Docs/22 D3): base={base_username}");
             });
 
         Setup(x => x.Save(It.IsAny<VpnAccountEntity>()))

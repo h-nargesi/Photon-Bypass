@@ -38,7 +38,7 @@
 
 ### Security note: admin account (بدون seed)
 
-`Account.sql` دیگر **هیچ ادمین پیش‌فرضی seed نمی‌کند**. ادمین اولین انتشار با پسورد واقعی اپراتور و `Role=Admin` + `UserType=AllowSelfService` در زمان درج ساخته می‌شود: `Backend/Tools/DeployCli` (`create-admin`/`verify`) که از `Scripts/deploy.sh` صدا زده می‌شود (ران‌بوک: Docs/19 §ج). گاردها: username تکراری بدون بازنویسی رد می‌شود و وجود هر ادمین دیگر، درج ادمین دوم را بلاک می‌کند (Docs/20 D9: تک‌ادمین). تنها fixture ادمین با پسورد تستی، seed داده‌ی سناریوی تست است (`Backend/Tests/Data/Sql/DbScenario/init.sql`) که هرگز روی پروداکشن اجرا نمی‌شود.
+`Account.sql` دیگر **هیچ ادمین پیش‌فرضی seed نمی‌کند**. ادمین اولین انتشار با پسورد واقعی اپراتور و `[Type]=Admin` (نردبان Docs/40) در زمان درج ساخته می‌شود: `Backend/Tools/DeployCli` (`create-admin`/`verify`) که از `Scripts/deploy.sh` صدا زده می‌شود (ران‌بوک: Docs/19 §ج). گاردها: username تکراری بدون بازنویسی رد می‌شود و وجود هر ادمین دیگر، درج ادمین دوم را بلاک می‌کند (Docs/20 D9: تک‌ادمین). تنها fixture ادمین با پسورد تستی، seed داده‌ی سناریوی تست است (`Backend/Tests/Data/Sql/DbScenario/init.sql`) که هرگز روی پروداکشن اجرا نمی‌شود.
 
 ## `TotalPlanState` view (نمایش کلیدی)
 

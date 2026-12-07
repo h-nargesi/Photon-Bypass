@@ -72,20 +72,26 @@ public class BasicsApplicationTest : UnitLevelServiceInitializer
     }
 
     [Theory]
-    [InlineData(false)]
-    [InlineData(true)]
-    public async Task GetAppConfig_MirrorsRegistrationFlag(bool allow_registration)
+    [InlineData(false, false)]
+    [InlineData(false, true)]
+    [InlineData(true, false)]
+    [InlineData(true, true)]
+    public async Task GetAppConfig_MirrorsTheManagementFlags(bool allow_registration, bool allow_new_account)
     {
         using var scope = App.Services.CreateScope();
         var basics = scope.ServiceProvider.GetRequiredService<IBasicsApplication>();
         var options = scope.ServiceProvider.GetRequiredService<IOptions<ManagementOptions>>();
 
         options.Value.AllowRegistration = allow_registration;
+        options.Value.AllowNewAccount = allow_new_account;
 
         var result = await basics.GetAppConfig();
 
         result.Code.Should().Be(200);
         result.Data!.AllowRegistration.Should().Be(allow_registration);
+        // Docs/42: the new-account freeze reaches the frontend form state
+        // through the same public endpoint
+        result.Data!.AllowNewAccount.Should().Be(allow_new_account);
     }
 
     [Fact]

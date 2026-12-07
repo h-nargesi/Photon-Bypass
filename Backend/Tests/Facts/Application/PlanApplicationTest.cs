@@ -466,8 +466,10 @@ public class PlanApplicationTest : UnitLevelServiceInitializer
         var plan_app = scope.ServiceProvider.GetRequiredService<IPlanApplication>();
         var job_context = scope.ServiceProvider.GetRequiredService<IJobContext>();
 
-        // first purchase (Docs/22 D9): realm + axes, no account yet
+        // first purchase (Docs/22 D9): realm + axes, no account yet —
+        // the acting user needs the AccountCreator level (Docs/40 D5)
         job_context.InjectJobContext(10, "User10", "User10");
+        scope.ServiceProvider.GetRequiredService<PanelUserRepositoryMoq>().Data["User10"].Type = PanelUserType.AccountCreator;
 
         var estimate = await plan_app.Estimate(account_id: null, realm_id: 1, users: 2, days: 30, gigabytes: 50);
 
@@ -964,7 +966,7 @@ public class PlanApplicationTest : UnitLevelServiceInitializer
     }
 
     [Fact]
-    public async Task Renewal_AdminOnBehalf_IssuesTheInvoiceOnTheTargetWallet()
+    public async Task Renewal_AdminOnBehalf_AnOwnerlessTarget_PaysFromTheTargetWallet()
     {
         using var scope = App.Services.CreateScope();
         var provider = scope.ServiceProvider;
@@ -973,13 +975,15 @@ public class PlanApplicationTest : UnitLevelServiceInitializer
         var wallet_moq = provider.GetRequiredService<WalletRepositoryMoq>();
         var invoice_moq = provider.GetRequiredService<InvoiceRepositoryMoq>();
 
-        provider.GetRequiredService<PanelUserRepositoryMoq>().Data["User99"].Role = AccountRole.Admin;
+        var account_moq = provider.GetRequiredService<PanelUserRepositoryMoq>();
+        account_moq.Data["User99"].Type = PanelUserType.Admin;
         job_context.InjectJobContext(99, "User99", "User2");
 
         var result = await plan_app.Renewal(2, 2, 120, 25, null);
 
-        // Docs/29: an admin's renewal of a target account is paid from the
-        // target's wallet; the admin stays on the invoice as the actor
+        // Docs/40 D3: an admin's renewal of an ownerless target (the mock's
+        // User2 is a Customer) is paid from the target's wallet; the admin
+        // stays on the invoice as the actor
         var invoice = invoice_moq.Data.Single(i => i.Code == result.Data!.InvoiceCode);
 
         Assert.Equal(2, invoice.UserId);
@@ -990,19 +994,54 @@ public class PlanApplicationTest : UnitLevelServiceInitializer
     }
 
     [Fact]
-    public async Task Renewal_AdminOnBehalf_TargetWithoutWallet_IsRefused()
+    public async Task Renewal_AdminOnBehalf_ADependentWithManager_PaysFromTheManagerWallet()
+    {
+        using var scope = App.Services.CreateScope();
+        var provider = scope.ServiceProvider;
+        var job_context = provider.GetRequiredService<IJobContext>();
+        var plan_app = provider.GetRequiredService<IPlanApplication>();
+        var wallet_moq = provider.GetRequiredService<WalletRepositoryMoq>();
+        var invoice_moq = provider.GetRequiredService<InvoiceRepositoryMoq>();
+
+        var account_moq = provider.GetRequiredService<PanelUserRepositoryMoq>();
+        account_moq.Data["User99"].Type = PanelUserType.Admin;
+        account_moq.Data["User5"].Type = PanelUserType.Manager;
+
+        // the paying manager must sit at or above its group floor (D11)
+        wallet_moq.Data[5] =
+        [
+            new WalletEntity { Id = 50, UserId = 5, Amount = 100_000, Direction = BalanceDirection.Credit, Status = BalanceStatus.Completed, Description = "test" },
+        ];
+
+        // User6 (account 6) is a dependent of manager User5
+        job_context.InjectJobContext(99, "User99", "User6");
+
+        var result = await plan_app.Renewal(6, 2, 120, 25, null);
+
+        // Docs/40 D3: the manager's wallet pays — the acting admin stays the actor
+        var invoice = invoice_moq.Data.Single(i => i.Code == result.Data!.InvoiceCode);
+
+        Assert.Equal(5, invoice.UserId);
+        Assert.Equal(99, invoice.ActorId);
+        Assert.Equal("User5", result.Data.Payer);
+    }
+
+    [Fact]
+    public async Task Renewal_AdminOnBehalf_ADependentWithInactiveManager_IsRefused()
     {
         using var scope = App.Services.CreateScope();
         var provider = scope.ServiceProvider;
         var job_context = provider.GetRequiredService<IJobContext>();
         var plan_app = provider.GetRequiredService<IPlanApplication>();
 
-        provider.GetRequiredService<PanelUserRepositoryMoq>().Data["User99"].Role = AccountRole.Admin;
-        provider.GetRequiredService<PanelUserRepositoryMoq>().Data["User2"].UserType = UserTypes.None;
-        job_context.InjectJobContext(99, "User99", "User2");
+        var account_moq = provider.GetRequiredService<PanelUserRepositoryMoq>();
+        account_moq.Data["User99"].Type = PanelUserType.Admin;
+        account_moq.Data["User5"].Type = PanelUserType.Manager;
+        account_moq.Data["User5"].Status = PanelUserStatus.Deactivated;
+        job_context.InjectJobContext(99, "User99", "User6");
 
-        (await Assert.ThrowsAsync<UserException>(() => plan_app.Renewal(2, 2, 120, 25, null)))
-            .UserMessage.Should().Be("این کاربر کیف پول ندارد!");
+        (await Assert.ThrowsAsync<UserException>(() => plan_app.Renewal(6, 2, 120, 25, null)))
+            .UserMessage.Should().Contain("مدیر این کاربر");
     }
 
     [Fact]
@@ -1014,7 +1053,7 @@ public class PlanApplicationTest : UnitLevelServiceInitializer
         var plan_app = provider.GetRequiredService<IPlanApplication>();
         var invoice_moq = provider.GetRequiredService<InvoiceRepositoryMoq>();
 
-        provider.GetRequiredService<PanelUserRepositoryMoq>().Data["User2"].Role = AccountRole.Admin;
+        provider.GetRequiredService<PanelUserRepositoryMoq>().Data["User2"].Type = PanelUserType.Admin;
         job_context.InjectJobContext(2, "User2", "User2");
 
         var result = await plan_app.Renewal(2, 2, 120, 25, null);
@@ -1354,6 +1393,12 @@ public class PlanApplicationTest : UnitLevelServiceInitializer
 
         job_context.InjectJobContext(6, "User6", "User6");
 
+        // Docs/40 D5: a first purchase needs an AccountCreator — the mock's
+        // User6 is promoted to an ownerless one for this self-purchase
+        var account_moq = scope.ServiceProvider.GetRequiredService<PanelUserRepositoryMoq>();
+        account_moq.Data["User6"].Owner = null;
+        account_moq.Data["User6"].Type = PanelUserType.AccountCreator;
+
         scope.ServiceProvider.GetRequiredService<VpnAccountRepositoryMoq>()
             .Data.RemoveAll(account => account.UserId == 6);
 
@@ -1404,6 +1449,11 @@ public class PlanApplicationTest : UnitLevelServiceInitializer
         var wallet_moq = scope.ServiceProvider.GetRequiredService<WalletRepositoryMoq>();
 
         job_context.InjectJobContext(6, "User6", "User6");
+
+        // Docs/40 D5: a first purchase needs an AccountCreator
+        var account_moq = scope.ServiceProvider.GetRequiredService<PanelUserRepositoryMoq>();
+        account_moq.Data["User6"].Owner = null;
+        account_moq.Data["User6"].Type = PanelUserType.AccountCreator;
 
         wallet_moq.Data[6] = [];
 
@@ -1552,19 +1602,273 @@ public class PlanApplicationTest : UnitLevelServiceInitializer
         using var scope = App.Services.CreateScope();
         var job_context = scope.ServiceProvider.GetRequiredService<IJobContext>();
         var plan_app = scope.ServiceProvider.GetRequiredService<IPlanApplication>();
+        var account_moq = scope.ServiceProvider.GetRequiredService<PanelUserRepositoryMoq>();
 
-        // user with no VPN account yet: the bare panel username
+        // user with no VPN account yet: the bare base — the account prefix,
+        // defaulted to the panel username (Docs/42 D3)
         job_context.InjectJobContext(6, "User6", "User6");
+
+        account_moq.Data["User6"].Owner = null;
+        account_moq.Data["User6"].Type = PanelUserType.AccountCreator;
 
         scope.ServiceProvider.GetRequiredService<VpnAccountRepositoryMoq>()
             .Data.RemoveAll(account => account.UserId == 6);
 
         (await plan_app.SuggestUsername()).Data.Should().Be("User6");
 
-        // user whose bare username is taken by their own VPN account: first
+        // user whose bare base is taken by their own VPN account: first
         // free incremental suffix
         job_context.InjectJobContext(2, "User2", "User2");
+        account_moq.Data["User2"].Type = PanelUserType.AccountCreator;
         (await plan_app.SuggestUsername()).Data.Should().Be("User22");
+
+        // Docs/42: the base is the account prefix, not the panel username —
+        // a changed prefix moves the suggestion into its own namespace
+        account_moq.Data["User2"].AccountPrefix = "alias2";
+        (await plan_app.SuggestUsername()).Data.Should().Be("alias2");
+
+        // a cleared prefix is the admin's deliberate freeze: friendly refusal
+        account_moq.Data["User2"].AccountPrefix = null;
+        (await Assert.ThrowsAsync<UserException>(() => plan_app.SuggestUsername()))
+            .UserMessage.Should().Contain("پیشوند اکانت");
+    }
+
+    /// <summary>
+    /// Docs/42: the global AllowNewAccount freeze. While off (the production
+    /// posture) every non-admin issuance is refused — self and on behalf —
+    /// while the admin's on-behalf tool, renewals, top-ups and the account
+    /// estimate stay open; the account-less estimate mirrors the purchase.
+    /// </summary>
+    [Fact]
+    public async Task NewAccount_GlobalFreezeMatrix()
+    {
+        using var scope = App.Services.CreateScope();
+        var provider = scope.ServiceProvider;
+        var job_context = provider.GetRequiredService<IJobContext>();
+        var plan_app = provider.GetRequiredService<IPlanApplication>();
+        var billing_app = provider.GetRequiredService<IBillingApplication>();
+        var options = provider.GetRequiredService<IOptions<ManagementOptions>>();
+        var account_moq = provider.GetRequiredService<PanelUserRepositoryMoq>();
+        var wallet_moq = provider.GetRequiredService<WalletRepositoryMoq>();
+
+        account_moq.Data["User6"].Owner = null;
+        account_moq.Data["User6"].Type = PanelUserType.AccountCreator;
+        account_moq.Data["User5"].Type = PanelUserType.Manager;
+        account_moq.Data["User99"].Type = PanelUserType.Admin;
+        wallet_moq.Data[6] = [];
+        wallet_moq.Data[2] = [];
+
+        options.Value.AllowNewAccount = false;
+
+        // an AccountCreator buying for itself → refused
+        job_context.InjectJobContext(6, "User6", "User6");
+
+        (await Assert.ThrowsAsync<UserException>(() => plan_app.NewAccount(null, 1, 1, 30, 25)))
+            .UserMessage.Should().Be("ساخت اکانت جدید در حال حاضر غیرفعال است!");
+
+        // the account-less estimate mirrors the purchase refusal (Docs/34:
+        // an estimate prices exactly what the purchase would refuse)
+        (await Assert.ThrowsAsync<UserException>(() =>
+                plan_app.Estimate(account_id: null, realm_id: 1, users: 1, days: 30, gigabytes: 25)))
+            .UserMessage.Should().Be("ساخت اکانت جدید در حال حاضر غیرفعال است!");
+
+        // the suggestion endpoint refuses as well (resilient preview)
+        (await Assert.ThrowsAsync<UserException>(() => plan_app.SuggestUsername()))
+            .UserMessage.Should().Be("ساخت اکانت جدید در حال حاضر غیرفعال است!");
+
+        // a manager buying for its own dependent → refused too
+        job_context.InjectJobContext(5, "User5", "User5");
+
+        (await Assert.ThrowsAsync<UserException>(() =>
+                plan_app.NewAccount(null, 1, 1, 30, 25, target: "User8")))
+            .UserMessage.Should().Be("ساخت اکانت جدید در حال حاضر غیرفعال است!");
+
+        // a renewal quote and a top-up stay the way out of debt while frozen
+        job_context.InjectJobContext(2, "User2", "User2");
+        Assert.NotNull(await plan_app.Estimate(account_id: 2, users: 2, days: 120, gigabytes: 25));
+        Assert.NotNull((await billing_app.IssueTopUp(800)).Data);
+
+        // the admin stays the on-behalf tool while the freeze is on
+        job_context.InjectJobContext(99, "User99", "User99");
+
+        var on_behalf = await plan_app.NewAccount(null, 1, 1, 30, 25, target: "User2");
+
+        Assert.Equal(2, on_behalf.Code / 100);
+
+        // with the key back on, a non-admin issues again — unchanged behaviour
+        options.Value.AllowNewAccount = true;
+        job_context.InjectJobContext(6, "User6", "User6");
+
+        Assert.Equal(2, (await plan_app.NewAccount(null, 1, 1, 30, 25)).Code / 100);
+    }
+
+    /// <summary>
+    /// Docs/42: the owner-prefix gate. No prefix → the friendly refusal for
+    /// NewAccount and the account-less Estimate, for a self purchase and an
+    /// admin's on-behalf one alike (the gate follows the target owner); a
+    /// set prefix — even one different from the panel username — bases the
+    /// usernames of the purchases that follow.
+    /// </summary>
+    [Fact]
+    public async Task NewAccount_OwnerPrefixGateMatrix()
+    {
+        using var scope = App.Services.CreateScope();
+        var provider = scope.ServiceProvider;
+        var job_context = provider.GetRequiredService<IJobContext>();
+        var plan_app = provider.GetRequiredService<IPlanApplication>();
+        var account_moq = provider.GetRequiredService<PanelUserRepositoryMoq>();
+        var invoice_moq = provider.GetRequiredService<InvoiceRepositoryMoq>();
+        var wallet_moq = provider.GetRequiredService<WalletRepositoryMoq>();
+
+        account_moq.Data["User6"].Owner = null;
+        account_moq.Data["User6"].Type = PanelUserType.AccountCreator;
+        account_moq.Data["User6"].AccountPrefix = null;
+        account_moq.Data["User99"].Type = PanelUserType.Admin;
+        wallet_moq.Data[6] = [];
+
+        scope.ServiceProvider.GetRequiredService<VpnAccountRepositoryMoq>()
+            .Data.RemoveAll(account => account.UserId == 6);
+
+        // no prefix: the self purchase and its estimate are refused
+        job_context.InjectJobContext(6, "User6", "User6");
+
+        (await Assert.ThrowsAsync<UserException>(() => plan_app.NewAccount(null, 1, 1, 30, 25)))
+            .UserMessage.Should().Be("برای ساخت اکانت جدید، ادمین باید برای این کاربر پیشوند اکانت تعیین کند!");
+
+        (await Assert.ThrowsAsync<UserException>(() =>
+                plan_app.Estimate(account_id: null, realm_id: 1, users: 1, days: 30, gigabytes: 25)))
+            .UserMessage.Should().Be("برای ساخت اکانت جدید، ادمین باید برای این کاربر پیشوند اکانت تعیین کند!");
+
+        // the gate follows the target owner, not the actor: an admin (its own
+        // prefix set) is still refused on behalf of the prefix-less target
+        job_context.InjectJobContext(99, "User99", "User99");
+
+        (await Assert.ThrowsAsync<UserException>(() =>
+                plan_app.NewAccount(null, 1, 1, 30, 25, target: "User6")))
+            .UserMessage.Should().Be("برای ساخت اکانت جدید، ادمین باید برای این کاربر پیشوند اکانت تعیین کند!");
+
+        // a changed prefix (no longer the panel username) carries the
+        // namespace: usernames base on it, the action keeps the owner
+        account_moq.Data["User6"].AccountPrefix = "shop6";
+        job_context.InjectJobContext(6, "User6", "User6");
+
+        var result = await plan_app.NewAccount(username: "shop6-main", realm_id: 1, users: 1, days: 30, gigabytes: 25);
+
+        Assert.Equal(2, result.Code / 100);
+
+        var invoice = invoice_moq.Data.Single(i => i.Code == result.Data!.InvoiceCode);
+        Assert.Equal("n|shop6-maint|User6o|1r", invoice.Action);
+
+        // the bare suggestion of the same namespace lands with the next call
+        var bare = await plan_app.NewAccount(username: null, realm_id: 1, users: 1, days: 30, gigabytes: 25);
+
+        Assert.Equal("n|shop6t|User6o|1r",
+            invoice_moq.Data.Single(i => i.Code == bare.Data!.InvoiceCode).Action);
+    }
+
+    /// <summary>
+    /// Docs/42 D6: the settlement takes the username the invoice carries —
+    /// its base is never re-checked. A prefix cleared or changed between
+    /// issue and settlement still delivers; only the username's own shape
+    /// and global uniqueness stay guarded.
+    /// </summary>
+    [Fact]
+    public async Task SettleNewAccount_DeliversDespiteTheOwnersPrefixChangedMidFlight()
+    {
+        using var scope = App.Services.CreateScope();
+        var job_context = scope.ServiceProvider.GetRequiredService<IJobContext>();
+        var plan_app = scope.ServiceProvider.GetRequiredService<IPlanApplication>();
+        var account_moq = scope.ServiceProvider.GetRequiredService<PanelUserRepositoryMoq>();
+        var wallet_moq = scope.ServiceProvider.GetRequiredService<WalletRepositoryMoq>();
+        var vpn_account_moq = scope.ServiceProvider.GetRequiredService<VpnAccountRepositoryMoq>();
+
+        job_context.InjectJobContext(6, "User6", "User6");
+
+        scope.ServiceProvider.GetRequiredService<VpnAccountRepositoryMoq>()
+            .Data.RemoveAll(account => account.UserId == 6);
+
+        wallet_moq.Data[6] =
+        [
+            new WalletEntity
+            {
+                Id = 905,
+                UserId = 6,
+                Amount = 2000,
+                Direction = BalanceDirection.Credit,
+                Status = BalanceStatus.Completed,
+                Description = "seed",
+            },
+        ];
+
+        // issued while the default prefix was in place; then the admin
+        // cleared it before the money arrived
+        account_moq.Data["User6"].AccountPrefix = null;
+
+        scope.ServiceProvider.GetRequiredService<InvoiceRepositoryMoq>().Data.Add(new InvoiceEntity
+        {
+            Code = 556,
+            UserId = 6,
+            Kind = InvoiceKind.Plan,
+            Title = "25 گیگی و 90 روزه و 1 کاربره",
+            TotalPrice = 170,
+            Payable = 170,
+            Action = "n|User6t|User6o|1r",
+            PlanId = 1,
+            QuoteUsers = 1,
+            QuoteDays = 90,
+            QuoteTraffic = 25 * StaticValues.BytesInGigLong,
+            ActorId = 6,
+        });
+
+        var cleared = await plan_app.SettlePurchase(6, null, "n|User6t|User6o|1r", 556);
+
+        Assert.Equal(2, cleared.Code / 100);
+        Assert.NotNull(vpn_account_moq.Data.Single(a => a.Username == "User6"));
+
+        // a changed prefix is equally irrelevant to a paid delivery
+        account_moq.Data["User6"].AccountPrefix = "moved6";
+
+        scope.ServiceProvider.GetRequiredService<InvoiceRepositoryMoq>().Data.Add(new InvoiceEntity
+        {
+            Code = 557,
+            UserId = 6,
+            Kind = InvoiceKind.Plan,
+            Title = "25 گیگی و 90 روزه و 1 کاربره",
+            TotalPrice = 170,
+            Payable = 170,
+            Action = "n|User62t|User6o|1r",
+            PlanId = 1,
+            QuoteUsers = 1,
+            QuoteDays = 90,
+            QuoteTraffic = 25 * StaticValues.BytesInGigLong,
+            ActorId = 6,
+        });
+
+        var moved = await plan_app.SettlePurchase(6, null, "n|User62t|User6o|1r", 557);
+
+        Assert.Equal(2, moved.Code / 100);
+        Assert.NotNull(vpn_account_moq.Data.Single(a => a.Username == "User62"));
+
+        // the shape itself is still guarded — a broken invoice username
+        // (nothing NewAccount could ever issue) is refused
+        scope.ServiceProvider.GetRequiredService<InvoiceRepositoryMoq>().Data.Add(new InvoiceEntity
+        {
+            Code = 558,
+            UserId = 6,
+            Kind = InvoiceKind.Plan,
+            Title = "broken",
+            TotalPrice = 170,
+            Payable = 170,
+            Action = "n|User 6t|User6o|1r",
+            PlanId = 1,
+            QuoteUsers = 1,
+            QuoteDays = 90,
+            QuoteTraffic = 25 * StaticValues.BytesInGigLong,
+            ActorId = 6,
+        });
+
+        (await Assert.ThrowsAsync<UserException>(() => plan_app.SettlePurchase(6, null, "n|User 6t|User6o|1r", 558)))
+            .UserMessage.Should().Contain("نام کاربری VPN");
     }
 
     [Fact]
@@ -1583,6 +1887,12 @@ public class PlanApplicationTest : UnitLevelServiceInitializer
             .UserMessage.Should().Be("ابتدا بدهی را تسویه کنید!");
 
         job_context.InjectJobContext(6, "User6", "User6");
+
+        // Docs/40 D5: a first purchase needs an AccountCreator
+        var account_moq = provider.GetRequiredService<PanelUserRepositoryMoq>();
+        account_moq.Data["User6"].Owner = null;
+        account_moq.Data["User6"].Type = PanelUserType.AccountCreator;
+
         (await Assert.ThrowsAsync<UserException>(() => plan_app.NewAccount(null, 1, 1, 30, 25)))
             .UserMessage.Should().Be("ابتدا بدهی را تسویه کنید!");
 

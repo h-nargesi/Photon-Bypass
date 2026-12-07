@@ -158,6 +158,20 @@ public partial class HttpHandler(ProgramLevelInitializer.Factory factory) : Prog
         return await CheckResponseObject(response, status);
     }
 
+    /// <summary>First-purchase estimate (no account): the realm is the picker's choice.</summary>
+    protected async Task<Dictionary<string, string?>> EstimateFirstPurchase(int realm_id, byte users, short? days, short? gigs, int status = 2)
+    {
+        var request = new RenewalRequest
+        {
+            RealmId = realm_id,
+            SimultaneousUserCount = users,
+            Days = days,
+            Gigabytes = gigs,
+        };
+        var response = await Client.PostAsJsonAsync("/api/plan/estimate", request);
+        return await CheckResponseObject(response, status);
+    }
+
     /// <summary>
     /// Renewal POST: the purchase target is the account itself — there is no
     /// user-level target on the request (Docs/29).
@@ -299,8 +313,8 @@ public partial class HttpHandler(ProgramLevelInitializer.Factory factory) : Prog
         return await CheckResponseObject(response, status);
     }
 
-    protected async Task UserCreate(string username, string password, bool self_service = false,
-        int? role = null, string? owner = null, string? email = null, string? mobile = null,
+    protected async Task UserCreate(string username, string password, int? type = null,
+        string? owner = null, string? email = null, string? mobile = null,
         string firstname = "fname", string lastname = "lname", int status = 2)
     {
         var seed = Math.Abs(username.Aggregate(17, (current, c) => current * 31 + c));
@@ -313,8 +327,7 @@ public partial class HttpHandler(ProgramLevelInitializer.Factory factory) : Prog
             lastname,
             email = email ?? $"{username}@gmail.com",
             mobile = mobile ?? $"+9893{seed % 100_000_000:D8}",
-            allowSelfService = self_service,
-            role,
+            type,
             owner,
         });
         await CheckResponse(response, status);
@@ -326,9 +339,9 @@ public partial class HttpHandler(ProgramLevelInitializer.Factory factory) : Prog
         await CheckResponse(response, status);
     }
 
-    protected async Task UserSetRole(string target, int role, int status = 2)
+    protected async Task UserSetType(string target, PanelUserType type, int status = 2)
     {
-        var response = await Client.PostAsJsonAsync("/api/user/set-role", new { target, role });
+        var response = await Client.PostAsJsonAsync("/api/user/set-type", new { target, type });
         await CheckResponse(response, status);
     }
 
@@ -338,9 +351,10 @@ public partial class HttpHandler(ProgramLevelInitializer.Factory factory) : Prog
         await CheckResponse(response, status);
     }
 
-    protected async Task UserSetSelfService(string target, bool allow, int status = 2)
+    /// <summary>Sets (or clears with null) the target's account prefix (Docs/42) — admin-only.</summary>
+    protected async Task UserSetPrefix(string target, string? prefix, int status = 2)
     {
-        var response = await Client.PostAsJsonAsync("/api/user/set-self-service", new { target, allow });
+        var response = await Client.PostAsJsonAsync("/api/user/set-prefix", new { target, prefix });
         await CheckResponse(response, status);
     }
 
@@ -391,12 +405,13 @@ public partial class HttpHandler(ProgramLevelInitializer.Factory factory) : Prog
     }
 
     /// <summary>
-    /// Creates a panel user straight in the scenario database — register always
-    /// sets AllowSelfService (D11), so dependent/manager fixtures must be seeded here.
+    /// Creates a panel user straight in the scenario database — register
+    /// always creates an AccountCreator (Docs/40 D6), so
+    /// dependent/manager fixtures must be seeded here.
     /// Docs/22 D9: no VPN credentials; the account arrives with the first purchase.
     /// </summary>
-    protected async Task InsertAccount(string username, UserTypes user_type,
-        AccountRole role = AccountRole.User, int? owner_id = null, PanelUserStatus status = PanelUserStatus.Active)
+    protected async Task InsertAccount(string username, PanelUserType type,
+        int? owner_id = null, PanelUserStatus status = PanelUserStatus.Active)
     {
         using var scope = ServiceProvider.CreateScope();
 
@@ -406,7 +421,7 @@ public partial class HttpHandler(ProgramLevelInitializer.Factory factory) : Prog
         var seed = Math.Abs(username.Aggregate(17, (current, c) => current * 31 + c));
 
         int? group_id = null;
-        if (role != AccountRole.Admin)
+        if (type != PanelUserType.Admin)
         {
             var groups = scope.ServiceProvider.GetRequiredService<IUserGroupRepository>();
             group_id = (await groups.GetByCode(UserGroupEntity.WebsiteCode))?.Id
@@ -416,11 +431,13 @@ public partial class HttpHandler(ProgramLevelInitializer.Factory factory) : Prog
         await panel_user_repo.Save(new PanelUserEntity
         {
             Username = username,
+            // Docs/42: the register/create default — every seeded user stays
+            // new-account-capable at its ladder level
+            AccountPrefix = username,
             Password = PasswordHasher.Hash("Passw0rd1"),
             Email = $"{username}@gmail.com",
             Mobile = $"+9891{seed % 100_000_000:D8}",
-            UserType = user_type,
-            Role = role,
+            Type = type,
             Owner = owner_id,
             Status = status,
             GroupId = group_id,

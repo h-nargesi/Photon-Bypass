@@ -43,24 +43,13 @@
               <td mat-cell *matCellDef="let row">{{ fullname(row) || "—" }}</td>
             </ng-container>
 
-            <ng-container matColumnDef="role">
-              <th mat-header-cell *matHeaderCellDef>
-                {{ "management.users.columns.role" | translate }}
-              </th>
-              <td mat-cell *matCellDef="let row">
-                <c-badge [color]="row.role === 2 ? 'danger' : row.role === 1 ? 'info' : 'secondary'">
-                  {{ roleTitle(row.role) }}
-                </c-badge>
-              </td>
-            </ng-container>
-
             <ng-container matColumnDef="type">
               <th mat-header-cell *matHeaderCellDef>
                 {{ "management.users.columns.type" | translate }}
               </th>
               <td mat-cell *matCellDef="let row">
-                <c-badge [color]="row.allowSelfService ? 'success' : 'warning'">
-                  {{ (row.allowSelfService ? "management.users.type.independent" : "management.users.type.dependent") | translate }}
+                <c-badge [color]="typeColor(row.type)">
+                  {{ typeTitle(row.type) }}
                 </c-badge>
               </td>
             </ng-container>
@@ -218,21 +207,13 @@
           [placeholder]="'management.users.fields.lastname' | translate" />
       </c-input-group>
 
-      <c-form-check [switch]="true" class="mb-3">
-        <input cFormCheckInput id="createSelfService" type="checkbox"
-          [(ngModel)]="create_allow_self_service" [ngModelOptions]="{ standalone: true }" />
-        <label cFormCheckLabel for="createSelfService">
-          {{ "management.users.fields.self-service" | translate }}
-        </label>
-      </c-form-check>
-
       @if (isAdmin) {
         <div class="row g-3">
           <div class="col-md-6">
-            <label cLabel for="createUserRole">{{ "management.users.fields.role" | translate }}</label>
-            <select cSelect id="createUserRole" [(ngModel)]="create_role" [ngModelOptions]="{ standalone: true }">
-              @for (role of roles; track role) {
-                <option [ngValue]="role">{{ roleTitle(role) }}</option>
+            <label cLabel for="createUserType">{{ "management.users.fields.type" | translate }}</label>
+            <select cSelect id="createUserType" [(ngModel)]="create_type" [ngModelOptions]="{ standalone: true }">
+              @for (type of admin_types; track type) {
+                <option [ngValue]="type">{{ typeTitle(type) }}</option>
               }
             </select>
           </div>
@@ -291,25 +272,56 @@
   </c-modal-footer>
 </c-modal>
 
-<!-- set role (admin) -->
-<c-modal [(visible)]="role_visible">
+<!-- set type (Docs/40: the ladder replaces role + self-service) -->
+<c-modal [(visible)]="type_visible">
   <c-modal-header>
-    <h5 cModalTitle>{{ "management.users.modals.role-title" | translate }}</h5>
-    <button cButtonClose (click)="role_visible = false"></button>
+    <h5 cModalTitle>{{ "management.users.modals.type-title" | translate }}</h5>
+    <button cButtonClose (click)="type_visible = false"></button>
   </c-modal-header>
   <c-modal-body>
-    <p>{{ "management.users.modals.role-caption" | translate : [selected?.username ?? ''] }}</p>
-    <select cSelect [(ngModel)]="new_role">
-      @for (role of roles; track role) {
-        <option [ngValue]="role">{{ roleTitle(role) }}</option>
+    <p>{{ "management.users.modals.type-caption" | translate : [selected?.username ?? ''] }}</p>
+    <select cSelect [(ngModel)]="new_type">
+      @for (type of typeOptions; track type) {
+        <option [ngValue]="type">{{ typeTitle(type) }}</option>
       }
     </select>
+    @if (!isAdmin) {
+      <p class="text-body-secondary small mt-2 mb-0">
+        {{ "management.users.modals.type-promote-hint" | translate }}
+      </p>
+    }
   </c-modal-body>
   <c-modal-footer>
-    <button cButton color="secondary" (click)="role_visible = false">
+    <button cButton color="secondary" (click)="type_visible = false">
       {{ "management.modals.cancel" | translate }}
     </button>
-    <button cButton color="primary" [disabled]="busy" (click)="submitRole()">
+    <button cButton color="primary" [disabled]="busy" (click)="submitType()">
+      {{ "management.modals.submit" | translate }}
+    </button>
+  </c-modal-footer>
+</c-modal>
+
+<!-- set account prefix (admin, Docs/42) -->
+<c-modal [(visible)]="prefix_visible">
+  <c-modal-header>
+    <h5 cModalTitle>{{ "management.users.modals.prefix-title" | translate }}</h5>
+    <button cButtonClose (click)="prefix_visible = false"></button>
+  </c-modal-header>
+  <c-modal-body>
+    <p>{{ "management.users.modals.prefix-caption" | translate : [selected?.username ?? ''] }}</p>
+    @if (!(new_prefix ?? '').trim()) {
+      <c-callout color="warning">
+        {{ "management.users.modals.prefix-clear-warning" | translate }}
+      </c-callout>
+    }
+    <input cFormControl type="text" class="ltr" [(ngModel)]="new_prefix"
+      [placeholder]="'management.users.fields.prefix-holder' | translate" (keyup.enter)="submitPrefix()" />
+  </c-modal-body>
+  <c-modal-footer>
+    <button cButton color="secondary" (click)="prefix_visible = false">
+      {{ "management.modals.cancel" | translate }}
+    </button>
+    <button cButton color="primary" [disabled]="busy" (click)="submitPrefix()">
       {{ "management.modals.submit" | translate }}
     </button>
   </c-modal-footer>

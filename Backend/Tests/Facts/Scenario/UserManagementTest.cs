@@ -1,16 +1,22 @@
+using FluentAssertions;
 using PhotonBypass.Domain.Account;
 using PhotonBypass.Domain.Account.Entity;
 using PhotonBypass.Domain.Account.Model;
+using PhotonBypass.Portal.Requests;
+using PhotonBypass.Result;
 using PhotonBypass.Test.Initializer;
+using System.Net.Http.Json;
 
 namespace PhotonBypass.Test.Facts.Scenario;
 
 /// <summary>
-/// User list and management endpoints over real HTTP (Docs/20 phase 4):
-/// role scoping of the list, the creation matrix (manager vs admin), the
-/// D9/D13 guards, demote/attach rules and cache invalidation effects. Each
-/// test seeds its own manager/subordinate pair (the scenario database is
-/// shared by the whole class).
+/// User list and management endpoints over real HTTP (Docs/20 phase 4,
+/// Docs/40): type scoping of the list, the creation matrix (manager vs
+/// admin), the D9 invariants (no admin creation/promotion/self-operations),
+/// the set-type matrix (promotion detaches, demote-guard), owner
+/// attach/detach rules (Dependent targets only) and cache-invalidation
+/// effects. Each test seeds its own manager/subordinate pair (the scenario
+/// database is shared by the whole class).
 /// </summary>
 public class UserManagementTest(ProgramLevelInitializer.Factory factory) : HttpHandler(factory)
 {
@@ -23,12 +29,12 @@ public class UserManagementTest(ProgramLevelInitializer.Factory factory) : HttpH
         using var scope = ServiceProvider.CreateScope();
         var panel_user_repo = scope.ServiceProvider.GetRequiredService<IPanelUserRepository>();
 
-        await InsertAccount(fixture.Manager, UserTypes.AllowSelfService, AccountRole.Manager);
+        await InsertAccount(fixture.Manager, PanelUserType.Manager);
 
         var manager_id = await panel_user_repo.GetActiveUserId(fixture.Manager);
 
-        await InsertAccount(fixture.Subordinate, UserTypes.None, owner_id: manager_id);
-        await InsertAccount(fixture.Inactive, UserTypes.None, owner_id: manager_id, status: PanelUserStatus.Deactivated);
+        await InsertAccount(fixture.Subordinate, PanelUserType.Dependent, owner_id: manager_id);
+        await InsertAccount(fixture.Inactive, PanelUserType.Dependent, owner_id: manager_id, status: PanelUserStatus.Deactivated);
 
         return fixture;
     }
@@ -100,22 +106,25 @@ public class UserManagementTest(ProgramLevelInitializer.Factory factory) : HttpH
         var fixture = await SeedManager("44");
         await Login(fixture.Manager, "Passw0rd1");
 
-        // manager: forced own subordinate; independent flag respected (D3)
+        // manager: forced own dependent — no type or owner choice (Docs/40)
         await UserCreate("um_dep45", "InitPass1");
-        await UserCreate("um_ind46", "InitPass2", self_service: true);
 
-        // manager cannot pick role/owner (§3)
-        await UserCreate("um_mgrtry47", "InitPass3", role: 1, status: 4);
+        // manager cannot pick type/owner (§3)
+        await UserCreate("um_mgrtry47", "InitPass3", type: (int)PanelUserType.Manager, status: 4);
         await UserCreate("um_owntry48", "InitPass4", owner: fixture.Manager, status: 4);
 
         await Login("admin", "admin");
 
-        // admin: manager account, and an owned user attached to it
-        await UserCreate("um_submgr49", "InitPass5", self_service: true, role: 1);
+        // admin: manager account, and an owned dependent attached to it
+        await UserCreate("um_submgr49", "InitPass5", type: (int)PanelUserType.Manager);
+        await UserCreate("um_ind46", "InitPass2", type: (int)PanelUserType.Customer);
         await UserCreate("um_owned50", "InitPass6", owner: "um_submgr49");
 
+        // an owned user must be a Dependent (Docs/40 D2)
+        await UserCreate("um_ownind53", "InitPass9", type: (int)PanelUserType.Customer, owner: "um_submgr49", status: 4);
+
         // admin cannot create an admin (D9)
-        await UserCreate("um_admin51", "InitPass7", role: 2, status: 4);
+        await UserCreate("um_admin51", "InitPass7", type: (int)PanelUserType.Admin, status: 4);
 
         // duplicate username hits the unique-index path (409)
         await UserCreate("um_dep45", "InitPass8", status: 409);
@@ -134,11 +143,11 @@ public class UserManagementTest(ProgramLevelInitializer.Factory factory) : HttpH
             var owned = await panel_user_repo.GetUser("um_owned50");
 
             Assert.Equal(manager!.Id, dependent!.Owner);
-            Assert.Equal(AccountRole.User, dependent.Role);
-            Assert.False(dependent.UserType.HasFlag(UserTypes.AllowSelfService));
-            Assert.True(independent!.UserType.HasFlag(UserTypes.AllowSelfService));
-            Assert.Equal(AccountRole.Manager, sub_manager!.Role);
+            Assert.Equal(PanelUserType.Dependent, dependent.Type);
+            Assert.Equal(PanelUserType.Customer, independent!.Type);
+            Assert.Equal(PanelUserType.Manager, sub_manager!.Type);
             Assert.Equal(sub_manager.Id, owned!.Owner);
+            Assert.Equal(PanelUserType.Dependent, owned!.Type);
         }
 
         // the created dependent can log in with the initial password (D12)
@@ -202,43 +211,50 @@ public class UserManagementTest(ProgramLevelInitializer.Factory factory) : HttpH
     }
 
     [Fact]
-    public async Task SetRole_PromotionDemotionGuards()
+    public async Task SetType_PromotionDemotionGuards()
     {
         var fixture = await SeedManager("55");
 
-        // role changes are admin-only (policy)
-        await Login(fixture.Manager, "Passw0rd1");
-        await UserSetRole("um_user56", 0, status: 403);
-
         await Register("um_user56", "67", "Passw0rd1");
+
+        // set-type needs a manager (policy): a plain user is refused up front
+        await Login("um_user56", "Passw0rd1");
+        await UserSetType(fixture.Subordinate, PanelUserType.Customer, status: 403);
+
+        // the manager reaches the endpoint but only its own dependents
+        // qualify — and only for Customer/AccountCreator
+        await Login(fixture.Manager, "Passw0rd1");
+        await UserSetType("um_user56", PanelUserType.Customer, status: 403);
+        await UserSetType(fixture.Subordinate, PanelUserType.Manager, status: 4);
+
         await Login("admin", "admin");
 
-        // self-change and admin-target are refused (D9)
-        await UserSetRole("admin", 0, status: 403);
-        await UserSetRole(fixture.Manager, 2, status: 4);
+        // self-change and the Admin value are refused (D9)
+        await UserSetType("admin", PanelUserType.Customer, status: 403);
+        await UserSetType(fixture.Manager, PanelUserType.Admin, status: 4);
 
         // promote to manager…
-        await UserSetRole("um_user56", 1);
+        await UserSetType("um_user56", PanelUserType.Manager);
 
         using (var scope = ServiceProvider.CreateScope())
         {
             var panel_user_repo = scope.ServiceProvider.GetRequiredService<IPanelUserRepository>();
 
-            Assert.Equal(AccountRole.Manager, (await panel_user_repo.GetUser("um_user56"))!.Role);
+            Assert.Equal(PanelUserType.Manager, (await panel_user_repo.GetUser("um_user56"))!.Type);
         }
 
         // …demoting the seeded manager while it still has an active subordinate → refused
-        await UserSetRole(fixture.Manager, 0, status: 4);
+        await UserSetType(fixture.Manager, PanelUserType.Customer, status: 4);
 
         // after deactivating the subordinate the demotion succeeds (§3 guard)
         await UserSetStatus(fixture.Subordinate, PanelUserStatus.Deactivated);
-        await UserSetRole(fixture.Manager, 0);
+        await UserSetType(fixture.Manager, PanelUserType.Customer);
 
         using (var scope = ServiceProvider.CreateScope())
         {
             var panel_user_repo = scope.ServiceProvider.GetRequiredService<IPanelUserRepository>();
 
-            Assert.Equal(AccountRole.User, (await panel_user_repo.GetUser(fixture.Manager))!.Role);
+            Assert.Equal(PanelUserType.Customer, (await panel_user_repo.GetUser(fixture.Manager))!.Type);
         }
     }
 
@@ -248,6 +264,12 @@ public class UserManagementTest(ProgramLevelInitializer.Factory factory) : HttpH
         var fixture = await SeedManager("57");
         await Register("um_user58", "68", "Passw0rd1");
         await Login("admin", "admin");
+
+        // only a Dependent carries an owner (Docs/40 D2): the fresh
+        // AccountCreator of the registration is refused
+        await UserSetOwner("um_user58", fixture.Manager, status: 4);
+
+        await UserSetType("um_user58", PanelUserType.Dependent);
 
         // the owner must be an active manager; self-ownership and admin
         // targets are refused
@@ -274,12 +296,16 @@ public class UserManagementTest(ProgramLevelInitializer.Factory factory) : HttpH
         {
             var panel_user_repo = scope.ServiceProvider.GetRequiredService<IPanelUserRepository>();
 
-            Assert.Null((await panel_user_repo.GetUser("um_user58"))!.Owner);
+            // an ownerless dependent stays legal (Docs/40 D2)
+            var detached = (await panel_user_repo.GetUser("um_user58"))!;
+
+            Assert.Null(detached.Owner);
+            Assert.Equal(PanelUserType.Dependent, detached.Type);
         }
     }
 
     [Fact]
-    public async Task SetSelfService_GatesWalletAccess()
+    public async Task SetType_PromotionOpensOwnWallet()
     {
         var fixture = await SeedManager("59");
 
@@ -287,18 +313,29 @@ public class UserManagementTest(ProgramLevelInitializer.Factory factory) : HttpH
         await Login(fixture.Subordinate, "Passw0rd1");
         await WalletHistory(status: 403);
 
-        // the manager flips the flag for its own subordinate…
+        // the manager promotes its own subordinate to Customer — the
+        // promotion detaches it («مستقل کردن», Docs/40)
         await Login(fixture.Manager, "Passw0rd1");
-        await UserSetSelfService(fixture.Subordinate, true);
+        await UserSetType(fixture.Subordinate, PanelUserType.Customer);
+
+        using (var scope = ServiceProvider.CreateScope())
+        {
+            var panel_user_repo = scope.ServiceProvider.GetRequiredService<IPanelUserRepository>();
+
+            var promoted = (await panel_user_repo.GetUser(fixture.Subordinate))!;
+
+            Assert.Equal(PanelUserType.Customer, promoted.Type);
+            Assert.Null(promoted.Owner);
+        }
 
         // …and the gate opens for the account itself
         await Login(fixture.Subordinate, "Passw0rd1");
         var history = await WalletHistory();
         Assert.Equal("0", history["totalCount"]);
 
-        // revoking closes it again
-        await Login(fixture.Manager, "Passw0rd1");
-        await UserSetSelfService(fixture.Subordinate, false);
+        // demoting to Dependent closes it again (admin-only path)
+        await Login("admin", "admin");
+        await UserSetType(fixture.Subordinate, PanelUserType.Dependent);
 
         await Login(fixture.Subordinate, "Passw0rd1");
         await WalletHistory(status: 403);
@@ -306,7 +343,96 @@ public class UserManagementTest(ProgramLevelInitializer.Factory factory) : HttpH
         // outside the manager's area → 403
         await Register("um_user60", "69", "Passw0rd1");
         await Login(fixture.Manager, "Passw0rd1");
-        await UserSetSelfService("um_user60", false, status: 403);
+        await UserSetType("um_user60", PanelUserType.Customer, status: 403);
+    }
+
+    /// <summary>
+    /// Docs/42: set-prefix over real HTTP — the endpoint is admin-only (the
+    /// manager is refused by the policy), the set/change/clear matrix lands
+    /// in the database, invalid patterns and taken prefixes are friendly
+    /// refusals, and a cleared prefix freezes the register→buy journey at
+    /// new-account issuance.
+    /// </summary>
+    [Fact]
+    public async Task SetPrefix_MatrixAndTheNewAccountGate()
+    {
+        var fixture = await SeedManager("70");
+
+        // the manager is refused by the endpoint policy up front
+        await Login(fixture.Manager, "Passw0rd1");
+        await UserSetPrefix(fixture.Subordinate, "sub70", status: 403);
+
+        await Login("admin", "admin");
+
+        // set, change, clear — each state lands in the scenario database
+        await UserSetPrefix(fixture.Subordinate, "sub70");
+        await UserSetPrefix(fixture.Subordinate, "shop70");
+        await UserSetPrefix(fixture.Subordinate, null);
+
+        using (var scope = ServiceProvider.CreateScope())
+        {
+            var panel_user_repo = scope.ServiceProvider.GetRequiredService<IPanelUserRepository>();
+
+            Assert.Null((await panel_user_repo.GetUser(fixture.Subordinate))!.AccountPrefix);
+        }
+
+        // guards: invalid pattern, a taken prefix (the seeded admin's), self
+        await UserSetPrefix(fixture.Subordinate, "x", status: 4);
+        await UserSetPrefix(fixture.Subordinate, "admin", status: 409);
+        await UserSetPrefix("admin", "self70", status: 403);
+
+        // the cleared prefix is the per-user freeze: a fresh website user
+        // buys its first account while prefixed, and the issuance is refused
+        // the moment the admin clears the prefix — with the friendly message
+        // on the wire
+        await Register("um_buyer71", "70", "Passw0rd1");
+        await Login("um_buyer71", "Passw0rd1");
+
+        var invoice = await NewAccount(null, 1, 1, 30, 25);
+
+        Assert.NotNull(invoice["invoiceCode"]);
+
+        await Login("admin", "admin");
+        await UserSetPrefix("um_buyer71", null);
+
+        await Login("um_buyer71", "Passw0rd1");
+
+        var refused = await Client.PostAsJsonAsync("/api/plan/new-account", new NewAccountRequest
+        {
+            RealmId = 1,
+            SimultaneousUserCount = 1,
+            Days = 30,
+            Gigabytes = 25,
+        });
+
+        Assert.Equal(System.Net.HttpStatusCode.BadRequest, refused.StatusCode);
+        (await refused.Content.ReadFromJsonAsync<ApiResult>())!.Message.Should().Contain("پیشوند اکانت");
+
+        // the freeze is new-account-only (Docs/42): a renewal of an existing
+        // account never passes the prefix gate
+        int buyer_account_id;
+
+        using (var scope = ServiceProvider.CreateScope())
+        {
+            var panel_user_repo = scope.ServiceProvider.GetRequiredService<IPanelUserRepository>();
+            var vpn_account_repo = scope.ServiceProvider.GetRequiredService<IVpnAccountRepository>();
+
+            var buyer_id = await panel_user_repo.GetActiveUserId("um_buyer71");
+
+            await vpn_account_repo.Save(new VpnAccountEntity
+            {
+                UserId = buyer_id!.Value,
+                RealmId = 1,
+                Username = "um_buyer71",
+                VpnPassword = "VpnPassword",
+            });
+
+            buyer_account_id = (await vpn_account_repo.GetAccount("um_buyer71"))!.Id;
+        }
+
+        var renewal = await Renewal(buyer_account_id, 1, 30, 25);
+
+        Assert.NotNull(renewal["invoiceCode"]);
     }
 
     [Fact]

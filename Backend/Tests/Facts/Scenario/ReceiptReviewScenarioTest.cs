@@ -211,7 +211,7 @@ public class ReceiptReviewScenarioTest(ProgramLevelInitializer.Factory factory) 
         await CheckResponse(await ReceiptImage(code), 403);
 
         // a manager
-        await InsertAccount("rcv_manager", UserTypes.AllowSelfService, AccountRole.Manager);
+        await InsertAccount("rcv_manager", PanelUserType.Manager);
         await Login("rcv_manager", "Passw0rd1");
         await Receipts(status_code: 403);
         await RejectReceipt(code, 403);

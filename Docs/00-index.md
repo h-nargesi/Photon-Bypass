@@ -85,6 +85,8 @@
 | Add or read the burst rate (the calculator axis, the invoice/renewal columns, the User Manager limitation, the per-server config lock, the pre-burst refresh guard) | [37-combined-bandwidth-burst](37-combined-bandwidth-burst.md) |
 | Execute one of the 11 CoreUI-unification phases, touch a form/field pattern, a theme color, a table's chrome, a hint, or check which phases already ran | [38-coreui-ui-unification](38-coreui-ui-unification.md) |
 | Build, price, settle, monitor or display a first-auth plan (the flag, the deadline, the -fa profile twin, the activation read-back, the pending gates, the x-ui refusals) | [39-first-auth-activation-deadline](39-first-auth-activation-deadline.md) |
+| Gate a panel-user capability, change a user's type, attach/detach an owner, or resolve the payer of an on-behalf purchase (the ladder, the ownership rule, the payer matrix, the set-type matrix, the migration) | [40-user-type-ladder](40-user-type-ladder.md) |
+| Base, set, clear or gate a new VPN username's prefix (the namespace root, the AllowNewAccount sales freeze, set-prefix, the settlement's no-base rule, the renewal form's suffix field) | [42-account-prefix](42-account-prefix.md) |
 
 ## Related legacy docs
 

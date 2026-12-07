@@ -41,7 +41,7 @@ public class CaptchaTest(CaptchaTest.CaptchaFactory factory)
     {
         ResetGate();
         var username = "captcha_user01";
-        await InsertAccount(username, UserTypes.AllowSelfService);
+        await InsertAccount(username, PanelUserType.Customer);
 
         // below threshold: wrong passwords surface as 401, not 428
         await Login(username, "wrong-pass", 4);
@@ -71,7 +71,7 @@ public class CaptchaTest(CaptchaTest.CaptchaFactory factory)
     {
         ResetGate();
         var username = "captcha_user02";
-        await InsertAccount(username, UserTypes.AllowSelfService);
+        await InsertAccount(username, PanelUserType.Customer);
         await TripGate(username);
 
         // one captcha buys exactly one attempt — even a failed one
@@ -86,7 +86,7 @@ public class CaptchaTest(CaptchaTest.CaptchaFactory factory)
     {
         ResetGate();
         var username = "captcha_user03";
-        await InsertAccount(username, UserTypes.AllowSelfService);
+        await InsertAccount(username, PanelUserType.Customer);
         await TripGate(username);
 
         // while gated, every anonymous auth endpoint rejects a bare request

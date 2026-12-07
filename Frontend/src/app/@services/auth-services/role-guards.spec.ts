@@ -3,26 +3,31 @@ import { HttpTestingController, provideHttpClientTesting } from '@angular/common
 import { TestBed } from '@angular/core/testing';
 import { CanActivateFn, UrlTree } from '@angular/router';
 import { Router, provideRouter } from '@angular/router';
-import { AccountRole, UserModel } from '../../@models';
+import { PanelUserType, UserModel } from '../../@models';
 import { API_BASE_URL } from '../api-services/models/app-base-path';
 import { UserService } from './user-servcie';
-import {
-  adminGuard,
-  managerGuard,
-  selfServiceGuard,
-} from './role-guards';
+import { adminGuard, canRenewGuard, managerGuard } from './role-guards';
 
-describe('role guards (Docs/20 phase 6)', () => {
+describe('role guards (Docs/20 phase 6, Docs/40)', () => {
   let http: HttpTestingController;
   let router: Router;
 
-  const user = (role: AccountRole, allow_self_service: boolean): UserModel => ({
+  /// The server-derived flags of one ladder row (Docs/40): the guard never
+  /// re-derives the ladder itself.
+  const user = (
+    type: PanelUserType,
+    flags: Partial<Pick<UserModel, 'canRenew' | 'canCreateAccount' | 'isManager' | 'isAdmin'>>,
+  ): UserModel => ({
     username: 'someone',
     fullname: 'Some One',
     email: 's@t.l',
     balance: 0,
-    role,
-    allowSelfService: allow_self_service,
+    type,
+    canRenew: type >= PanelUserType.Customer,
+    canCreateAccount: type >= PanelUserType.AccountCreator,
+    isManager: type >= PanelUserType.Manager,
+    isAdmin: type === PanelUserType.Admin,
+    ...flags,
     accounts: [],
     targetArea: {
       someone: { username: 'someone', fullname: 'Some One', email: 's@t.l' },
@@ -62,19 +67,19 @@ describe('role guards (Docs/20 phase 6)', () => {
 
   it('managerGuard admits manager and admin', async () => {
     const first = run(managerGuard);
-    flush_user(user(AccountRole.Manager, true));
+    flush_user(user(PanelUserType.Manager, {}));
     expect(await first).toBeTrue();
 
     // the cached user must not leak between lookups — force a fresh fetch
     TestBed.inject(UserService).clear();
     const second = run(managerGuard);
-    flush_user(user(AccountRole.Admin, true));
+    flush_user(user(PanelUserType.Admin, {}));
     expect(await second).toBeTrue();
   });
 
   it('managerGuard sends plain and dependent users back to the dashboard', async () => {
     const result = run(managerGuard);
-    flush_user(user(AccountRole.User, true));
+    flush_user(user(PanelUserType.Customer, {}));
 
     expect(await result).toBeInstanceOf(UrlTree);
     expect(router.serializeUrl((await result) as UrlTree)).toBe('/dashboard');
@@ -82,24 +87,24 @@ describe('role guards (Docs/20 phase 6)', () => {
 
   it('adminGuard admits only the admin', async () => {
     const manager_result = run(adminGuard);
-    flush_user(user(AccountRole.Manager, true));
+    flush_user(user(PanelUserType.Manager, {}));
     expect(router.serializeUrl((await manager_result) as UrlTree)).toBe('/dashboard');
 
     TestBed.inject(UserService).clear();
     const admin_result = run(adminGuard);
-    flush_user(user(AccountRole.Admin, true));
+    flush_user(user(PanelUserType.Admin, {}));
     expect(await admin_result).toBeTrue();
   });
 
-  it('selfServiceGuard mirrors D6: dependent accounts are redirected', async () => {
-    const dependent_result = run(selfServiceGuard);
-    flush_user(user(AccountRole.User, false));
+  it('canRenewGuard mirrors D6: dependent accounts are redirected', async () => {
+    const dependent_result = run(canRenewGuard);
+    flush_user(user(PanelUserType.Dependent, {}));
     expect(router.serializeUrl((await dependent_result) as UrlTree)).toBe('/dashboard');
 
     TestBed.inject(UserService).clear();
-    const independent_result = run(selfServiceGuard);
-    flush_user(user(AccountRole.User, true));
-    expect(await independent_result).toBeTrue();
+    const customer_result = run(canRenewGuard);
+    flush_user(user(PanelUserType.Customer, {}));
+    expect(await customer_result).toBeTrue();
   });
 
   it('a failed user lookup redirects to the login with the return url', async () => {

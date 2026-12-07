@@ -31,8 +31,11 @@ describe('RegisterComponent', () => {
             fullname: 'Test User',
             email: 'tester@test.local',
             balance: 0,
-            role: 0,
-            allowSelfService: true,
+            type: 1,
+            canRenew: true,
+            canCreateAccount: false,
+            isManager: false,
+            isAdmin: false,
             targetArea: {
               tester: { username: 'tester', fullname: 'Test User', email: 'tester@test.local' },
             },
@@ -96,7 +99,7 @@ describe('RegisterComponent', () => {
         .match(req => req.url === '/api/basics/app-config')
         .forEach(request =>
           request.flush(
-            { code: 200, data: { allowRegistration: true } },
+            { code: 200, data: { allowRegistration: true, allowNewAccount: true } },
             { status: 200, statusText: 'OK' },
           ),
         );
@@ -182,7 +185,7 @@ describe('RegisterComponent', () => {
     it('keeps the button disabled while the registration is in flight (double-submit)', fakeAsync(() => {
       fixture.detectChanges(); // ngOnInit -> app-config lookup
       http.expectOne(req => req.url === '/api/basics/app-config').flush(
-        { code: 200, data: { allowRegistration: true } },
+        { code: 200, data: { allowRegistration: true, allowNewAccount: true } },
         { status: 200, statusText: 'OK' },
       );
       fixture.detectChanges(); // the form is rendered
@@ -230,7 +233,7 @@ describe('RegisterComponent', () => {
       fixture.detectChanges();
 
       http.expectOne(req => req.url === '/api/basics/app-config').flush(
-        { code: 200, data: { allowRegistration: false } },
+        { code: 200, data: { allowRegistration: false, allowNewAccount: false } },
         { status: 200, statusText: 'OK' },
       );
       fixture.detectChanges();

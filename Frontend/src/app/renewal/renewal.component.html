@@ -49,8 +49,12 @@
             <c-card-body class="d-flex">
                 <div class="w-100 mx-5 mb-3">
                     <label>{{ 'renewal.labels.vpn-username' | translate }}</label>
+                    <!-- Docs/42: the prefix rides the prepend (the Docs/38
+                         phase-1 slot finally gets its source); the input edits
+                         the suffix only and the submit composes them back -->
                     <c-input-group class="ltr">
-                        <input cFormControl type="text" [(ngModel)]="newAccount.username!" />
+                        <span cInputGroupText>{{ accountPrefix }}</span>
+                        <input cFormControl type="text" [(ngModel)]="newAccountSuffix" />
                     </c-input-group>
                 </div>
             </c-card-body>

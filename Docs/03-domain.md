@@ -8,8 +8,8 @@
 
 | Entity file | DB table | Group | Notes |
 |---|---|---|---|
-| `Domain/Account/Entity/PanelUserEntity.cs` | `PanelUser` | PanelUser | نیمه‌ی پنل از تفکیک `Account` (Docs/22 D1): یوزرنیم یکتا، پسورد هش‌شده، `Owner` (FK خود-ارجاع برای زیرمجموعه)، تماس/تلگرام/`GroupId` (گروه قیمت، Docs/28)/`Role`/`UserType`؛ `Status` از نوع `PanelUserStatus` (0/2). `CalculationMethod` حذف شد (Docs/29). |
-| `Domain/Account/Entity/VpnAccountEntity.cs` | `VpnAccount` | VpnAccount | نیمه‌ی VPN: `UserId` (FK به PanelUser)، `RealmId` (NOT NULL)، `Username` یکتای سراسری (قاعده‌ی D3: پیشوند یوزرنیم پنل + پسوند اختیاری، ≤32)، `VpnPassword`، `Status` از نوع `VpnAccountStatus`، مهرهای هشدار/چرخش. |
+| `Domain/Account/Entity/PanelUserEntity.cs` | `PanelUser` | PanelUser | نیمه‌ی پنل از تفکیک `Account` (Docs/22 D1): یوزرنیم یکتا، پسورد هش‌شده، `Owner` (FK خود-ارجاع برای زیرمجموعه)، تماس/تلگرام/`GroupId` (گروه قیمت، Docs/28)/`Type` (نردبان Docs/40)؛ `AccountPrefix` (Docs/42: ریشه‌ی فضای نامِ یوزرنیم‌های VPN آینده؛ پیش‌فرض = یوزرنیم پنل، NULL = فریز ادمینی ساخت اکانت جدید)؛ `Status` از نوع `PanelUserStatus` (0/2). `CalculationMethod` حذف شد (Docs/29). |
+| `Domain/Account/Entity/VpnAccountEntity.cs` | `VpnAccount` | VpnAccount | نیمه‌ی VPN: `UserId` (FK به PanelUser)، `RealmId` (NOT NULL)، `Username` یکتای سراسری (قاعده‌ی D3: پیشوندِ `AccountPrefix` مالک + پسوند اختیاری، ≤32 — Docs/42)؛ `VpnPassword`، `Status` از نوع `VpnAccountStatus`، مهرهای هشدار/چرخش. |
 | `Domain/Account/Entity/WalletEntity.cs` | `Wallet` | Account | کیف پول؛ `Direction` (Credit/Debit)، `Status`، `InvoiceCode`، `Action` (رشته‌ی تمدید تعویق‌یافته). |
 | `Domain/Account/Entity/HistoryEntity.cs` | `History` | Account | لاگ رویدادها روی یک target. |
 | `Domain/Account/Entity/ResetPassEntity.cs` | `ResetPassword` | Account | توکن فراموشی پسورد. |
@@ -38,8 +38,7 @@
 | Enum | File | Kind | Values |
 |---|---|---|---|
 | `UserGroup` | `Domain/Account/Entity/UserGroupEntity.cs` | | `Code`، عنوان، `Threshold` (Docs/28). عضویت روی `PanelUser.GroupId` است. |
-| `UserTypes` | `Domain/Account/Model/UserTypes.cs` | `[Flags] byte` | `None=0`, `OldUser=1` (رزرو، خوانده نمی‌شود — Docs/28 D5), `AllowMonthly=2` (بازنشسته و رزرو — Docs/29؛ بیت دوباره استفاده نمی‌شود), `AllowSelfService=4` |
-| `AccountRole` | `Domain/Account/Model/AccountRole.cs` | `byte` | `User=0`, `Manager=1`, `Admin=2` (Docs/20 D2/D9) |
+| `PanelUserType` | `Domain/Account/Model/PanelUserType.cs` | `byte` | نردبان مرتب (Docs/40): `Dependent=0 < Customer=1 < AccountCreator=2 < Manager=3 < Admin=4`؛ گیت فقط با `AtLeast`؛ `Owner ≠ NULL ⇒ Dependent` (DB CHECK + application). جایگزین حذف‌شده‌های `UserTypes`/`AccountRole` (Docs/20 D2 — ستون‌های DB یک release فیزیکی ماندند) |
 | `PanelUserStatus` | `Domain/Account/Model/PanelUserStatus.cs` | `byte` | `Active=0`, `Deactivated=2` — فقط محور پنل (Docs/22 D12): ۲ = بلاک لاگین (401). |
 | `VpnAccountStatus` | `Domain/Account/Model/VpnAccountStatus.cs` | `byte` | `Active=0`, `Suspended=1`, `Deactivated=2`, `Blocked=3` — محور VPN per-account (Docs/22 D12): ۱ = فقط VPN خاموش (تمدید همان اکانت مسدود)؛ ۲ = ترمینال (رهاشدگی ۴۰ روزه)؛ ۳ = وضعیت سیستمیِ بدهی پس از رد رسید (Docs/15 فاز بررسی، D4): فقط آبشار بدهی می‌گذارد/برمی‌دارد، تمدید/خرید/دانلود کانفیگ با «ابتدا بدهی را تسویه کنید!» رد می‌شود. |
 | `BalanceDirection` | `Domain/Account/Model/BalanceDirection.cs` | `short` | Credit / Debit |

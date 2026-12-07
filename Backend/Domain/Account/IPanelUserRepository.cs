@@ -43,6 +43,14 @@ public interface IPanelUserRepository : IEditableRepository<PanelUserEntity>
     Task<(List<UserOverviewModel> Rows, int TotalCount)> SearchUsers(int? owner_id, string? term, int page, int page_size);
 
     /// <summary>
+    /// Whether another user (any but <paramref name="exclude_user_id"/>)
+    /// already carries the prefix — the friendly set-prefix 409 (Docs/42).
+    /// The filtered unique index <c>UK_PanelUser_AccountPrefix</c> closes
+    /// the check→save race.
+    /// </summary>
+    Task<bool> IsPrefixTaken(string prefix, int exclude_user_id);
+
+    /// <summary>
     /// Whether the user still has at least one active subordinate — the
     /// guard that blocks demoting such a manager (Docs/20 §3).
     /// </summary>

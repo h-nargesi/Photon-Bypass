@@ -21,6 +21,7 @@ import {
   BadgeComponent,
   ButtonCloseDirective,
   ButtonDirective,
+  CalloutComponent,
   CardBodyComponent,
   CardComponent,
   CardHeaderComponent,
@@ -29,13 +30,10 @@ import {
   DropdownItemDirective,
   DropdownMenuDirective,
   DropdownToggleDirective,
-  FormControlDirective,
-  FormCheckComponent,
-  FormCheckInputDirective,
-  FormCheckLabelDirective,
-  FormDirective,
-  FormFeedbackComponent,
-  FormLabelDirective,
+    FormControlDirective,
+    FormDirective,
+    FormFeedbackComponent,
+    FormLabelDirective,
   FormSelectDirective,
   InputGroupComponent,
   InputGroupTextDirective,
@@ -52,7 +50,7 @@ import { IconDirective } from '@coreui/icons-angular';
 import { ICON_SUBSET } from '../../@icons';
 import { UserPickerComponent } from '../../@components/user-picker/user-picker.component';
 import {
-  AccountRole,
+  PanelUserType,
   PanelUserStatus,
   VpnAccountStatus,
   CreateUserModel,
@@ -76,7 +74,7 @@ import { GroupsService, UserGroupRow } from '../groups/groups.service';
 import { UsersService } from './users.service';
 
 /// Menu keys whose dialog must not stack on the open user card.
-const dialog_actions = new Set(['password', 'role', 'owner', 'group']);
+const dialog_actions = new Set(['password', 'type', 'owner', 'group', 'prefix']);
 
 @Component({
   selector: 'app-users',
@@ -101,10 +99,8 @@ const dialog_actions = new Set(['password', 'role', 'owner', 'group']);
     TranslationPipe,
     TooltipDirective,
     FormDirective,
-    FormCheckInputDirective,
-    FormCheckLabelDirective,
-    FormCheckComponent,
     FormFeedbackComponent,
+    CalloutComponent,
     ModalComponent,
     ModalHeaderComponent,
     ModalTitleDirective,
@@ -130,7 +126,19 @@ const dialog_actions = new Set(['password', 'role', 'owner', 'group']);
 export class UsersComponent implements OnInit {
   readonly icons = ICON_SUBSET;
   readonly page_size = 20;
-  readonly roles = [AccountRole.User, AccountRole.Manager];
+  /// Docs/40: the ladder values an admin may assign (Admin is never
+  /// assignable — D9); a manager promotes its dependents to the
+  /// promotable subset only
+  readonly admin_types: PanelUserType[] = [
+    PanelUserType.Dependent,
+    PanelUserType.Customer,
+    PanelUserType.AccountCreator,
+    PanelUserType.Manager,
+  ];
+  readonly manager_types: PanelUserType[] = [
+    PanelUserType.Customer,
+    PanelUserType.AccountCreator,
+  ];
   /// the users-list balance column is the one hezar-toman surface (Docs/35);
   /// the exact Toman balance lives in the user card and the wallet page
   readonly money = printHezarToman;
@@ -144,8 +152,7 @@ export class UsersComponent implements OnInit {
   readonly create_form: FormGroup;
   create_visible = false;
   create_submitted = false;
-  create_allow_self_service = true;
-  create_role: AccountRole = AccountRole.User;
+  create_type: PanelUserType = PanelUserType.Customer;
   create_owner = '';
   create_group_id: number | null = null;
   groups: UserGroupRow[] = [];
@@ -153,14 +160,16 @@ export class UsersComponent implements OnInit {
   new_group_id: number | null = null;
 
   password_visible = false;
-  role_visible = false;
+  type_visible = false;
   owner_visible = false;
+  prefix_visible = false;
   busy = false;
 
   selected?: UserRow;
   new_password?: string;
-  new_role: AccountRole = AccountRole.User;
+  new_type: PanelUserType = PanelUserType.Customer;
   new_owner?: string;
+  new_prefix?: string;
 
   /// The open user card (IDEAS 5 D7); `detail_row` is re-pointed to the
   /// refreshed row after every list load so the card stays current.
@@ -187,8 +196,8 @@ export class UsersComponent implements OnInit {
 
   get displayedColumns(): string[] {
     const columns = ['username', 'fullname'];
-    if (this.isAdmin) columns.push('role');
-    columns.push('type', 'status');
+    if (this.isAdmin) columns.push('type');
+    columns.push('status');
     if (this.isAdmin) columns.push('owner', 'balance');
     columns.push('accounts', 'created', 'actions');
     return columns;
@@ -232,10 +241,24 @@ export class UsersComponent implements OnInit {
     return [row.name, row.surname].filter(Boolean).join(' ');
   }
 
-  roleTitle(role: AccountRole): string {
-    return this.translation.translate(
-      'management.users.roles.' + AccountRole[role].toLowerCase(),
-    );
+  typeTitle(type: PanelUserType): string {
+    return this.translation.translate('management.users.types.' + type);
+  }
+
+  /// Docs/40: the badge color of one ladder row — the higher, the stronger.
+  typeColor(type: PanelUserType): string {
+    switch (type) {
+      case PanelUserType.Admin:
+        return 'danger';
+      case PanelUserType.Manager:
+        return 'info';
+      case PanelUserType.AccountCreator:
+        return 'primary';
+      case PanelUserType.Customer:
+        return 'success';
+      default:
+        return 'secondary';
+    }
   }
 
   statusTitle(status: PanelUserStatus): string {
@@ -253,7 +276,9 @@ export class UsersComponent implements OnInit {
 
   /// The ⋮ menu of a row — one data-driven list the card renders as buttons
   /// (D7). The admin's own row hides password/status: the server refuses
-  /// self-operations (Docs/20 D9/D13).
+  /// self-operations (Docs/20 D9/D13). The type action follows the Docs/40
+  /// matrix: an admin may re-type anyone but itself; a manager may promote
+  /// its own dependents (Customer/AccountCreator only).
   menuItems(row: UserRow): MenuItem[] {
     const self = row.username === this.user_service.username;
     const items: MenuItem[] = [
@@ -273,19 +298,14 @@ export class UsersComponent implements OnInit {
           label: 'management.users.actions.set-password',
           run: (target) => this.openPassword(target),
         },
+        {
+          key: 'type',
+          icon: this.icons.cilPeople,
+          label: 'management.users.actions.set-type',
+          run: (target) => this.openType(target),
+        },
       );
     }
-
-    items.push(
-      {
-        key: 'self-service',
-        icon: row.allowSelfService ? this.icons.cilUserUnfollow : this.icons.cilUserFollow,
-        label: row.allowSelfService
-          ? 'management.users.actions.make-dependent'
-          : 'management.users.actions.make-independent',
-        run: (target) => this.toggleSelfService(target),
-      },
-    );
 
     if (!self) {
       items.push(
@@ -300,19 +320,21 @@ export class UsersComponent implements OnInit {
       );
     }
 
-    if (this.isAdmin && row.role !== AccountRole.Admin) {
+    if (this.isAdmin && row.type !== PanelUserType.Admin) {
       items.push(
         {
-          key: 'role',
-          icon: this.icons.cilPeople,
-          label: 'management.users.actions.set-role',
-          run: (target) => this.openRole(target),
-        },
-        {
+          // Docs/40 D2: only a dependent carries an owner
           key: 'owner',
           icon: this.icons.cilShare,
           label: 'management.users.actions.set-owner',
           run: (target) => this.openOwner(target),
+        },
+        {
+          // Docs/42: the namespace root of the target's future VPN usernames
+          key: 'prefix',
+          icon: this.icons.cilTags,
+          label: 'management.users.actions.set-prefix',
+          run: (target) => this.openPrefix(target),
         },
         {
           key: 'group',
@@ -371,13 +393,12 @@ export class UsersComponent implements OnInit {
     }
   }
 
-  // --- create (Docs/20 phase 6 step 21; admin extras per phase 4) ---
+  // --- create (Docs/20 phase 6 step 21; admin extras per phase 4; Docs/40) ---
 
   openCreate(): void {
     this.create_form.reset();
     this.create_submitted = false;
-    this.create_allow_self_service = true;
-    this.create_role = AccountRole.User;
+    this.create_type = PanelUserType.Customer;
     this.create_owner = '';
     this.create_group_id = null;
     this.loadGroups();
@@ -397,11 +418,10 @@ export class UsersComponent implements OnInit {
       mobile: value.mobile || undefined,
       firstname: value.firstname || undefined,
       lastname: value.lastname || undefined,
-      allowSelfService: this.create_allow_self_service,
     };
 
     if (this.isAdmin) {
-      model.role = this.create_role;
+      model.type = this.create_type;
       model.owner = this.create_owner.trim() || undefined;
       if (!model.owner && this.create_group_id) model.groupId = this.create_group_id;
     }
@@ -459,23 +479,30 @@ export class UsersComponent implements OnInit {
     });
   }
 
-  // --- role (admin only, User↔Manager — D9) ---
+  // --- type (Docs/40: the ladder replaces role + self-service) ---
 
-  openRole(row: UserRow): void {
-    this.selected = row;
-    this.new_role = row.role === AccountRole.Admin ? AccountRole.User : row.role;
-    this.role_visible = true;
+  /// The options the acting user may assign to the selected row: an admin
+  /// picks from every non-Admin value, a manager promotes its own dependents
+  /// to Customer/AccountCreator only.
+  get typeOptions(): PanelUserType[] {
+    return this.isAdmin ? this.admin_types : this.manager_types;
   }
 
-  submitRole(): void {
+  openType(row: UserRow): void {
+    this.selected = row;
+    this.new_type = this.typeOptions.includes(row.type) ? row.type : this.typeOptions[0];
+    this.type_visible = true;
+  }
+
+  submitType(): void {
     if (!this.selected || this.busy) return;
 
     this.busy = true;
-    this.service.setRole(this.selected.username, this.new_role).subscribe((result) => {
+    this.service.setType(this.selected.username, this.new_type).subscribe((result) => {
       this.busy = false;
       if (result.status() !== ResultStatus.success) return;
 
-      this.role_visible = false;
+      this.type_visible = false;
       this.load();
     });
   }
@@ -503,6 +530,39 @@ export class UsersComponent implements OnInit {
       });
   }
 
+  // --- account prefix (Docs/42: admin only) ---
+
+  openPrefix(row: UserRow): void {
+    this.selected = row;
+    this.new_prefix = row.accountPrefix ?? '';
+    this.prefix_visible = true;
+  }
+
+  submitPrefix(): void {
+    const prefix = this.new_prefix?.trim() ?? '';
+    if (!this.selected || this.busy) return;
+
+    // the friendly pre-check of the 3..18 window (Docs/42 D5); the server
+    // re-validates and the unique index is the last word
+    if (prefix && !/^[a-zA-Z][a-zA-Z0-9_-]{1,16}[a-zA-Z0-9]$/.test(prefix)) {
+      this.messages.messageHandler(
+        ResultStatus.error,
+        this.translation.translate('management.users.modals.prefix-title'),
+        this.translation.translate('management.users.modals.prefix-requirement'),
+      );
+      return;
+    }
+
+    this.busy = true;
+    this.service.setPrefix(this.selected.username, prefix || null).subscribe((result) => {
+      this.busy = false;
+      if (result.status() !== ResultStatus.success) return;
+
+      this.prefix_visible = false;
+      this.load();
+    });
+  }
+
   // --- group (admin only; does not follow a later owner change) ---
 
   openGroup(row: UserRow): void {
@@ -525,19 +585,7 @@ export class UsersComponent implements OnInit {
     });
   }
 
-  // --- toggles (D13 + set-self-service matrix) ---
-
-  toggleSelfService(row: UserRow): void {
-    if (this.busy) return;
-
-    this.busy = true;
-    this.service.setSelfService(row.username, !row.allowSelfService).subscribe((result) => {
-      this.busy = false;
-      if (result.status() !== ResultStatus.success) return;
-
-      this.load();
-    });
-  }
+  // --- toggles (D13) ---
 
   /// Panel deactivation (→2) / reactivation (→0) of the user (Docs/22 D12);
   /// the radius sweep covers every VPN account the user owns.

@@ -124,25 +124,29 @@ export class DashboardComponent implements OnInit {
     return this.user_service.hasOperableAccount;
   }
 
+  /// Docs/40 D5: the first purchase needs the AccountCreator capability —
+  /// the server refuses a Customer's NewAccount with 403.
   get offersFirstPurchase(): boolean {
     return (
       !this.hasAccount &&
-      this.user_service.isSelfService &&
+      this.user_service.canCreateAccount &&
       this.targetName === this.current_user?.username
     );
   }
 
-  /// Docs/20 D6: renewal is a self-service flow; the route guard bounces a
-  /// dependent account straight back, so the button must not be offered.
+  /// Docs/20 D6 (Docs/40 D5): renewal is a customer self-service flow; the
+  /// route guard bounces a dependent account straight back, so the button
+  /// must not be offered.
   get offersRenewal(): boolean {
-    return this.user_service.isSelfService;
+    return this.user_service.canRenew;
   }
 
-  /// Docs/20 D6: financial UI belongs to the acting user and never depends on
-  /// the selected target — the same rule as the header links and the renewal
-  /// button. The support card (renewal/payment help) belongs to that group.
+  /// Docs/20 D6 (Docs/40 D5): financial UI belongs to the acting user and
+  /// never depends on the selected target — the same rule as the header
+  /// links and the renewal button. The support card (renewal/payment help)
+  /// belongs to that group.
   get showsSupportCard(): boolean {
-    return this.user_service.isSelfService;
+    return this.user_service.canRenew;
   }
 
   get supportsCredentialRotation(): boolean {

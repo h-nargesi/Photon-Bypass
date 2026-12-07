@@ -30,6 +30,17 @@ public class ManagementOptions
     public bool AllowRegistration { get; set; }
 
     /// <summary>
+    /// New-account sales freeze (Docs/42): when off — the first-release
+    /// posture, like <see cref="AllowRegistration"/> — issuing a new VPN
+    /// account (first or additional, self or on behalf) is refused for every
+    /// non-admin actor; the admin keeps the on-behalf tool. Renewals,
+    /// top-ups and the settlement of already-issued invoices are never
+    /// gated. Changed through configuration + restart, and mirrored to the
+    /// public app-config for the frontend form state.
+    /// </summary>
+    public bool AllowNewAccount { get; set; }
+
+    /// <summary>
     /// Inactivity window after which renewing a VPN account requires the user
     /// to re-pick its realm (Docs/22 D6). Keeps the old hardcoded 7-day value
     /// of <c>PlanApplication</c>; conceptually coupled to — but independent

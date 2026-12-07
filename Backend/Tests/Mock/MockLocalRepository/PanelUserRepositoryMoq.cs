@@ -161,14 +161,14 @@ internal class PanelUserRepositoryMoq : Mock<IPanelUserRepository>, IUnitLevelSe
                     {
                         Id = user.Id,
                         Username = user.Username,
+                        AccountPrefix = user.AccountPrefix,
                         Name = user.Name,
                         Surname = user.Surname,
                         Email = user.Email,
                         Mobile = user.Mobile,
                         IsEmailValid = user.IsEmailValid,
                         IsMobileValid = user.IsMobileValid,
-                        Role = user.Role,
-                        AllowSelfService = user.UserType.HasFlag(UserTypes.AllowSelfService),
+                        Type = user.Type,
                         Status = user.Status,
                         Owner = user.Owner.HasValue
                             ? Data.Values.FirstOrDefault(owner => owner.Id == user.Owner.Value)?.Username
@@ -179,6 +179,10 @@ internal class PanelUserRepositoryMoq : Mock<IPanelUserRepository>, IUnitLevelSe
 
                 return Task.FromResult((rows, ordered.Count));
             });
+
+        Setup(x => x.IsPrefixTaken(It.IsNotNull<string>(), It.IsAny<int>()))
+            .Returns<string, int>((prefix, exclude_user_id) => Task.FromResult(
+                Data.Values.Any(user => user.Id != exclude_user_id && user.AccountPrefix == prefix)));
 
         Setup(x => x.HasActiveSubordinate(It.IsAny<int>()))
             .Returns<int>(manager_id => Task.FromResult(

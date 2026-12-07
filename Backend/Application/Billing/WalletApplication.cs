@@ -217,8 +217,8 @@ class WalletApplication(
 
         if (context.Target == context.Username)
         {
-            // own wallet: the dependent gate applies (D6)
-            await SelfServiceGuard.Value.EnsureSelfService();
+            // own wallet: the customer gate applies (D6, Docs/40 D5)
+            await SelfServiceGuard.Value.EnsureCanRenew();
             return;
         }
 
@@ -226,7 +226,7 @@ class WalletApplication(
         // even a manager is refused a subordinate's wallet (Docs/20 §3).
         var actor = await SelfServiceGuard.Value.ResolveActor();
 
-        if (actor.Role != AccountRole.Admin)
+        if (actor.Type != PanelUserType.Admin)
         {
             throw new UserException("مشاهده کیف پول کاربر دیگر مجاز نیست!",
                 $"Wallet history of another account is admin-only (Docs/20 phase 3): actor={actor.Username}, target={context.Target}",

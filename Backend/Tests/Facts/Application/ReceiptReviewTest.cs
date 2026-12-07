@@ -171,7 +171,7 @@ public class ReceiptReviewTest : UnitLevelServiceInitializer
 
     private static void LoginAdmin(IServiceProvider provider)
     {
-        provider.GetRequiredService<PanelUserRepositoryMoq>().Data["User99"].Role = AccountRole.Admin;
+        provider.GetRequiredService<PanelUserRepositoryMoq>().Data["User99"].Type = PanelUserType.Admin;
         provider.GetRequiredService<IJobContext>().InjectJobContext(AdminId, "User99", "User99");
     }
 
@@ -931,7 +931,7 @@ public class ReceiptReviewTest : UnitLevelServiceInitializer
 
         var code = await RegisterReceiptAsync(provider, 500);
 
-        account_moq.Data["User5"].Role = AccountRole.Manager;
+        account_moq.Data["User5"].Type = PanelUserType.Manager;
         provider.GetRequiredService<IJobContext>().InjectJobContext(5, "User5", "User5");
 
         (await Assert.ThrowsAsync<UserException>(() => review.Reject(code))).HttpCode.Should().Be(403);

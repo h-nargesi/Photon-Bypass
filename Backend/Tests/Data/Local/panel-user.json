@@ -6,8 +6,9 @@
     "Mobile": "+989113456789",
     "Email": "user1@gmail.com",
     "Owner": null,
-    "UserType": 4,
-    "Password": "$PBKDF2$v1$210000$pK5wrYxTELdYO2HVvuZvjg==$glWp44UsU/YcA7gD+7KCbLfLFTrWDCmjXh7vA5+zK2o="
+    "Password": "$PBKDF2$v1$210000$pK5wrYxTELdYO2HVvuZvjg==$glWp44UsU/YcA7gD+7KCbLfLFTrWDCmjXh7vA5+zK2o=",
+    "Type": 1,
+    "AccountPrefix": "User99"
   },
   {
     "Id": 2,
@@ -15,9 +16,10 @@
     "Username": "User2",
     "Mobile": "0912",
     "Email": "user2@gmail.com",
-    "Owner": 99,
+    "Owner": null,
     "IsEmailValid": true,
-    "UserType": 4
+    "Type": 1,
+    "AccountPrefix": "User2"
   },
   {
     "Id": 3,
@@ -25,8 +27,9 @@
     "Username": "User3",
     "Mobile": "0913",
     "Email": "user3@gmail.com",
-    "Owner": 99,
-    "UserType": 4
+    "Owner": null,
+    "Type": 1,
+    "AccountPrefix": "User3"
   },
   {
     "Id": 4,
@@ -35,8 +38,9 @@
     "Mobile": "0914",
     "Email": "user4@gmail.com",
     "Owner": null,
-    "UserType": 4,
-    "Password": "$PBKDF2$v1$210000$pK5wrYxTELdYO2HVvuZvjg==$glWp44UsU/YcA7gD+7KCbLfLFTrWDCmjXh7vA5+zK2o="
+    "Password": "$PBKDF2$v1$210000$pK5wrYxTELdYO2HVvuZvjg==$glWp44UsU/YcA7gD+7KCbLfLFTrWDCmjXh7vA5+zK2o=",
+    "Type": 1,
+    "AccountPrefix": "User4"
   },
   {
     "Id": 5,
@@ -45,7 +49,8 @@
     "Mobile": "0915",
     "Email": "user5@gmail.com",
     "Owner": null,
-    "UserType": 4
+    "Type": 1,
+    "AccountPrefix": "User5"
   },
   {
     "Id": 6,
@@ -54,7 +59,8 @@
     "Mobile": "0916",
     "Email": "user6@gmail.com",
     "Owner": 5,
-    "UserType": 4
+    "Type": 0,
+    "AccountPrefix": "User6"
   },
   {
     "Id": 7,
@@ -62,7 +68,9 @@
     "Username": "InactiveUser7",
     "Mobile": "0916",
     "Email": "user7@gmail.com",
-    "Owner": 1
+    "Owner": 1,
+    "Type": 0,
+    "AccountPrefix": "InactiveUser7"
   },
   {
     "Id": 8,
@@ -71,7 +79,8 @@
     "Mobile": "0916",
     "Email": null,
     "Owner": 5,
-    "UserType": 4
+    "Type": 0,
+    "AccountPrefix": "User8"
   },
   {
     "Id": 9,
@@ -80,7 +89,8 @@
     "Mobile": "09166",
     "Email": null,
     "Owner": 5,
-    "UserType": 4
+    "Type": 0,
+    "AccountPrefix": "User9"
   },
   {
     "Id": 10,
@@ -89,7 +99,8 @@
     "Mobile": "0910",
     "Email": "user10@gmail.com",
     "Owner": null,
-    "UserType": 4
+    "Type": 1,
+    "AccountPrefix": "User10"
   },
   {
     "Id": 11,
@@ -97,6 +108,8 @@
     "Username": "DependentUser11",
     "Mobile": "0917",
     "Email": "user11@gmail.com",
-    "Owner": 99
+    "Owner": 99,
+    "Type": 0,
+    "AccountPrefix": "DependentUser11"
   }
 ]

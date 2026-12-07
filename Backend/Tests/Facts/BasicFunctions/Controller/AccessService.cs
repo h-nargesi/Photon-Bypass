@@ -21,7 +21,7 @@ public class AccessService : UnitLevelServiceInitializer
     {
         using var scope = App.Services.CreateScope();
         var access_service = scope.ServiceProvider.GetRequiredService<IAccessService>();
-        access_service.LoginEvent("user", AccountRole.User, null);
+        access_service.LoginEvent("user", PanelUserType.Customer, null);
         var access = await access_service.CheckAccess("user", "user-b");
         Assert.False(access);
     }
@@ -31,7 +31,7 @@ public class AccessService : UnitLevelServiceInitializer
     {
         using var scope = App.Services.CreateScope();
         var access_service = scope.ServiceProvider.GetRequiredService<IAccessService>();
-        access_service.LoginEvent("user", AccountRole.User, []);
+        access_service.LoginEvent("user", PanelUserType.Customer, []);
         var access = await access_service.CheckAccess("user", "user-b");
         Assert.False(access);
     }
@@ -41,7 +41,7 @@ public class AccessService : UnitLevelServiceInitializer
     {
         using var scope = App.Services.CreateScope();
         var access_service = scope.ServiceProvider.GetRequiredService<IAccessService>();
-        access_service.LoginEvent("user", AccountRole.User, ["subuser1", "subuser2"]);
+        access_service.LoginEvent("user", PanelUserType.Customer, ["subuser1", "subuser2"]);
         var access = await access_service.CheckAccess("user", "subuser10");
         Assert.False(access);
     }
@@ -51,7 +51,7 @@ public class AccessService : UnitLevelServiceInitializer
     {
         using var scope = App.Services.CreateScope();
         var access_service = scope.ServiceProvider.GetRequiredService<IAccessService>();
-        access_service.LoginEvent("user", AccountRole.User, ["subuser1", "subuser2"]);
+        access_service.LoginEvent("user", PanelUserType.Customer, ["subuser1", "subuser2"]);
         var access = await access_service.CheckAccess("user", "subuser1");
         Assert.True(access);
     }
@@ -61,7 +61,7 @@ public class AccessService : UnitLevelServiceInitializer
     {
         using var scope = App.Services.CreateScope();
         var access_service = scope.ServiceProvider.GetRequiredService<IAccessService>();
-        access_service.LoginEvent("admin", AccountRole.Admin, []);
+        access_service.LoginEvent("admin", PanelUserType.Admin, []);
         var access = await access_service.CheckAccess("admin", "any-stranger");
         Assert.True(access);
     }
@@ -71,7 +71,7 @@ public class AccessService : UnitLevelServiceInitializer
     {
         using var scope = App.Services.CreateScope();
         var access_service = scope.ServiceProvider.GetRequiredService<IAccessService>();
-        access_service.LoginEvent("manager", AccountRole.Manager, ["subuser1"]);
+        access_service.LoginEvent("manager", PanelUserType.Manager, ["subuser1"]);
         Assert.True(await access_service.CheckAccess("manager", "subuser1"));
         Assert.False(await access_service.CheckAccess("manager", "any-stranger"));
     }
@@ -81,7 +81,7 @@ public class AccessService : UnitLevelServiceInitializer
     {
         using var scope = App.Services.CreateScope();
         var access_service = scope.ServiceProvider.GetRequiredService<IAccessService>();
-        access_service.LoginEvent("user", AccountRole.User, ["subuser1"]);
+        access_service.LoginEvent("user", PanelUserType.Customer, ["subuser1"]);
         Assert.True(await access_service.CheckAccess("user", "subuser1"));
 
         access_service.InvalidateTargetArea("user");
@@ -90,7 +90,7 @@ public class AccessService : UnitLevelServiceInitializer
         // denied — a seeded account would be rebuilt instead (see below)
         Assert.False(await access_service.CheckAccess("user", "subuser1"));
 
-        access_service.LoginEvent("user", AccountRole.User, ["subuser1"]);
+        access_service.LoginEvent("user", PanelUserType.Customer, ["subuser1"]);
         Assert.True(await access_service.CheckAccess("user", "subuser1"));
     }
 

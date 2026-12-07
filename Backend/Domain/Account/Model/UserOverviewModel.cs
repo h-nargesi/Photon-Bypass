@@ -24,9 +24,11 @@ public class UserOverviewModel
 
     public bool IsMobileValid { get; set; }
 
-    public AccountRole Role { get; set; }
+    /// <summary>The user-type ladder value (Docs/40). The derived capabilities follow from it.</summary>
+    public PanelUserType Type { get; set; }
 
-    public bool AllowSelfService { get; set; }
+    /// <summary>Namespace root of the user's future VPN usernames (Docs/42); null = new-account creation frozen.</summary>
+    public string? AccountPrefix { get; set; }
 
     public PanelUserStatus Status { get; set; }
 

@@ -48,7 +48,7 @@ public class RealmCrudApplicationTest : UnitLevelServiceInitializer
         (await Assert.ThrowsAsync<UserException>(() => application.GetList()))
             .HttpCode.Should().Be(403);
 
-        account_moq.Data["User99"].Role = AccountRole.Admin;
+        account_moq.Data["User99"].Type = PanelUserType.Admin;
         job_context.InjectJobContext(99, "User99", "User99");
 
         var list = (await application.GetList()).Data!;
@@ -136,7 +136,7 @@ public class RealmCrudApplicationTest : UnitLevelServiceInitializer
         var job_context = scope.ServiceProvider.GetRequiredService<IJobContext>();
         var account_moq = scope.ServiceProvider.GetRequiredService<PanelUserRepositoryMoq>();
 
-        account_moq.Data["User99"].Role = AccountRole.Admin;
+        account_moq.Data["User99"].Type = PanelUserType.Admin;
         job_context.InjectJobContext(99, "User99", "User99");
 
         await Task.CompletedTask;

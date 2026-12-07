@@ -2,7 +2,7 @@ import { provideHttpClient } from '@angular/common/http';
 import { HttpTestingController, provideHttpClientTesting } from '@angular/common/http/testing';
 import { TestBed } from '@angular/core/testing';
 import { Router, provideRouter } from '@angular/router';
-import { AccountRole, ApiResult, ResultStatus, UserModel } from '../../@models';
+import { PanelUserType, ApiResult, ResultStatus, UserModel } from '../../@models';
 import { ApiBaseService } from '../api-services/api-base-service';
 import { API_BASE_URL } from '../api-services/models/app-base-path';
 import { LocalStorageService } from '../local-storage/local-storage-service';
@@ -26,8 +26,11 @@ describe('AuthService', () => {
     fullname: 'Main User',
     email: 'main@test.local',
     balance: 100,
-    role: AccountRole.User,
-    allowSelfService: true,
+    type: PanelUserType.Customer,
+    canRenew: true,
+    canCreateAccount: false,
+    isManager: false,
+    isAdmin: false,
     accounts: [],
     targetArea: {
       main: { username: 'main', fullname: 'Main User', email: 'main@test.local' },

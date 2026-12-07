@@ -1,6 +1,6 @@
 import { Injectable } from '@angular/core';
 import { catchError, firstValueFrom, map, Observable, of, Subject } from 'rxjs';
-import { AccountRole, Target, UserModel, UserVpnAccount, VpnAccountStatus } from '../../@models';
+import { PanelUserType, Target, UserModel, UserVpnAccount, VpnAccountStatus } from '../../@models';
 import { ApiBaseService } from '../api-services/api-base-service';
 import { ACCOUNT_API_URL, VPN_API_URL } from '../api-services/models/app-api-url';
 import { LocalStorageService } from '../local-storage/local-storage-service';
@@ -74,22 +74,29 @@ export class UserService extends ApiBaseService {
     return this.current_user?.targetArea ? true : false;
   }
 
-  get role(): AccountRole | undefined {
-    return this.current_user?.role;
+  /// The acting user's ladder value (Docs/40) — the derived getters below
+  /// carry the decisions, this one is for display only.
+  get type(): PanelUserType | undefined {
+    return this.current_user?.type;
   }
 
   get isAdmin(): boolean {
-    return this.current_user?.role === AccountRole.Admin;
+    return this.current_user?.isAdmin === true;
   }
 
   get isManager(): boolean {
-    return (this.current_user?.role ?? AccountRole.User) >= AccountRole.Manager;
+    return this.current_user?.isManager === true;
   }
 
-  /// D6 gate: only independent accounts (AllowSelfService) reach the
-  /// self financial flows — the server enforces the same matrix (Docs/20 §3).
-  get isSelfService(): boolean {
-    return this.current_user?.allowSelfService === true;
+  /// Docs/40 D5: a Customer or above runs its own wallet/renewal flows —
+  /// the server enforces the same matrix (the flag arrives derived).
+  get canRenew(): boolean {
+    return this.current_user?.canRenew === true;
+  }
+
+  /// Docs/40 D5: an AccountCreator or above may buy new VPN accounts.
+  get canCreateAccount(): boolean {
+    return this.current_user?.canCreateAccount === true;
   }
 
   get invoice(): string | undefined {

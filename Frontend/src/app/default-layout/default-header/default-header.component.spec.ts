@@ -73,8 +73,8 @@ describe('DefaultHeaderComponent', () => {
       fullname: 'Main',
       email: 'm@t.l',
       balance: 0,
-      role: 0,
-      allowSelfService: true,
+      type: 1,
+      canRenew: true,
     });
 
     expect(fixture.componentInstance).toBeTruthy();
@@ -86,8 +86,8 @@ describe('DefaultHeaderComponent', () => {
       fullname: 'Main',
       email: 'm@t.l',
       balance: 0,
-      role: 0,
-      allowSelfService: false,
+      type: 0,
+      canRenew: false,
     });
     fixture.detectChanges();
 
@@ -96,7 +96,7 @@ describe('DefaultHeaderComponent', () => {
     expect(element.querySelectorAll('a[cNavLink]').length).toBe(2);
     expect(element.querySelector('a[routerLink="/renewal"]')).toBeNull();
     expect(element.textContent).not.toContain('کیف پول:');
-    expect(fixture.componentInstance.isSelfService).toBeFalse();
+    expect(fixture.componentInstance.canRenew).toBeFalse();
   });
 
   it('a manager sees the users area but not the admin pages', async () => {
@@ -105,8 +105,9 @@ describe('DefaultHeaderComponent', () => {
       fullname: 'Main',
       email: 'm@t.l',
       balance: 0,
-      role: 1,
-      allowSelfService: true,
+      type: 3,
+      canRenew: true,
+      isManager: true,
     });
     fixture.detectChanges();
 
@@ -126,8 +127,10 @@ describe('DefaultHeaderComponent', () => {
       fullname: 'Boss',
       email: 'b@t.l',
       balance: 0,
-      role: 2,
-      allowSelfService: true,
+      type: 4,
+      canRenew: true,
+      isManager: true,
+      isAdmin: true,
     });
     fixture.detectChanges();
 
@@ -152,22 +155,22 @@ describe('DefaultHeaderComponent', () => {
       fullname: 'Main',
       email: 'm@t.l',
       balance: 0,
-      role: 0,
-      allowSelfService: false,
+      type: 0,
+      canRenew: false,
     });
 
     expectEndAlignedNavCluster();
     expect(fixture.nativeElement.querySelector('c-alert')).toBeNull();
   });
 
-  it('a self-service account keeps the wallet balance inside the end-aligned nav cluster (L17)', async () => {
+  it('a customer keeps the wallet balance inside the end-aligned nav cluster (L17)', async () => {
     await answerUser({
       username: 'main',
       fullname: 'Main',
       email: 'm@t.l',
       balance: 0,
-      role: 0,
-      allowSelfService: true,
+      type: 1,
+      canRenew: true,
     });
 
     expectEndAlignedNavCluster();
@@ -180,8 +183,10 @@ describe('DefaultHeaderComponent', () => {
       fullname: 'Boss',
       email: 'b@t.l',
       balance: 0,
-      role: 2,
-      allowSelfService: true,
+      type: 4,
+      canRenew: true,
+      isManager: true,
+      isAdmin: true,
     });
 
     expectEndAlignedNavCluster();
@@ -193,8 +198,9 @@ describe('DefaultHeaderComponent', () => {
       fullname: 'Boss',
       email: 'b@t.l',
       balance: 500,
-      role: 1,
-      allowSelfService: true,
+      type: 3,
+      canRenew: true,
+      isManager: true,
       accounts: [vpnAccount(7, 'boss-vpn'), vpnAccount(8, 'boss-spare')],
       targetArea: {
         boss: { username: 'boss', fullname: 'Boss', email: 'b@t.l' },
@@ -262,8 +268,9 @@ describe('DefaultHeaderComponent', () => {
       fullname: 'Boss',
       email: 'b@t.l',
       balance: 500,
-      role: 1,
-      allowSelfService: true,
+      type: 3,
+      canRenew: true,
+      isManager: true,
       accounts: [vpnAccount(7, 'boss-vpn')],
       targetArea: {
         boss: { username: 'boss', fullname: 'Boss', email: 'b@t.l' },
@@ -296,8 +303,9 @@ describe('DefaultHeaderComponent', () => {
       fullname: 'Boss',
       email: 'b@t.l',
       balance: 500,
-      role: 1,
-      allowSelfService: true,
+      type: 3,
+      canRenew: true,
+      isManager: true,
       accounts: [],
       targetArea: {
         boss: { username: 'boss', fullname: 'Boss', email: 'b@t.l' },

@@ -363,11 +363,11 @@ public class ServerConnectionTesterTest : UnitLevelServiceInitializer
     }
 
     [Theory]
-    [InlineData(AccountRole.User)]
-    [InlineData(AccountRole.Manager)]
-    public async Task NonAdmin_IsRefusedBeforeAnythingIsProbed(AccountRole role)
+    [InlineData(PanelUserType.Dependent)]
+    [InlineData(PanelUserType.Manager)]
+    public async Task NonAdmin_IsRefusedBeforeAnythingIsProbed(PanelUserType type)
     {
-        using var context = Admin(role);
+        using var context = Admin(type);
 
         var error = (await Assert.ThrowsAsync<UserException>(
             () => context.Tester.TestAsync(Model(config: Form(), ssh_key: TunnelFacts.KeyText))))!;
@@ -407,14 +407,14 @@ public class ServerConnectionTesterTest : UnitLevelServiceInitializer
         channel_released.Should().BeTrue();
     }
 
-    private Context Admin(AccountRole role = AccountRole.Admin)
+    private Context Admin(PanelUserType type = PanelUserType.Admin)
     {
         var scope = App.Services.CreateScope();
 
         var accounts = scope.ServiceProvider.GetRequiredService<PanelUserRepositoryMoq>();
         var servers = scope.ServiceProvider.GetRequiredService<ServerRepositoryMoq>();
 
-        accounts.Data["User99"].Role = role;
+        accounts.Data["User99"].Type = type;
         scope.ServiceProvider.GetRequiredService<IJobContext>().InjectJobContext(99, "User99", "User99");
 
         user_manager_probe.Setup(p => p.ProbeAsync(It.IsAny<ServerEntity>(), It.IsAny<int?>(), It.IsAny<CancellationToken>()))

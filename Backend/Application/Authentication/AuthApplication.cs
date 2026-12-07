@@ -98,7 +98,7 @@ class AuthApplication(
             return RejectedLogin();
         }
 
-        var target_list = account.Role == AccountRole.Admin ?
+        var target_list = account.Type == PanelUserType.Admin ?
             await PanelUserRepo.GetAllActive() :
             await PanelUserRepo.GetActiveTargetArea(account.Id);
 
@@ -129,8 +129,12 @@ class AuthApplication(
                 Username = account.Username,
                 Fullname = account.Fullname,
                 Email = account.Email,
-                Role = account.Role,
-                AllowSelfService = account.UserType.HasFlag(UserTypes.AllowSelfService),
+                Type = account.Type,
+                AccountPrefix = account.AccountPrefix,
+                CanRenew = account.Type.AtLeast(PanelUserType.Customer),
+                CanCreateAccount = account.Type.AtLeast(PanelUserType.AccountCreator) && account.AccountPrefix != null,
+                IsManager = account.Type.AtLeast(PanelUserType.Manager),
+                IsAdmin = account.Type == PanelUserType.Admin,
                 TargetArea = target_area,
                 Accounts = accounts,
             },
@@ -425,7 +429,13 @@ class AuthApplication(
         }
 
         account.Password = PasswordHasher.Hash(model.Password ?? string.Empty);
-        account.UserType |= UserTypes.AllowSelfService;
+        // Docs/40 D6: the first purchase of a website user is a new account,
+        // so registration lands on AccountCreator — a plain Customer could
+        // not buy its first plan.
+        account.Type = PanelUserType.AccountCreator;
+        // Docs/42 D3: the default prefix (= the panel username) keeps the
+        // website purchase funnel exactly as it was
+        account.AccountPrefix = account.Username;
         await group_assignment.AssignOnCreate(account, actor: null, explicit_group_id: null);
 
         await PanelUserRepo.Save(account);

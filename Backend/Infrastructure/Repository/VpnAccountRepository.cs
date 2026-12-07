@@ -197,9 +197,9 @@ class VpnAccountRepository(LocalDbContext context) : EditableRepository<VpnAccou
         return [.. rows];
     }
 
-    public async Task<string> SuggestUsername(string panel_username)
+    public async Task<string> SuggestUsername(string base_username)
     {
-        foreach (var candidate in AccountBusiness.SuggestVpnUsernameSequence(panel_username))
+        foreach (var candidate in AccountBusiness.SuggestVpnUsernameSequence(base_username))
         {
             if (await GetAccount(candidate) == null)
             {
@@ -208,7 +208,7 @@ class VpnAccountRepository(LocalDbContext context) : EditableRepository<VpnAccou
         }
 
         throw new UserException("ظرفیت نام کاربری برای این کاربر تکمیل است!",
-            $"No free VPN username suggestion within the length cap (Docs/22 D3): owner={panel_username}");
+            $"No free VPN username suggestion within the length cap (Docs/22 D3): base={base_username}");
     }
 
     public Task UpdateWarningTimes(IEnumerable<int> account_ids)

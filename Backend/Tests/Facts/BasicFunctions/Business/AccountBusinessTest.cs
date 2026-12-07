@@ -127,33 +127,94 @@ public class AccountBusinessTest
     [Fact]
     public void ValidateVpnUsername_AcceptsPanelUsernameWithCharsetSuffix()
     {
-        // Docs/22 D3: bare panel username (first account) and readable suffixes
+        // Docs/22 D3: bare base (first account) and readable suffixes — the
+        // base is the owner's account prefix since Docs/42
         AccountBusiness.ValidateVpnUsername("hamed", "hamed");
         AccountBusiness.ValidateVpnUsername("hamed", "hamed2");
         AccountBusiness.ValidateVpnUsername("hamed", "hamed_x-1");
     }
 
     [Theory]
-    [InlineData("hamed", "hame")]              // must start with the owner's username
-    [InlineData("hamed", "other2")]             // a different owner's prefix
+    [InlineData("hamed", "hame")]              // must start with the owner's base
+    [InlineData("hamed", "other2")]             // a different owner's base
     [InlineData("hamed", "hamed/x")]            // suffix charset is [a-zA-Z0-9_-]
     [InlineData("hamed", "hamed.2")]
     [InlineData("hamed", "hamed 2")]
     [InlineData("hamed", "")]
-    public void ValidateVpnUsername_RejectsInvalidUsernames(string panel_username, string vpn_username)
+    public void ValidateVpnUsername_RejectsInvalidUsernames(string base_username, string vpn_username)
     {
-        action = () => AccountBusiness.ValidateVpnUsername(panel_username, vpn_username);
+        action = () => AccountBusiness.ValidateVpnUsername(base_username, vpn_username);
         action.Should().Throw<UserException>();
     }
 
     [Fact]
     public void ValidateVpnUsername_LengthBound()
     {
-        var panel_username = new string('a', AccountBusiness.VpnUsernameMaxLength - 1);
+        var base_username = new string('a', AccountBusiness.VpnUsernameMaxLength - 1);
 
-        AccountBusiness.ValidateVpnUsername(panel_username, panel_username + "a");
+        AccountBusiness.ValidateVpnUsername(base_username, base_username + "a");
 
-        action = () => AccountBusiness.ValidateVpnUsername(panel_username, panel_username + "ab");
+        action = () => AccountBusiness.ValidateVpnUsername(base_username, base_username + "ab");
+        action.Should().Throw<UserException>();
+    }
+
+    /// <summary>
+    /// Docs/42: the prefix window (3..18, letter-start) covers the whole
+    /// panel-username pattern (5..18), so the default prefix — the panel
+    /// username itself — always validates.
+    /// </summary>
+    [Fact]
+    public void ValidateAccountPrefix_AcceptsThePanelUsernameWindow()
+    {
+        AccountBusiness.ValidateAccountPrefix("hamed");
+        AccountBusiness.ValidateAccountPrefix("abc");
+        AccountBusiness.ValidateAccountPrefix("a-b");
+        AccountBusiness.ValidateAccountPrefix(new string('a', AccountBusiness.AccountPrefixMaxLength));
+    }
+
+    [Theory]
+    [InlineData("ab")]                   // under the 3-char floor
+    [InlineData("a")]
+    [InlineData("9abc")]                 // must start with a letter
+    [InlineData("-abc")]
+    [InlineData("abc_")]                 // must end with a letter or digit
+    [InlineData("abc-")]
+    [InlineData("ab.c")]
+    [InlineData("ab c")]
+    [InlineData("abcdefghijklmnopqrs")]  // 19 chars: over the column bound
+    public void ValidateAccountPrefix_RejectsInvalidValues(string prefix)
+    {
+        action = () => AccountBusiness.ValidateAccountPrefix(prefix);
+        action.Should().Throw<UserException>();
+    }
+
+    [Fact]
+    public void ValidateVpnUsernameShape_AcceptsAnyLetterStartCharsetName()
+    {
+        AccountBusiness.ValidateVpnUsernameShape("hamed");
+        AccountBusiness.ValidateVpnUsernameShape("hamed-2_x");
+    }
+
+    [Theory]
+    [InlineData("9hamed")]    // letter start
+    [InlineData("-hamed")]
+    [InlineData("hame d")]
+    [InlineData("hamed.2")]
+    [InlineData("")]
+    public void ValidateVpnUsernameShape_RejectsInvalidValues(string vpn_username)
+    {
+        action = () => AccountBusiness.ValidateVpnUsernameShape(vpn_username);
+        action.Should().Throw<UserException>();
+    }
+
+    [Fact]
+    public void ValidateVpnUsernameShape_LengthBound()
+    {
+        var username = new string('a', AccountBusiness.VpnUsernameMaxLength);
+
+        AccountBusiness.ValidateVpnUsernameShape(username);
+
+        action = () => AccountBusiness.ValidateVpnUsernameShape(username + "a");
         action.Should().Throw<UserException>();
     }
 

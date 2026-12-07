@@ -38,7 +38,7 @@ public class WalletApplicationTest : UnitLevelServiceInitializer
         var wallet_moq = scope.ServiceProvider.GetRequiredService<WalletRepositoryMoq>();
         var application = scope.ServiceProvider.GetRequiredService<IWalletApplication>();
 
-        account_moq.Data["User99"].Role = AccountRole.Admin;
+        account_moq.Data["User99"].Type = PanelUserType.Admin;
         job_context.InjectJobContext(99, "User99", "User2");
 
         var result = await application.Adjust(BalanceDirection.Credit, 500, "  پرداخت حضوری  ");
@@ -61,7 +61,7 @@ public class WalletApplicationTest : UnitLevelServiceInitializer
         var wallet_repo = scope.ServiceProvider.GetRequiredService<IWalletRepository>();
         var application = scope.ServiceProvider.GetRequiredService<IWalletApplication>();
 
-        account_moq.Data["User99"].Role = AccountRole.Admin;
+        account_moq.Data["User99"].Type = PanelUserType.Admin;
         job_context.InjectJobContext(99, "User99", "User4");
 
         var before = await wallet_repo.GetBalance(4);
@@ -82,7 +82,7 @@ public class WalletApplicationTest : UnitLevelServiceInitializer
         var wallet_repo = scope.ServiceProvider.GetRequiredService<IWalletRepository>();
         var application = scope.ServiceProvider.GetRequiredService<IWalletApplication>();
 
-        account_moq.Data["User99"].Role = AccountRole.Admin;
+        account_moq.Data["User99"].Type = PanelUserType.Admin;
         job_context.InjectJobContext(99, "User99", "User2");
 
         var before = await wallet_repo.GetBalance(2);
@@ -119,18 +119,15 @@ public class WalletApplicationTest : UnitLevelServiceInitializer
     }
 
     [Fact]
-    public async Task Adjust_DependentAdminSelfView_Forbidden()
+    public async Task Adjust_DependentSelfView_Forbidden()
     {
         using var scope = App.Services.CreateScope();
         var job_context = scope.ServiceProvider.GetRequiredService<IJobContext>();
-        var account_moq = scope.ServiceProvider.GetRequiredService<PanelUserRepositoryMoq>();
         var application = scope.ServiceProvider.GetRequiredService<IWalletApplication>();
 
-        // pathological but guarded: an admin account without the self-service
-        // flag adjusting its own wallet hits the D6 self gate
-        account_moq.Data["User99"].Role = AccountRole.Admin;
-        account_moq.Data["User99"].UserType = UserTypes.None;
-        job_context.InjectJobContext(99, "User99", "User99");
+        // a dependent never runs its own wallet (Docs/40 D5): the self-view
+        // gate of ResolvePayingActor refuses it
+        job_context.InjectJobContext(11, "DependentUser11", "DependentUser11");
 
         var ex = await Assert.ThrowsAsync<UserException>(
             () => application.Adjust(BalanceDirection.Credit, 100, "d"));
@@ -146,8 +143,8 @@ public class WalletApplicationTest : UnitLevelServiceInitializer
         var account_moq = scope.ServiceProvider.GetRequiredService<PanelUserRepositoryMoq>();
         var application = scope.ServiceProvider.GetRequiredService<IWalletApplication>();
 
-        // self view of an independent account
-        job_context.InjectJobContext(2, "User2", "User2");
+        // self view of an independent customer
+        job_context.InjectJobContext(4, "User4", "User4");
         (await application.GetHistory(1)).Code.Should().Be(200);
 
         // self view of a dependent account
@@ -161,13 +158,13 @@ public class WalletApplicationTest : UnitLevelServiceInitializer
             .HttpCode.Should().Be(403);
 
         // on-behalf view of a manager over its own subordinate: still refused (Docs/20 §3)
-        account_moq.Data["User5"].Role = AccountRole.Manager;
+        account_moq.Data["User5"].Type = PanelUserType.Manager;
         job_context.InjectJobContext(5, "User5", "User6");
         (await Assert.ThrowsAsync<UserException>(() => application.GetHistory(1)))
             .HttpCode.Should().Be(403);
 
         // on-behalf view of the admin
-        account_moq.Data["User99"].Role = AccountRole.Admin;
+        account_moq.Data["User99"].Type = PanelUserType.Admin;
         job_context.InjectJobContext(99, "User99", "User2");
         (await application.GetHistory(1)).Code.Should().Be(200);
     }
@@ -181,7 +178,7 @@ public class WalletApplicationTest : UnitLevelServiceInitializer
         var wallet_moq = scope.ServiceProvider.GetRequiredService<WalletRepositoryMoq>();
         var application = scope.ServiceProvider.GetRequiredService<IWalletApplication>();
 
-        account_moq.Data["User99"].Role = AccountRole.Admin;
+        account_moq.Data["User99"].Type = PanelUserType.Admin;
         job_context.InjectJobContext(99, "User99", "User4");
 
         wallet_moq.Data[4] = Enumerable.Range(1, 25).Select(i => new WalletEntity

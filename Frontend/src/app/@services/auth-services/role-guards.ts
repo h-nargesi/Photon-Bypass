@@ -1,6 +1,6 @@
 import { inject } from '@angular/core';
 import { CanActivateFn, Router } from '@angular/router';
-import { AccountRole, UserModel } from '../../@models';
+import { UserModel } from '../../@models';
 import { UserService } from './user-servcie';
 
 /// Note: every injectable is captured synchronously — an async continuation
@@ -26,7 +26,7 @@ export const managerGuard: CanActivateFn = async (_route, state) => {
     });
   }
 
-  return (user.role ?? AccountRole.User) >= AccountRole.Manager
+  return user.isManager === true
     ? true
     : router.createUrlTree(['/dashboard']);
 };
@@ -42,14 +42,15 @@ export const adminGuard: CanActivateFn = async (_route, state) => {
     });
   }
 
-  return user.role === AccountRole.Admin
+  return user.isAdmin === true
     ? true
     : router.createUrlTree(['/dashboard']);
 };
 
-/// Self financial pages (renewal/payment) — dependent accounts are
-/// refused server-side with 403 (D6); the guard mirrors that early.
-export const selfServiceGuard: CanActivateFn = async (_route, state) => {
+/// Self financial pages (renewal/payment) — a dependent account is refused
+/// server-side with 403 (Docs/40 D5: Type below Customer); the guard mirrors
+/// that early through the server-derived `canRenew` flag.
+export const canRenewGuard: CanActivateFn = async (_route, state) => {
   const router = inject(Router);
   const user = await loadUser();
 
@@ -59,7 +60,7 @@ export const selfServiceGuard: CanActivateFn = async (_route, state) => {
     });
   }
 
-  return user.allowSelfService === true
+  return user.canRenew === true
     ? true
     : router.createUrlTree(['/dashboard']);
 };

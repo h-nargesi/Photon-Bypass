@@ -1,4 +1,4 @@
-import { AccountRole, PanelUserStatus, VpnAccountStatus } from './user-info';
+import { PanelUserType, PanelUserStatus, VpnAccountStatus } from './user-info';
 
 /// One row of the management user list (backend `UserRowModel`, Docs/20
 /// phase 4 + Docs/22 §3.6 + IDEAS 5): panel-user scalars with nested VPN accounts.
@@ -10,8 +10,15 @@ export interface UserRow {
   mobile?: string | null;
   isEmailValid?: boolean;
   isMobileValid?: boolean;
-  role: AccountRole;
-  allowSelfService: boolean;
+  type: PanelUserType;
+  /// Docs/42: namespace root of the user's future VPN usernames; null = the
+  /// admin froze new-account creation for this user.
+  accountPrefix?: string | null;
+  /// Docs/40 D5: may renew its own accounts and run its own wallet.
+  canRenew: boolean;
+  /// Docs/40 D5 + Docs/42: may buy new VPN accounts (ladder level and a set
+  /// account prefix) — arrives derived, the UI never re-derives it.
+  canCreateAccount: boolean;
   status: PanelUserStatus;
   owner?: string;
   groupId?: number;

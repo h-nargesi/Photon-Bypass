@@ -109,9 +109,7 @@
 
             <dt>{{ "management.users.columns.type" | translate }}</dt>
             <dd>
-              <c-badge [color]="row.allowSelfService ? 'success' : 'warning'">
-                {{ (row.allowSelfService ? "management.users.type.independent" : "management.users.type.dependent") | translate }}
-              </c-badge>
+              <c-badge [color]="typeColor(row.type)">{{ typeTitle(row.type) }}</c-badge>
             </dd>
 
             <dt>{{ "management.users.columns.status" | translate }}</dt>
@@ -120,15 +118,12 @@
             </dd>
 
             @if (isAdmin) {
-              <dt>{{ "management.users.columns.role" | translate }}</dt>
-              <dd>
-                <c-badge [color]="row.role === admin_role ? 'danger' : row.role === 1 ? 'info' : 'secondary'">
-                  {{ roleTitle(row.role) }}
-                </c-badge>
-              </dd>
-
               <dt>{{ "management.users.columns.owner" | translate }}</dt>
               <dd class="ltr-end">{{ row.owner || "—" }}</dd>
+
+              <!-- Docs/42: null = new-account creation frozen for this user -->
+              <dt>{{ "management.users.columns.prefix" | translate }}</dt>
+              <dd class="ltr-end">{{ row.accountPrefix || "—" }}</dd>
             }
           </dl>
         </div>

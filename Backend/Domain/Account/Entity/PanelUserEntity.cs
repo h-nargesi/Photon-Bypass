@@ -65,7 +65,19 @@ public class PanelUserEntity : IBaseEntity
     /// <summary>Pricing group (Docs/28). Null only for the admin account.</summary>
     public int? GroupId { get; set; }
 
-    public AccountRole Role { get; set; }
+    /// <summary>
+    /// The user-type ladder (Docs/40): Dependent &lt; Customer &lt;
+    /// AccountCreator &lt; Manager &lt; Admin. An Owner forces Dependent —
+    /// the database CHECK and the application keep that invariant.
+    /// </summary>
+    public PanelUserType Type { get; set; } = PanelUserType.Dependent;
 
-    public UserTypes UserType { get; set; }
+    /// <summary>
+    /// Namespace root of this user's future VPN usernames (Docs/42): a new
+    /// username = <c>AccountPrefix</c> + suffix. Register, Create and the
+    /// migration default it to <see cref="Username"/>; NULL only ever comes
+    /// from the admin's deliberate clear (set-prefix) and freezes new-account
+    /// creation for this user. Existing VPN account names never change.
+    /// </summary>
+    public string? AccountPrefix { get; set; }
 }

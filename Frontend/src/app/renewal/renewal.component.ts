@@ -15,6 +15,7 @@ import {
   ColComponent,
   FormCheckLabelDirective,
   InputGroupComponent,
+  InputGroupTextDirective,
   PlaceholderAnimationDirective,
   PlaceholderDirective,
   RowComponent,
@@ -39,6 +40,7 @@ import {
   TranslationService,
   UserService,
 } from '../@services';
+import { AppConfigService } from '../@services/api-services/app-config-service';
 import { ChoiceCard, ChoiceCardsComponent } from '../@components/choice-cards/choice-cards.component';
 import { AxisButtonsComponent } from '../@components/axis-buttons/axis-buttons.component';
 import { RenewalService } from './renewal.service';
@@ -96,6 +98,7 @@ function axisRange(options: number[]): AxisRange | undefined {
     BorderDirective,
     FormControlDirective,
     InputGroupComponent,
+    InputGroupTextDirective,
     PlaceholderDirective,
     PlaceholderAnimationDirective,
     TranslationPipe,
@@ -145,6 +148,11 @@ export class RenewalComponent implements OnInit {
   /// The open axes display the calculator's answer (Docs/34 D9).
   estimate?: EstimateResult;
 
+  /// Docs/42 D10: the app-level new-account freeze, mirrored from the
+  /// public app-config. False until the config answers — the mode decision
+  /// stays closed for a beat, never wrong.
+  allow_new_account = false;
+
   /// The account's last plan values (plan-info) — the axis defaults.
   private last_plan?: Pick<PlanInfo, 'days' | 'gigabytes' | 'simultaneousUserCount' | 'bandwidth'>;
 
@@ -153,6 +161,7 @@ export class RenewalComponent implements OnInit {
   constructor(
     private readonly service: RenewalService,
     private readonly user_service: UserService,
+    private readonly app_config: AppConfigService,
     private readonly router: Router,
     private readonly translation: TranslationService
   ) {
@@ -182,10 +191,40 @@ export class RenewalComponent implements OnInit {
     return this.user_service.targetName;
   }
 
-  /// First purchase does not send `target`, so it stays the acting user's.
+  /// First purchase does not send `target`, so it stays the acting user's —
+  /// and needs the AccountCreator capability (Docs/40 D5: the server
+  /// refuses a Customer's NewAccount with 403). Docs/42 D10 adds the two
+  /// independent sources: the user's derived canCreateAccount (ladder +
+  /// prefix, single source: the model) and the app-level freeze from the
+  /// public app-config — the admin keeps the tool while frozen, exactly
+  /// like the server's exemption (Docs/42 D9).
   get canStartNewAccount(): boolean {
     const target = this.user_service.targetName;
-    return !target || target === this.current_user?.username;
+    return (
+      this.user_service.canCreateAccount &&
+      (this.allow_new_account || this.user_service.isAdmin) &&
+      (!target || target === this.current_user?.username)
+    );
+  }
+
+  /// Docs/42: the namespace root of the acting user's next VPN username —
+  /// the prepend of the username field. The new-account mode is the acting
+  /// user's own (no target), so the prefix rides the user model.
+  get accountPrefix(): string | undefined {
+    return this.current_user?.accountPrefix ?? undefined;
+  }
+
+  /// Docs/42 D8: the wire keeps full usernames — the field shows the suffix
+  /// only and composes prefix + suffix back on every edit. The suggestion
+  /// arrives as a full name and is stripped for display here.
+  get newAccountSuffix(): string {
+    const username = this.newAccount.username ?? '';
+    const prefix = this.accountPrefix;
+    return prefix && username.startsWith(prefix) ? username.slice(prefix.length) : username;
+  }
+
+  set newAccountSuffix(suffix: string) {
+    this.newAccount.username = (this.accountPrefix ?? '') + suffix;
   }
 
   get daysConstrained(): boolean {
@@ -289,6 +328,24 @@ export class RenewalComponent implements OnInit {
   }
 
   async ngOnInit() {
+    // Docs/42 D10: the app-level freeze flag rides the public app-config
+    // and races the user load. An answer before the user is loaded only
+    // sets the flag (the upcoming mode decision reads it); a late answer
+    // re-runs the decision — 'unavailable' may open into the first-purchase
+    // form and vice versa. The renew mode never moves: its account exists
+    // and the flag only gates new-account issuance.
+    this.app_config.config().subscribe((config) => {
+      const allowed = config?.allowNewAccount === true;
+
+      if (allowed === this.allow_new_account) return;
+
+      this.allow_new_account = allowed;
+
+      if (this.current_user && this.mode !== 'renew') {
+        this.decidePurchaseMode();
+      }
+    });
+
     // the account list arrives with the user load — decide the mode after it
     this.current_user = await this.user_service.user();
     this.decidePurchaseMode();

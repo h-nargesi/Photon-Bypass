@@ -11,7 +11,7 @@ internal class AccessService(IMemoryCache cache, Lazy<IPanelUserRepository> pane
     {
         var area = await GetTargetArea(username);
 
-        return area != null && (area.Role == AccountRole.Admin || area.Targets.Contains(target));
+        return area != null && (area.Type == PanelUserType.Admin || area.Targets.Contains(target));
     }
 
     public async Task<bool> CheckAccountAccess(string username, int account_id)
@@ -29,20 +29,20 @@ internal class AccessService(IMemoryCache cache, Lazy<IPanelUserRepository> pane
             // rebuild from the repositories before deciding (Docs/22 D9)
             area = await RebuildTargetArea(username) ?? area;
 
-            if (area.Role != AccountRole.Admin)
+            if (area.Type != PanelUserType.Admin)
             {
                 cache.Set($"TargetArea|{username}", area, CacheEntryOptions());
             }
         }
 
-        return area.Role == AccountRole.Admin || area.AccountIds.Contains(account_id);
+        return area.Type == PanelUserType.Admin || area.AccountIds.Contains(account_id);
     }
 
-    public void LoginEvent(string username, AccountRole role, IEnumerable<string>? area, IEnumerable<int>? accountIds = null)
+    public void LoginEvent(string username, PanelUserType type, IEnumerable<string>? area, IEnumerable<int>? accountIds = null)
     {
         cache.Set($"TargetArea|{username}", new TargetAreaModel
         {
-            Role = role,
+            Type = type,
             Targets = [.. (area ?? [])],
             AccountIds = [.. (accountIds ?? [])],
             AccountIdsTrusted = false,
@@ -100,7 +100,7 @@ internal class AccessService(IMemoryCache cache, Lazy<IPanelUserRepository> pane
 
         List<PanelUserEntity> area_users;
 
-        if (account.Role == AccountRole.Admin)
+        if (account.Type == PanelUserType.Admin)
         {
             area_users = await panel_user_repo.Value.GetAllActive();
         }
@@ -116,7 +116,7 @@ internal class AccessService(IMemoryCache cache, Lazy<IPanelUserRepository> pane
 
         return new TargetAreaModel
         {
-            Role = account.Role,
+            Type = account.Type,
             Targets = [.. area_users.Where(user => user.Id != account.Id).Select(active => active.Username)],
             AccountIds = [.. area_accounts.Select(vpn_account => vpn_account.Id)],
             AccountIdsTrusted = true,

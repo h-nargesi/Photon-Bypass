@@ -234,10 +234,10 @@ class ReceiptReviewApplication(
     {
         var actor = await SelfServiceGuard.Value.ResolveActor();
 
-        if (actor.Role != AccountRole.Admin)
+        if (actor.Type != PanelUserType.Admin)
         {
             throw new UserException("بررسی رسیدها فقط برای ادمین مجاز است!",
-                $"Receipt review is admin-only (Docs/15 review phase): actor={actor.Username}, role={actor.Role}", 403);
+                $"Receipt review is admin-only (Docs/15 review phase): actor={actor.Username}, type={actor.Type}", 403);
         }
     }
 

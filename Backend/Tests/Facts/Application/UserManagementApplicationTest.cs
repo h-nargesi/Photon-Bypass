@@ -32,7 +32,7 @@ public class UserManagementApplicationTest : UnitLevelServiceInitializer
         var account_moq = scope.ServiceProvider.GetRequiredService<PanelUserRepositoryMoq>();
         var application = scope.ServiceProvider.GetRequiredService<IUserManagementApplication>();
 
-        account_moq.Data["User5"].Role = AccountRole.Manager;
+        account_moq.Data["User5"].Type = PanelUserType.Manager;
         account_moq.Data["User6"].Status = PanelUserStatus.Deactivated; // deactivated subordinates stay visible
 
         job_context.InjectJobContext(5, "User5", "User5");
@@ -43,7 +43,7 @@ public class UserManagementApplicationTest : UnitLevelServiceInitializer
         Assert.Contains(manager_list.Items, row => row.Username == "User6");
         Assert.DoesNotContain(manager_list.Items, row => row.Username == "User99");
 
-        account_moq.Data["User99"].Role = AccountRole.Admin;
+        account_moq.Data["User99"].Type = PanelUserType.Admin;
         job_context.InjectJobContext(99, "User99", "User99");
 
         var admin_list = (await application.GetList(null, 1)).Data!;
@@ -68,7 +68,7 @@ public class UserManagementApplicationTest : UnitLevelServiceInitializer
         var wallet_moq = provider.GetRequiredService<WalletRepositoryMoq>();
         var application = provider.GetRequiredService<IUserManagementApplication>();
 
-        account_moq.Data["User99"].Role = AccountRole.Admin;
+        account_moq.Data["User99"].Type = PanelUserType.Admin;
 
         // User6: a completed credit and an unreviewed one both count while the
         // user has no rejected purchase (Docs/15 note 4)
@@ -101,7 +101,7 @@ public class UserManagementApplicationTest : UnitLevelServiceInitializer
         var manager_provider = manager_scope.ServiceProvider;
         var manager_wallet_moq = manager_provider.GetRequiredService<WalletRepositoryMoq>();
 
-        manager_provider.GetRequiredService<PanelUserRepositoryMoq>().Data["User5"].Role = AccountRole.Manager;
+        manager_provider.GetRequiredService<PanelUserRepositoryMoq>().Data["User5"].Type = PanelUserType.Manager;
         manager_provider.GetRequiredService<IJobContext>().InjectJobContext(5, "User5", "User5");
 
         var manager_list = (await manager_provider.GetRequiredService<IUserManagementApplication>().GetList(null, 1)).Data!;
@@ -111,14 +111,14 @@ public class UserManagementApplicationTest : UnitLevelServiceInitializer
     }
 
     [Fact]
-    public async Task Create_ManagerForcesOwnSubordinateUser()
+    public async Task Create_ManagerForcesOwnSubordinate()
     {
         using var scope = App.Services.CreateScope();
         var job_context = scope.ServiceProvider.GetRequiredService<IJobContext>();
         var account_moq = scope.ServiceProvider.GetRequiredService<PanelUserRepositoryMoq>();
         var application = scope.ServiceProvider.GetRequiredService<IUserManagementApplication>();
 
-        account_moq.Data["User5"].Role = AccountRole.Manager;
+        account_moq.Data["User5"].Type = PanelUserType.Manager;
         account_moq.Data["User5"].GroupId = 1;
         job_context.InjectJobContext(5, "User5", "User5");
 
@@ -131,21 +131,19 @@ public class UserManagementApplicationTest : UnitLevelServiceInitializer
             Password = "Passw0rd1",
             Email = "new_sub@gmail.com",
             Mobile = "+989120000001",
-            AllowSelfService = true,
         });
 
         Assert.Equal(2, result.Code / 100);
         Assert.NotNull(created);
         Assert.Equal(5, created!.Owner);
-        Assert.Equal(AccountRole.User, created.Role);
+        Assert.Equal(PanelUserType.Dependent, created.Type);
         Assert.Equal(1, created.GroupId);
-        Assert.True(created.UserType.HasFlag(UserTypes.AllowSelfService));
 
-        // a manager cannot pick a role or an owner (Docs/20 §3)
+        // a manager cannot pick a type or an owner (Docs/20 §3, Docs/40)
         await Assert.ThrowsAsync<UserException>(() => application.Create(new CreateUserModel
         {
             Username = "new_sub2", Password = "Passw0rd1", Email = "n2@gmail.com", Mobile = "+989120000002",
-            Role = AccountRole.Manager,
+            Type = PanelUserType.Manager,
         }));
 
         await Assert.ThrowsAsync<UserException>(() => application.Create(new CreateUserModel
@@ -163,8 +161,8 @@ public class UserManagementApplicationTest : UnitLevelServiceInitializer
         var account_moq = scope.ServiceProvider.GetRequiredService<PanelUserRepositoryMoq>();
         var application = scope.ServiceProvider.GetRequiredService<IUserManagementApplication>();
 
-        account_moq.Data["User99"].Role = AccountRole.Admin;
-        account_moq.Data["User5"].Role = AccountRole.Manager;
+        account_moq.Data["User99"].Type = PanelUserType.Admin;
+        account_moq.Data["User5"].Type = PanelUserType.Manager;
         account_moq.Data["User5"].GroupId = 1;
         job_context.InjectJobContext(99, "User99", "User99");
 
@@ -172,7 +170,7 @@ public class UserManagementApplicationTest : UnitLevelServiceInitializer
         await Assert.ThrowsAsync<UserException>(() => application.Create(new CreateUserModel
         {
             Username = "new_admin", Password = "Passw0rd1", Email = "na@gmail.com", Mobile = "+989120000010",
-            Role = AccountRole.Admin,
+            Type = PanelUserType.Admin,
         }));
 
         // owner must be an active manager
@@ -180,6 +178,14 @@ public class UserManagementApplicationTest : UnitLevelServiceInitializer
         {
             Username = "new_owned", Password = "Passw0rd1", Email = "no@gmail.com", Mobile = "+989120000011",
             Owner = "User4",
+        }));
+
+        // an owned user must be a Dependent (Docs/40 D2)
+        await Assert.ThrowsAsync<UserException>(() => application.Create(new CreateUserModel
+        {
+            Username = "new_owned2", Password = "Passw0rd1", Email = "no2@gmail.com", Mobile = "+989120000017",
+            Type = PanelUserType.Customer,
+            Owner = "User5",
         }));
 
         PanelUserEntity? created = null;
@@ -191,14 +197,24 @@ public class UserManagementApplicationTest : UnitLevelServiceInitializer
             Password = "Passw0rd1",
             Email = "nm@gmail.com",
             Mobile = "+989120000012",
-            Role = AccountRole.Manager,
-            Owner = "User5",
+            Type = PanelUserType.Manager,
         });
 
         Assert.Equal(2, result.Code / 100);
-        Assert.Equal(AccountRole.Manager, created!.Role);
-        Assert.Equal(account_moq.Data["User5"].Id, created.Owner);
+        Assert.Equal(PanelUserType.Manager, created!.Type);
+        Assert.Null(created.Owner);
         Assert.Equal(1, created.GroupId);
+
+        // the default ladder value of an admin creation is Customer
+        PanelUserEntity? plain = null;
+        account_moq.OnSave += account => plain = account;
+
+        await application.Create(new CreateUserModel
+        {
+            Username = "plain_user", Password = "Passw0rd1", Email = "pl@gmail.com", Mobile = "+989120000018",
+        });
+
+        Assert.Equal(PanelUserType.Customer, plain!.Type);
 
         // initial password is mandatory (D12)
         await Assert.ThrowsAsync<UserException>(() => application.Create(new CreateUserModel
@@ -239,38 +255,149 @@ public class UserManagementApplicationTest : UnitLevelServiceInitializer
         Assert.Contains("گروه", missing.UserMessage);
     }
 
+    /// <summary>
+    /// Docs/42: the admin-only set-prefix matrix — set/change/clear on any
+    /// non-admin target, friendly 409 on a taken prefix, pattern validation
+    /// before anything is written, self/admin-target/manager/plain-user
+    /// refusals — and the History rows for each transition.
+    /// </summary>
     [Fact]
-    public async Task SetRole_DemoteGuardAndD9()
+    public async Task SetPrefix_AdminMatrixAndGuards()
+    {
+        using var scope = App.Services.CreateScope();
+        var job_context = scope.ServiceProvider.GetRequiredService<IJobContext>();
+        var account_moq = scope.ServiceProvider.GetRequiredService<PanelUserRepositoryMoq>();
+        var history_moq = scope.ServiceProvider.GetRequiredService<HistoryRepositoryMoq>();
+        var application = scope.ServiceProvider.GetRequiredService<IUserManagementApplication>();
+
+        account_moq.Data["User99"].Type = PanelUserType.Admin;
+        account_moq.Data["User5"].Type = PanelUserType.Manager;
+        job_context.InjectJobContext(99, "User99", "User99");
+
+        var history_target = account_moq.Data["User5"].Id;
+        var history_before = history_moq.Data.Count(history => history.Target == history_target);
+
+        // set, then change
+        var set = await application.SetPrefix("User5", "sales5");
+        Assert.Equal(2, set.Code / 100);
+        Assert.Equal("sales5", account_moq.Data["User5"].AccountPrefix);
+
+        await application.SetPrefix("User5", "shop5");
+        Assert.Equal("shop5", account_moq.Data["User5"].AccountPrefix);
+
+        // clear — null and blank behave the same, and the message says what
+        // the freeze means for the target
+        var cleared = await application.SetPrefix("User5", " ");
+        Assert.Equal(2, cleared.Code / 100);
+        Assert.Null(account_moq.Data["User5"].AccountPrefix);
+
+        // History: one row per transition (set / change / clear)
+        var prefix_rows = history_moq.Data.Where(history => history.Target == history_target).Skip(history_before).ToList();
+        Assert.Equal(3, prefix_rows.Count);
+        Assert.Contains(prefix_rows, row => row.Description!.Contains("«sales5»"));
+        Assert.Contains(prefix_rows, row => row.Description!.Contains("«shop5»"));
+        Assert.Contains(prefix_rows, row => row.Description!.Contains("مسدود"));
+
+        // invalid values are refused before anything is written
+        (await Assert.ThrowsAsync<UserException>(() => application.SetPrefix("User2", "no")))
+            .UserMessage.Should().Contain("پیشوند اکانت");
+        (await Assert.ThrowsAsync<UserException>(() => application.SetPrefix("User2", "9start")))
+            .UserMessage.Should().Contain("پیشوند اکانت");
+
+        // a prefix carried by another user → friendly 409
+        (await Assert.ThrowsAsync<UserException>(() => application.SetPrefix("User5", "User3")))
+            .HttpCode.Should().Be(409);
+
+        // the target's own prefix never blocks re-asserting it
+        account_moq.Data["User5"].AccountPrefix = "shop5";
+        var keep = await application.SetPrefix("User5", "shop5");
+        Assert.Equal(2, keep.Code / 100);
+
+        // self and the admin account are out of scope (D9 shape)
+        (await Assert.ThrowsAsync<UserException>(() => application.SetPrefix("User99", "me99")))
+            .UserMessage.Should().Contain("خود");
+        account_moq.Data["User4"].Type = PanelUserType.Admin;
+        (await Assert.ThrowsAsync<UserException>(() => application.SetPrefix("User4", "other4")))
+            .UserMessage.Should().Contain("ادمین");
+
+        // only the admin: a manager — even over its own subordinate — and a
+        // plain user are refused
+        job_context.InjectJobContext(5, "User5", "User5");
+        (await Assert.ThrowsAsync<UserException>(() => application.SetPrefix("User6", "sub6")))
+            .HttpCode.Should().Be(403);
+
+        job_context.InjectJobContext(2, "User2", "User2");
+        (await Assert.ThrowsAsync<UserException>(() => application.SetPrefix("User3", "p3")))
+            .HttpCode.Should().Be(403);
+    }
+
+    /// <summary>
+    /// Docs/42: the user list carries the prefix, and the derived
+    /// canCreateAccount follows the ladder <c>and</c> the namespace root —
+    /// a cleared prefix closes the capability without touching the type.
+    /// </summary>
+    [Fact]
+    public async Task GetList_CarriesThePrefix_TheDerivedCapabilityNeedsIt()
     {
         using var scope = App.Services.CreateScope();
         var job_context = scope.ServiceProvider.GetRequiredService<IJobContext>();
         var account_moq = scope.ServiceProvider.GetRequiredService<PanelUserRepositoryMoq>();
         var application = scope.ServiceProvider.GetRequiredService<IUserManagementApplication>();
 
-        account_moq.Data["User99"].Role = AccountRole.Admin;
-        account_moq.Data["User5"].Role = AccountRole.Manager; // owns active User6/User8/User9
+        account_moq.Data["User99"].Type = PanelUserType.Admin;
+        job_context.InjectJobContext(99, "User99", "User99");
+
+        var row = (await application.GetList(null, 1)).Data!.Items.Single(row => row.Username == "User10");
+
+        // the fixture default: prefix = panel username
+        Assert.Equal("User10", row.AccountPrefix);
+
+        account_moq.Data["User10"].Type = PanelUserType.AccountCreator;
+
+        var capable = (await application.GetList(null, 1)).Data!.Items.Single(row => row.Username == "User10");
+        Assert.True(capable.CanCreateAccount);
+
+        account_moq.Data["User10"].AccountPrefix = null;
+
+        var frozen = (await application.GetList(null, 1)).Data!.Items.Single(row => row.Username == "User10");
+        Assert.Null(frozen.AccountPrefix);
+        Assert.False(frozen.CanCreateAccount);
+        // the type itself is untouched — the freeze is orthogonal to the ladder
+        Assert.Equal(PanelUserType.AccountCreator, frozen.Type);
+    }
+
+    [Fact]
+    public async Task SetType_DemoteGuardAndD9()
+    {
+        using var scope = App.Services.CreateScope();
+        var job_context = scope.ServiceProvider.GetRequiredService<IJobContext>();
+        var account_moq = scope.ServiceProvider.GetRequiredService<PanelUserRepositoryMoq>();
+        var application = scope.ServiceProvider.GetRequiredService<IUserManagementApplication>();
+
+        account_moq.Data["User99"].Type = PanelUserType.Admin;
+        account_moq.Data["User5"].Type = PanelUserType.Manager; // owns active User6/User8/User9
         job_context.InjectJobContext(99, "User99", "User99");
 
         // promoting to Admin is refused (D9)
         await Assert.ThrowsAsync<UserException>(
-            () => application.SetRole("User5", AccountRole.Admin));
+            () => application.SetType("User5", PanelUserType.Admin));
 
-        // the admin cannot change its own role (D9)
+        // the admin cannot change its own type (D9)
         await Assert.ThrowsAsync<UserException>(
-            () => application.SetRole("User99", AccountRole.User));
+            () => application.SetType("User99", PanelUserType.Customer));
 
         // demoting a manager with active subordinates is refused (§3 guard)
         await Assert.ThrowsAsync<UserException>(
-            () => application.SetRole("User5", AccountRole.User));
+            () => application.SetType("User5", PanelUserType.Customer));
 
         account_moq.Data["User6"].Status = PanelUserStatus.Deactivated;
         account_moq.Data["User8"].Status = PanelUserStatus.Deactivated;
         account_moq.Data["User9"].Status = PanelUserStatus.Deactivated;
 
-        var result = await application.SetRole("User5", AccountRole.User);
+        var result = await application.SetType("User5", PanelUserType.Customer);
 
         Assert.Equal(2, result.Code / 100);
-        Assert.Equal(AccountRole.User, account_moq.Data["User5"].Role);
+        Assert.Equal(PanelUserType.Customer, account_moq.Data["User5"].Type);
     }
 
     [Fact]
@@ -281,11 +408,16 @@ public class UserManagementApplicationTest : UnitLevelServiceInitializer
         var account_moq = scope.ServiceProvider.GetRequiredService<PanelUserRepositoryMoq>();
         var application = scope.ServiceProvider.GetRequiredService<IUserManagementApplication>();
 
-        account_moq.Data["User99"].Role = AccountRole.Admin;
-        account_moq.Data["User5"].Role = AccountRole.Manager;
+        account_moq.Data["User99"].Type = PanelUserType.Admin;
+        account_moq.Data["User5"].Type = PanelUserType.Manager;
         account_moq.Data["User5"].GroupId = 1;
         account_moq.Data["User4"].GroupId = 1;
         job_context.InjectJobContext(99, "User99", "User99");
+
+        // set-owner accepts a Dependent target only (Docs/40 D2)
+        await Assert.ThrowsAsync<UserException>(() => application.SetOwner("User4", "User5"));
+
+        await application.SetType("User4", PanelUserType.Dependent);
 
         // attach: the owner must be an active manager; the group stays put
         var attach = await application.SetOwner("User4", "User5");
@@ -299,14 +431,16 @@ public class UserManagementApplicationTest : UnitLevelServiceInitializer
 
         Assert.Equal(2, detach.Code / 100);
         Assert.Null(account_moq.Data["User4"].Owner);
+        Assert.Equal(PanelUserType.Dependent, account_moq.Data["User4"].Type);
 
         // self-ownership and non-manager owners are refused
         await Assert.ThrowsAsync<UserException>(() => application.SetOwner("User5", "User5"));
         await Assert.ThrowsAsync<UserException>(() => application.SetOwner("User4", "User2"));
 
         // cycle: 5 owns 6, attaching 5 under 6 must be refused
-        account_moq.Data["User6"].Role = AccountRole.Manager;
+        account_moq.Data["User6"].Type = PanelUserType.Manager;
         account_moq.Data["User6"].Owner = account_moq.Data["User5"].Id;
+        account_moq.Data["User5"].Type = PanelUserType.Dependent;
 
         await Assert.ThrowsAsync<UserException>(() => application.SetOwner("User5", "User6"));
     }
@@ -320,12 +454,12 @@ public class UserManagementApplicationTest : UnitLevelServiceInitializer
         var cache = scope.ServiceProvider.GetRequiredService<IMemoryCache>();
         var application = scope.ServiceProvider.GetRequiredService<IUserManagementApplication>();
 
-        account_moq.Data["User99"].Role = AccountRole.Admin;
+        account_moq.Data["User99"].Type = PanelUserType.Admin;
         job_context.InjectJobContext(99, "User99", "User99");
 
         cache.Set("TargetArea|User5", new TargetAreaModel(), TimeSpan.FromHours(1));
 
-        await application.SetRole("User5", AccountRole.Manager);
+        await application.SetType("User5", PanelUserType.Manager);
 
         Assert.Null(cache.Get("TargetArea|User5"));
     }
@@ -339,7 +473,7 @@ public class UserManagementApplicationTest : UnitLevelServiceInitializer
         var cache = scope.ServiceProvider.GetRequiredService<IMemoryCache>();
         var application = scope.ServiceProvider.GetRequiredService<IUserManagementApplication>();
 
-        account_moq.Data["User5"].Role = AccountRole.Manager;
+        account_moq.Data["User5"].Type = PanelUserType.Manager;
         account_moq.Data["User5"].GroupId = 1;
         job_context.InjectJobContext(5, "User5", "User5");
 
@@ -369,7 +503,7 @@ public class UserManagementApplicationTest : UnitLevelServiceInitializer
         var account_moq = scope.ServiceProvider.GetRequiredService<PanelUserRepositoryMoq>();
         var application = scope.ServiceProvider.GetRequiredService<IUserManagementApplication>();
 
-        account_moq.Data["User5"].Role = AccountRole.Manager; // owns 6/8/9, not User2
+        account_moq.Data["User5"].Type = PanelUserType.Manager; // owns 6/8/9, not User2
         job_context.InjectJobContext(5, "User5", "User5");
 
         (await Assert.ThrowsAsync<UserException>(() => application.SetPassword("User2", "NewPassword")))
@@ -395,27 +529,37 @@ public class UserManagementApplicationTest : UnitLevelServiceInitializer
     }
 
     [Fact]
-    public async Task SetSelfService_FlagMatrix()
+    public async Task SetType_ManagerPromotionMatrix()
     {
         using var scope = App.Services.CreateScope();
         var job_context = scope.ServiceProvider.GetRequiredService<IJobContext>();
         var account_moq = scope.ServiceProvider.GetRequiredService<PanelUserRepositoryMoq>();
         var application = scope.ServiceProvider.GetRequiredService<IUserManagementApplication>();
 
-        account_moq.Data["User5"].Role = AccountRole.Manager;
+        account_moq.Data["User5"].Type = PanelUserType.Manager;
         job_context.InjectJobContext(5, "User5", "User5");
 
-        var grant = await application.SetSelfService("User6", true);
+        // the manager promotes its own dependent to Customer — the
+        // promotion detaches it (Docs/40: «مستقل کردن»)
+        var grant = await application.SetType("User6", PanelUserType.Customer);
 
         Assert.Equal(2, grant.Code / 100);
-        Assert.True(account_moq.Data["User6"].UserType.HasFlag(UserTypes.AllowSelfService));
+        Assert.Equal(PanelUserType.Customer, account_moq.Data["User6"].Type);
+        Assert.Null(account_moq.Data["User6"].Owner);
 
-        await application.SetSelfService("User6", false);
+        // AccountCreator is the other manager-promotable value (re-attached
+        // first — the previous promotion detached the user)
+        account_moq.Data["User6"].Owner = account_moq.Data["User5"].Id;
+        await application.SetType("User6", PanelUserType.AccountCreator);
 
-        Assert.False(account_moq.Data["User6"].UserType.HasFlag(UserTypes.AllowSelfService));
+        Assert.Equal(PanelUserType.AccountCreator, account_moq.Data["User6"].Type);
+
+        // Manager itself — or a demotion — is not the manager's to give
+        await Assert.ThrowsAsync<UserException>(() => application.SetType("User6", PanelUserType.Manager));
+        await Assert.ThrowsAsync<UserException>(() => application.SetType("User6", PanelUserType.Dependent));
 
         // outside the subordinate area → 403
-        (await Assert.ThrowsAsync<UserException>(() => application.SetSelfService("User2", true)))
+        (await Assert.ThrowsAsync<UserException>(() => application.SetType("User2", PanelUserType.Customer)))
             .HttpCode.Should().Be(403);
     }
 
@@ -429,7 +573,7 @@ public class UserManagementApplicationTest : UnitLevelServiceInitializer
         var tik4_net_moq = scope.ServiceProvider.GetRequiredService<Tik4NetHandlerMoq>();
         var application = scope.ServiceProvider.GetRequiredService<IUserManagementApplication>();
 
-        account_moq.Data["User99"].Role = AccountRole.Admin;
+        account_moq.Data["User99"].Type = PanelUserType.Admin;
         job_context.InjectJobContext(99, "User99", "User99");
 
         var user3_account_id = vpn_account_moq.Data.Single(account => account.Username == "User3").Id;
@@ -471,7 +615,7 @@ public class UserManagementApplicationTest : UnitLevelServiceInitializer
         var server_moq = scope.ServiceProvider.GetRequiredService<ServerRepositoryMoq>();
         var application = scope.ServiceProvider.GetRequiredService<IUserManagementApplication>();
 
-        account_moq.Data["User99"].Role = AccountRole.Admin;
+        account_moq.Data["User99"].Type = PanelUserType.Admin;
         job_context.InjectJobContext(99, "User99", "User99");
 
         var user3_account_id = vpn_account_moq.Data.Single(account => account.Username == "User3").Id;
@@ -498,7 +642,7 @@ public class UserManagementApplicationTest : UnitLevelServiceInitializer
         var history_moq = scope.ServiceProvider.GetRequiredService<HistoryRepositoryMoq>();
         var application = scope.ServiceProvider.GetRequiredService<IUserManagementApplication>();
 
-        account_moq.Data["User99"].Role = AccountRole.Admin;
+        account_moq.Data["User99"].Type = PanelUserType.Admin;
         job_context.InjectJobContext(99, "User99", "User99");
 
         var user3_account_id = vpn_account_moq.Data.Single(account => account.Username == "User3").Id;
@@ -526,7 +670,7 @@ public class UserManagementApplicationTest : UnitLevelServiceInitializer
         var vpn_account_moq = provider.GetRequiredService<VpnAccountRepositoryMoq>();
         var application = provider.GetRequiredService<IUserManagementApplication>();
 
-        account_moq.Data["User99"].Role = AccountRole.Admin;
+        account_moq.Data["User99"].Type = PanelUserType.Admin;
         job_context.InjectJobContext(99, "User99", "User99");
 
         // User6 owns three accounts: one active, one manager-suspended, one debt-blocked
@@ -571,7 +715,7 @@ public class UserManagementApplicationTest : UnitLevelServiceInitializer
         var wallet_moq = provider.GetRequiredService<WalletRepositoryMoq>();
         var application = provider.GetRequiredService<IUserManagementApplication>();
 
-        account_moq.Data["User99"].Role = AccountRole.Admin;
+        account_moq.Data["User99"].Type = PanelUserType.Admin;
         job_context.InjectJobContext(99, "User99", "User99");
 
         // the panel user was deactivated (account 6 → Deactivated) and its
@@ -610,7 +754,7 @@ public class UserManagementApplicationTest : UnitLevelServiceInitializer
         var wallet_moq = provider.GetRequiredService<WalletRepositoryMoq>();
         var application = provider.GetRequiredService<IUserManagementApplication>();
 
-        account_moq.Data["User99"].Role = AccountRole.Admin;
+        account_moq.Data["User99"].Type = PanelUserType.Admin;
         job_context.InjectJobContext(99, "User99", "User99");
 
         var user6_account = vpn_account_moq.Data.Single(a => a.Id == 6);

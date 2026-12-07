@@ -28,23 +28,23 @@ describe('AppConfigService', () => {
     localStorage.clear();
   });
 
-  it('fetches the public app-config (D11)', () => {
-    let config: { allowRegistration: boolean } | null | undefined;
+  it('fetches the public app-config (D11, Docs/42: the freeze flag rides along)', () => {
+    let config: { allowRegistration: boolean; allowNewAccount: boolean } | null | undefined;
 
     service.config().subscribe(data => (config = data));
 
     http
       .expectOne(req => req.method === 'GET' && req.url === '/api/basics/app-config')
       .flush(
-        { code: 200, data: { allowRegistration: false } },
+        { code: 200, data: { allowRegistration: false, allowNewAccount: false } },
         { status: 200, statusText: 'OK' },
       );
 
-    expect(config).toEqual({ allowRegistration: false });
+    expect(config).toEqual({ allowRegistration: false, allowNewAccount: false });
   });
 
   it('returns null data without toasting on transport failure', () => {
-    let config: { allowRegistration: boolean } | null | undefined;
+    let config: { allowRegistration: boolean; allowNewAccount: boolean } | null | undefined;
 
     service.config().subscribe(data => (config = data));
 

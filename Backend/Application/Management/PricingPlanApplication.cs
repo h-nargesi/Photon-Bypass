@@ -407,7 +407,7 @@ class PricingPlanApplication(
     {
         var actor = await SelfServiceGuard.Value.ResolveActor();
 
-        if (actor.Role != AccountRole.Admin)
+        if (actor.Type != PanelUserType.Admin)
         {
             throw new UserException("این عملیات فقط برای ادمین مجاز است!",
                 $"Pricing plan admin required: actor={actor.Username}", 403);

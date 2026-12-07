@@ -54,8 +54,11 @@ public interface IVpnAccountRepository : IEditableRepository<VpnAccountEntity>
     /// </summary>
     Task<List<UserAccountOverviewModel>> GetAccountsOverview(IEnumerable<string> panel_usernames);
 
-    /// <summary>First free candidate for the owner's next VPN username (D3 system suggestion).</summary>
-    Task<string> SuggestUsername(string panel_username);
+    /// <summary>
+    /// First free candidate for the owner's next VPN username (D3 system
+    /// suggestion). The base is the owner's account prefix (Docs/42).
+    /// </summary>
+    Task<string> SuggestUsername(string base_username);
 
     Task UpdateWarningTimes(IEnumerable<int> account_ids);
 
