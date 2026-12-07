@@ -87,7 +87,9 @@ GO
 -- would reject that data on purpose.
 IF COL_LENGTH('PanelUser', 'Type') IS NULL BEGIN
 	ALTER TABLE PanelUser ADD [Type] TINYINT NOT NULL CONSTRAINT DF_PanelUser_Type DEFAULT 0;
-
+END
+GO
+IF NOT EXISTS (SELECT * FROM PanelUser WHERE [Type] != 0) BEGIN
 	UPDATE PanelUser SET [Type] = CASE
 		WHEN Role = 2 THEN 4 /* Admin */
 		WHEN Role = 1 THEN 3 /* Manager */
@@ -112,8 +114,6 @@ GO
 -- longer than 18 chars (must be none — the backfill must not truncate).
 IF COL_LENGTH('PanelUser', 'AccountPrefix') IS NULL BEGIN
 	ALTER TABLE PanelUser ADD AccountPrefix VARCHAR(18) NULL;
-
-	UPDATE PanelUser SET AccountPrefix = Username WHERE AccountPrefix IS NULL;
 END
 GO
 
