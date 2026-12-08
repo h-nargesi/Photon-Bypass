@@ -46,6 +46,17 @@ class PlanApplication(
     /// <summary>Debt refusal of a purchase (Docs/15 review phase, D11): below the threshold, or on a blocked account.</summary>
     private const string DebtMessage = "ابتدا بدهی را تسویه کنید!";
 
+    /// <summary>Docs/43 D8: the settlement stops when the account's usage cannot be made fresh.</summary>
+    private const string SettlementUsageSyncMessage =
+        "به‌روزرسانی اطلاعات مصرف حساب در حال حاضر ممکن نیست؛ لطفاً چند لحظه بعد دوباره تلاش کنید.";
+
+    /// <summary>Docs/43 D9: the dashboard refresh found the realm's traffic sync busy.</summary>
+    private const string UsageSyncBusyMessage = "چند ثانیه بعد دوباره تلاش کنید.";
+
+    /// <summary>Docs/43 D9: the dashboard refresh could not read the account's usage.</summary>
+    private const string UsageSyncFailureMessage =
+        "به‌روزرسانی وضعیت مصرف در حال حاضر ممکن نیست؛ لطفاً بعداً تلاش کنید.";
+
     /// <summary>Rows of the renewal report (Docs/30 slice 4).</summary>
     private const int ReportRowLimit = 200;
 
@@ -101,6 +112,25 @@ class PlanApplication(
     {
         await GetVisiblePlanAccount(account_id);
 
+        return ApiResult<PlanStateModel>.Success(await BuildPlanState(account_id));
+    }
+
+    /// <summary>
+    /// Docs/43 D9: syncs the account's usage from its data plane on demand, then
+    /// answers its plan state. A data plane without the ability answers the
+    /// current state untouched; a busy realm is a user-facing retry message.
+    /// </summary>
+    public async Task<ApiResult<PlanStateModel>> RefreshPlanState(int account_id)
+    {
+        var account = await GetVisiblePlanAccount(account_id);
+
+        await EnsureFreshTraffic(account, "Dashboard", UsageSyncBusyMessage, UsageSyncFailureMessage);
+
+        return ApiResult<PlanStateModel>.Success(await BuildPlanState(account_id));
+    }
+
+    private async Task<PlanStateModel> BuildPlanState(int account_id)
+    {
         var state = await PlanRepo.Value.GetPlanState(account_id);
 
         Log.Information(
@@ -109,13 +139,13 @@ class PlanApplication(
             state?.GetTrafficLeftInGig(), state?.GetTrafficLimitInGig(), state?.TimeLeft?.TotalDays,
             state?.TimeLeft?.Hours);
 
-        return ApiResult<PlanStateModel>.Success(new PlanStateModel
+        return new PlanStateModel
         {
             RemainsTitle = state?.GetRemainsTitle(),
             SimultaneousUserCount = state?.SimultaneousUser,
             RemainsTimePercent = (int?)state?.TimeLeftPercent,
             RemainsTrafficPercent = (int?)state?.TrafficLeftPercent,
-        });
+        };
     }
 
     public async Task<ApiResult<PlanInfoModel>> GetPlanInfo(int account_id)
@@ -143,6 +173,7 @@ class PlanApplication(
             SupportsOvpnCert = data_plane_info?.SupportsOvpnCert,
             SupportsPasswordChange = data_plane_info?.SupportsPasswordChange,
             SupportsCredentialRotation = data_plane_info?.SupportsCredentialRotation,
+            SupportsTrafficRefresh = data_plane_info?.SupportsTrafficRefresh,
         });
     }
 
@@ -597,6 +628,11 @@ class PlanApplication(
                 $"Renewal refused for a debt-blocked VPN account (Docs/15 D11): target={account.Username}");
         }
 
+        // Docs/43 D1/D8: the stacking input must be real — the account's usage is
+        // synced from its data plane right before the remaining is read, and a
+        // sync that cannot be made stops the settlement before anything is written
+        await EnsureFreshTrafficForSettlement(account);
+
         var current_state = await PlanRepo.Value.GetPlanState(account.Id);
 
         // Docs/39 D5, defensive: the issue-time refusal keeps a pending
@@ -956,6 +992,43 @@ class PlanApplication(
         var last_activity = current_usage?.LastActiveTime ?? current_state?.LastConnectTime;
 
         return (last_activity < DateTime.Now.AddDays(-Options.Value.RealmReassignInactivityDays), last_activity);
+    }
+
+    /// <summary>
+    /// Docs/43: syncs the account's usage from its data plane on demand. A data
+    /// plane without the ability and an account that is fresh enough both let the
+    /// caller proceed; a busy realm and a failed read become user-facing errors.
+    /// </summary>
+    private async Task EnsureFreshTraffic(VpnAccountEntity account, string caller,
+        string busy_message, string failure_message)
+    {
+        TrafficRefreshOutcome outcome;
+
+        try
+        {
+            outcome = await SessionRadiusSrv.Value.RefreshAccountTraffic(account);
+        }
+        catch (Exception error)
+        {
+            Log.Error(error, "{0} usage sync failed: (account-id={1}, user={2})", caller, account.Id, account.Username);
+
+            throw new UserException(failure_message, error);
+        }
+
+        if (outcome == TrafficRefreshOutcome.Busy)
+        {
+            throw new UserException(busy_message,
+                $"The realm's traffic sync stayed busy for the whole wait: (account-id={account.Id}, user={account.Username})");
+        }
+
+        Log.Information("[user: {0}] {1} usage sync: (account:{2}, outcome:{3})",
+            JobContext.Value.Username, caller, account.Username, outcome);
+    }
+
+    /// <summary>Docs/43 D8: the settlement is fail-closed — nothing is written while the usage is not fresh.</summary>
+    private Task EnsureFreshTrafficForSettlement(VpnAccountEntity account)
+    {
+        return EnsureFreshTraffic(account, "Settlement", SettlementUsageSyncMessage, SettlementUsageSyncMessage);
     }
 
     /// <summary>

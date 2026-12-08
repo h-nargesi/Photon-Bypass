@@ -14,6 +14,9 @@ public interface IPlanApplication
 
     Task<ApiResult<PlanStateModel>> GetPlanState(int account_id);
 
+    /// <summary>Docs/43 D9: on-demand usage sync of the account, then its plan state.</summary>
+    Task<ApiResult<PlanStateModel>> RefreshPlanState(int account_id);
+
     Task<ApiResult<PlanInfoModel>> GetPlanInfo(int account_id);
 
     /// <summary>

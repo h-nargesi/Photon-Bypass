@@ -79,6 +79,26 @@ public class PlanController(
     }
 
     /// <summary>
+    /// Docs/43 D9: syncs the account's usage from its data plane on demand and
+    /// answers its plan state; a data plane without the ability answers the
+    /// current state untouched.
+    /// </summary>
+    [HttpPost("refresh-plan-state")]
+    public async Task<ApiResult> RefreshPlanState([FromBody] RefreshPlanStateRequest request)
+    {
+        if (request.AccountId == null)
+        {
+            return BadRequestApiResult(message: MissingAccountIdMessage);
+        }
+
+        await LoadJobContextAsync(request.AccountId);
+
+        var result = await application.RefreshPlanState(request.AccountId.Value);
+
+        return SafeApiResult(result);
+    }
+
+    /// <summary>
     /// The purchasable plans of the caller's pricing group (Docs/34 D1): with
     /// an <c>accountId</c> the realm defaults to the account's (a stale re-pick
     /// sends <c>realmId</c>); without one — a first purchase — <c>realmId</c>
