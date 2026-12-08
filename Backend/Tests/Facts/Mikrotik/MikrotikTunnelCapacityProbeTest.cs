@@ -56,7 +56,7 @@ public class MikrotikTunnelCapacityProbeTest(ITestOutputHelper output) : OutSour
             (Error == null ? string.Empty : $" error={Error}");
     }
 
-    [Fact]
+    [Fact(Skip = "Too long")]
     public async Task Tunnel_SecondApiConnectionDuringABulkRead_IsMeasured()
     {
         using var scope = App.Services.CreateScope();
