@@ -62,4 +62,14 @@ export class DashboardService extends ApiBaseService {
     const url = `${PLAN_API_URL}/plan-info`;
     return this.getData<PlanInfo>(url, accountId ? { accountId } as ApiParam : undefined);
   }
+
+  /// Docs/43 D9: syncs the account's usage from its server, then answers its
+  /// plan state. A success stays silent; a busy or failed sync carries the
+  /// server's own user-facing message.
+  refreshPlanState(accountId?: number): Observable<PlanState> {
+    const url = `${PLAN_API_URL}/refresh-plan-state`;
+    return this.postData<PlanState>(url, { accountId: accountId ?? null }, {
+      show_message: ShowMessageCase.errors,
+    });
+  }
 }

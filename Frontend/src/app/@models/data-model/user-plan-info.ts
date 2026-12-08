@@ -86,6 +86,9 @@ export interface PlanInfo {
   supportsOvpnCert?: boolean | null;
   supportsPasswordChange?: boolean | null;
   supportsCredentialRotation?: boolean | null;
+  /// Docs/43 D2: the data plane can sync this account's usage on demand — the
+  /// dashboard offers its refresh action by this flag alone.
+  supportsTrafficRefresh?: boolean | null;
 }
 
 export interface VpnConfigInfo {
