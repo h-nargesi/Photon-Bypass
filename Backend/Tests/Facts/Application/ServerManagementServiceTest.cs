@@ -747,6 +747,7 @@ public partial class ServerManagementServiceTest : UnitLevelServiceInitializer
         Assert.True(info.SupportsOvpnCert);
         Assert.True(info.SupportsPasswordChange);
         Assert.False(info.SupportsCredentialRotation);
+        Assert.False(info.SupportsTrafficRefresh);
     }
 
     [Fact]
@@ -804,6 +805,9 @@ public partial class ServerManagementServiceTest : UnitLevelServiceInitializer
         Assert.Equal("xui", info.Kind);
         Assert.False(info.SupportsPasswordChange);
         Assert.True(info.SupportsCredentialRotation);
+        // Docs/43 D4: asked of the data plane, so it follows the x-ui server —
+        // unlike the two flags above it is not derived from the kind
+        Assert.True(info.SupportsTrafficRefresh);
     }
 
     [Fact]
@@ -858,6 +862,7 @@ public partial class ServerManagementServiceTest : UnitLevelServiceInitializer
         Assert.NotNull(info);
         Assert.False(info.SupportsPasswordChange);
         Assert.True(info.SupportsCredentialRotation);
+        Assert.True(info.SupportsTrafficRefresh);
     }
 
     private static void UsePlanStates(IServiceScope scope, params PlanStateEntity[] plans)
