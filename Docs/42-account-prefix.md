@@ -3,9 +3,9 @@
 > **English summary**: Decision record for the account-prefix namespace (idea 4's prefix
 > half): the base of a new VPN username moves from the owner's panel username to
 > `PanelUser.AccountPrefix` (D1) — same D3 rule of Docs/22, new base. Register, Create and
-> the DeployCli seeder default the prefix to the panel username and the guarded one-time
-> block backfills every existing row (D3), so behaviour is 1:1 and the website funnel stays
-> intact; **NULL** only ever comes from the admin's deliberate clear — a per-user freeze on
+> the DeployCli seeder default the prefix to the panel username (D3). The guarded block
+> adds the column and does **not** backfill existing rows — those stay NULL until an admin
+> sets a prefix, which is the same per-user freeze as a deliberate clear, on
 > new-account creation, orthogonal to the Docs/40 ladder (D2). Only the admin sets, changes
 > or clears it (`set-prefix`, D4): 3..18 chars, letter-start, username charset, a friendly
 > 409 through `IsPrefixTaken` and the filtered unique index `UK_PanelUser_AccountPrefix`
@@ -53,14 +53,13 @@ plan `.kilo/plans/1796592599975-account-prefix-plan.md`. پیاده‌سازی: 
 هدفِ بی‌پیشوند رد می‌شود. `Estimate` شاخه‌ی بدون اکانت و `suggest-username` همین
 گیت‌ها را آینه می‌کنند (Docs/34: تخمین = خرید؛ endpoint مقاوم).
 
-### D3 — پیش‌فرض = نام کاربری پنل + backfill یک‌باره ✅
+### D3 — پیش‌فرض کاربر جدید = نام کاربری پنل؛ ردیف‌های موجود backfill نمی‌شوند ✅
 
-ثبت‌نام وب، `Create` (ادمین/مدیر) و seeder مستقرکننده `AccountPrefix = Username` را
-می‌نویسند؛ بلوک گاردشده‌ی `PanelUser.sql` (الگوی Docs/09) ستون را اضافه و همه‌ی
-ردیف‌ها را backfill می‌کند — رفتار ۱:۱ با دوران پیش از این تغییر، قیف خرید سایت
-سالم. **NULL** فقط حاصلِ پاک‌کردنِ آگاهانه‌ی ادمین است (D4) = توقف ساخت اکانت جدید
-برای آن کاربر. قفلِ کاربران فعلی از مهاجرت Docs/40 (همه Customer) تأمین شد و
-پیشوندِ backfillشده هیچ‌کس را باز نمی‌کند.
+ثبت‌نام وب، `Create` (ادمین/مدیر) و seeder مستقرکننده برای **کاربر جدید**
+`AccountPrefix = Username` را می‌نویسند. بلوک گاردشده‌ی `PanelUser.sql` فقط ستون را
+اضافه می‌کند و ردیف‌های موجود را پر نمی‌کند: پیشوندشان NULL می‌ماند تا ادمین برای
+همان کاربر `set-prefix` بزند. **NULL** (هرگز ست‌نشده یا پاک‌شده) = توقف ساخت اکانت
+جدید برای آن کاربر.
 
 ### D4 — ماتریس ویرایش: فقط ادمین ✅
 
@@ -73,9 +72,8 @@ plan `.kilo/plans/1796592599975-account-prefix-plan.md`. پیاده‌سازی: 
 ### D5 — اعتبارسنجی و یکتایی ✅
 
 `VARCHAR(18)`، الگوی `^[a-zA-Z][a-zA-Z0-9_-]{1,16}[a-zA-Z0-9]$` (۳..۱۸، حرف‌آغاز) —
-پنجره‌ای که الگوی نام کاربری پنل (۵..۱۸) را می‌پوشاند؛ یعنی پیش‌فرض (= یوزرنیمِ پنل)
-همیشه validate می‌شود و backfill هرگز truncate نمی‌کند (اگر یوزرنیمی > 18 بود،
-backfill خطای صدا می‌دهد — گزارش پیش از استقرار باید صفر بدهد). ایندکس یکتای
+پنجره‌ای که الگوی نام کاربری پنل (۵..۱۸) را می‌پوشاند؛ یعنی پیش‌فرض کاربر جدید
+(= یوزرنیمِ پنل) همیشه validate می‌شود. ایندکس یکتای
 فیلترشده‌ی `UK_PanelUser_AccountPrefix WHERE AccountPrefix IS NOT NULL` (الگوی
 Email/Mobile): پیشوندِ setشده متعلق به یک کاربر، NULL برای هر تعداد (حالت فریز).
 `IsPrefixTaken(prefix, exclude_id)` در Application چک دوستانه‌ی 409 را می‌دهد؛ ایندکس
@@ -131,7 +129,7 @@ new-account را فقط با `canCreateAccount` (سطح کاربر) **و** `allo
   = پاک‌کردن) — `AdminPolicy`؛ پیام‌های دوستانه‌ی فارسی + 409 یکتایی.
 - `GET /api/basics/app-config` → `allowNewAccount` جدید.
 - `PanelUser` (Docs/09): ستون `AccountPrefix VARCHAR(18) NULL` + ایندکس فیلترشده‌ی
-  یکتا؛ بلوک گاردشده‌ی ADD + backfill + CREATE INDEX در همان batch idempotent.
+  یکتا؛ بلوک گاردشده ستون را اضافه می‌کند و backfill ندارد، بعدش CREATE INDEX.
 - کانفیگ: `Backend/Portal/appsettings.json` → `false`؛
   `appsettings.Development.json` و `Backend/Tests/appsettings.json` → `true`؛
   `ManagementOptionsMoq` → `true` (تست‌های NewAccount سبز بمانند — الگوی دقیقِ
@@ -145,7 +143,7 @@ new-account را فقط با `canCreateAccount` (سطح کاربر) **و** `allo
 (`SettleNewAccount_DeliversDespiteTheOwnersPrefixChangedMidFlight`)، ماتریس SetPrefix
 (unit: `UserManagementApplicationTest`؛ scenario HTTP:
 `UserManagementTest.SetPrefix_MatrixAndTheNewAccountGate`)، مهاجرت واقعی DB
-(`AccountPrefixMigrationTest` — rewind + اجرای همان اسکریپت + backfill/ایندکس)،
+(`AccountPrefixMigrationTest` — rewind + اجرای همان اسکریپت + NULL ماندن ردیف‌های موجود/ایندکس)،
 `ValidateAccountPrefix`/shape در `AccountBusinessTest`، پیش‌فرض ثبت‌نام در `AuthAppTest`،
 آینه‌ی app-config در `BasicsApplicationTest`، و specs فرانت (split/compose، فریز،
 مدال set-prefix، فکت ششم کارت). ردیف‌ها در Docs/18 §4.

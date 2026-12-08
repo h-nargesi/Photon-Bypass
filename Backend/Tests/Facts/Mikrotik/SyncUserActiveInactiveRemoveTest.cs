@@ -302,18 +302,20 @@ public class SyncUserActiveInactiveRemoveTest : OutSourceLevelServiceInitializer
         Assert.Equal(16_000_000, RateBytes(speed_limitation.RateLimitRx));
         Assert.Equal(16_000_000, RateBytes(speed_limitation.RateLimitTx));
 
-        // the traffic limitation is named after the exact byte value and
-        // keeps it as the transfer limit
+        // the traffic limitation is named in whole gigabytes and keeps the
+        // exact byte value as the transfer limit
         Assert.True(connection.GetTrafficLimit(renewal.TrafficLimit.Value, out var traffic_limitation));
         Assert.NotNull(traffic_limitation);
-        Assert.Equal($"limit-traffic-{renewal.TrafficLimit.Value}B", traffic_limitation.Name);
+        Assert.Equal("limit-traffic-40GB", traffic_limitation.Name);
         Assert.Equal(renewal.TrafficLimit.Value, traffic_limitation.TransferLimit);
+        Assert.Equal("limit-speed-16Mb", speed_limitation.Name);
 
-        // the profile is byte-named too and both limitations are assigned
+        // the profile carries the same labels and both limitations are assigned
         var limitation_names = new HashSet<string> { speed_limitation.Name, traffic_limitation.Name };
 
         Assert.True(connection.GetProfile(renewal.TimeLimitInDays, renewal.TrafficLimit, renewal.RateLimitInMeg, renewal.RateLimitBurstInMeg, first_auth: false, out var profile));
         Assert.NotNull(profile);
+        Assert.Equal("profile-tr40G-ex10d-sp16M-as", profile.Name);
 
         connection.GetLimitationAssignment(profile.Name, limitation_names, out var adding_list, out var removing_list);
         Assert.Empty(adding_list);
@@ -352,7 +354,7 @@ public class SyncUserActiveInactiveRemoveTest : OutSourceLevelServiceInitializer
 
         Assert.True(connection.GetRateLimit(renewal.RateLimitInMeg.Value, renewal.RateLimitBurstInMeg, out var limitation));
         Assert.NotNull(limitation);
-        Assert.Equal("limit-speed-4M-8M", limitation.Name);
+        Assert.Equal("limit-speed-8Mb-4Mb", limitation.Name);
 
         // symmetric rx/tx: rate = base, burst = 8M, threshold = base, time = 20s
         Assert.Equal(4_000_000, RateBytes(limitation.RateLimitRx));
@@ -368,7 +370,7 @@ public class SyncUserActiveInactiveRemoveTest : OutSourceLevelServiceInitializer
         Assert.True(connection.GetProfile(renewal.TimeLimitInDays, renewal.TrafficLimit,
             renewal.RateLimitInMeg, renewal.RateLimitBurstInMeg, first_auth: false, out var profile));
         Assert.NotNull(profile);
-        Assert.Equal("profile-30d-4M-8M", profile.Name);
+        Assert.Equal("profile-ex30d-sp8M4M-as", profile.Name);
 
         connection.GetLimitationAssignment(profile.Name, [limitation.Name], out var adding_list, out var removing_list);
         Assert.Empty(adding_list);

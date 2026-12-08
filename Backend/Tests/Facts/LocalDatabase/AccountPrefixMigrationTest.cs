@@ -11,12 +11,12 @@ namespace PhotonBypass.Test.Facts.LocalDatabase;
 
 /// <summary>
 /// Real-database coverage of the Docs/42 migration (Docs/09 idempotent-batch
-/// pattern): the guarded backfill of <c>PanelUser.AccountPrefix</c> (every
-/// row gets its panel username — the register/create default) and the
-/// filtered unique index that lands after it. The test rewinds a private
-/// scenario table into its pre-Docs/42 shape (the index and the column
-/// dropped, rows present) and then re-runs the shipped
-/// <c>PanelUser.sql</c> — the same batch a production deployment executes.
+/// pattern): the guarded add of <c>PanelUser.AccountPrefix</c> leaves existing
+/// rows NULL — an admin sets a prefix per user — and the filtered unique
+/// index lands after it. The test rewinds a private scenario table into its
+/// pre-Docs/42 shape (the index and the column dropped, rows present) and
+/// then re-runs the shipped <c>PanelUser.sql</c> — the same batch a
+/// production deployment executes.
 /// The schema mutation is why this class carries its own catalog: it must
 /// never share one with a parallel reader of the shared DbScenario package.
 /// </summary>
@@ -27,7 +27,7 @@ public class AccountPrefixMigrationTest : OutSourceLevelServiceInitializer
     private const string TestPackage = "PrefixMigration";
 
     [Fact]
-    public async Task Backfill_CopiesTheUsername_AndTheIndexEnforcesUniqueness()
+    public async Task Column_StaysNull_AndTheIndexEnforcesUniqueness()
     {
         using var scope = App.Services.CreateScope();
         await scope.Register<LocalDatabaseInitializer>(TestPackage, this);
@@ -42,8 +42,7 @@ public class AccountPrefixMigrationTest : OutSourceLevelServiceInitializer
             alter table PanelUser drop column AccountPrefix;
             """);
 
-        // pre-prefix rows — usernames within the 3..18 window, so the
-        // backfill copies them without truncating
+        // pre-prefix rows — the script must not copy the username into the prefix
         var password = PhotonBypass.Tools.PasswordHasher.Hash("Passw0rd1");
 
         await connection.ExecuteAsync("""
@@ -67,13 +66,16 @@ public class AccountPrefixMigrationTest : OutSourceLevelServiceInitializer
             await connection.ExecuteAsync(batch);
         }
 
-        // --- the backfill: every row carries prefix = panel username
+        // --- no backfill: existing rows stay NULL until an admin sets a prefix
         var rows = (await connection.QueryAsync<(string Username, string? Prefix)>(
                 "select Username, AccountPrefix from PanelUser"))
             .ToDictionary(row => row.Username, row => row.Prefix);
 
         Assert.Equal(2, rows.Count);
-        Assert.All(rows, row => Assert.Equal(row.Key, row.Value));
+        Assert.All(rows, row => Assert.Null(row.Value));
+
+        await connection.ExecuteAsync(
+            "update PanelUser set AccountPrefix = 'mig_a' where Username = 'mig_a'");
 
         // --- the filtered unique index: a prefix another row already
         // carries is rejected (the TOCTOU backstop of set-prefix)

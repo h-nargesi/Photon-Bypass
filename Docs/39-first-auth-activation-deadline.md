@@ -49,9 +49,9 @@ plan → `PlanQuote` (مهر هاست، **غیر `required`** — قرارداد
 
 ### D4 — نام پروفایل ✅
 
-پسوند `-fa` روی طرح Docs/37 D1/D3: `profile-{traffic}B-{days}d-{rate}M[-{burst}M]-fa` با
-`StartsWhen = FirstAuth`؛ همان `Validity` و limitation-assignment های name-keyed؛ ساخت زیر
-قفل `user-manager-config:{radius.Id}` (Docs/37 D5). پروفایل‌های assigned موجود دست نمی‌خورند.
+دوقلوی `-fa` روی طرح Docs/37 D3: `profile[-tr{gigabytes}G][-ex{days}d][-sp[{burst}M]{rate}M]-fa` با
+`StartsWhen = FirstAuth`؛ دوقلوی assigned همان محورها با پسوند `-as` است. همان `Validity` و
+limitation-assignment های name-keyed؛ ساخت زیر قفل `user-manager-config:{radius.Id}` (Docs/37 D5).
 `NameForUsers` پسوند `", starts on first use"` می‌گیرد تا اپراتور دوقلوها را اشتباه نگیرد.
 
 ### D5 — تمدید/تخمین روی pending رد می‌شود ✅
@@ -121,8 +121,9 @@ Xui` → `UserException`؛ quote محاسبه‌ی خالص است)؛ (ج) throw
   D7 بی‌پاسخ است و fallback پنل-محور (منبع ۲) عملاً منبعِ کار روی این نسخه است.
   اگر روزی probe روی RouterOS جدیدتر سبزِ «فعال شد» بدهد، منبع ۱ دوباره primary
   می‌شود (پین probe همین را می‌گوید).
-- **نام‌گذاری production**: `profile-26843545600B-10d-fa` با `starts-when=first-auth`
-  روی روتر ساخته شد (D4 روی مسیر واقعی تأیید شد).
+- **نام‌گذاری production**: همان روز `profile-26843545600B-10d-fa` با `starts-when=first-auth`
+  روی روتر ساخته شد (D4 روی مسیر واقعی تأیید شد). طرح نام از ۲۰۲۶-۱۲-۰۸
+  `profile-tr25G-ex10d-fa` است (Docs/37 D3).
 - **حالت mixed** (ثبت اولین اجرا): وقتی پروفایل assigned دیگریِ همان کاربر در حال
   اجراست، ردیف fa از طریق auth/accounting فعال نمی‌شود — پروفایل running به درخواست
   جواب می‌دهد؛ حالت خالص (فقط fa) همین نتیجه را دارد روی این نسخه.

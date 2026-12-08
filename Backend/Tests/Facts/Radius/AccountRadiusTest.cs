@@ -65,22 +65,22 @@ public class AccountRadiusTest : UnitLevelServiceInitializer
         ]);
 
         var limitation = executed.ElementAt(0);
-        limitation.Parameters.Should().Contain(p => p.Name == "name" && p.Value == "limit-traffic-26843545600B");
+        limitation.Parameters.Should().Contain(p => p.Name == "name" && p.Value == "limit-traffic-25GB");
         limitation.Parameters.Should().Contain(p => p.Name == "transfer-limit" &&
                                                     p.Value == (25L * 1024 * 1024 * 1024).ToString());
 
         var profile = executed.ElementAt(1);
-        profile.Parameters.Should().Contain(p => p.Name == "name" && p.Value == "profile-26843545600B-120d");
+        profile.Parameters.Should().Contain(p => p.Name == "name" && p.Value == "profile-tr25G-ex120d-as");
         profile.Parameters.Should().Contain(p => p.Name == "validity" && p.Value == "120d 00:00:00");
         profile.Parameters.Should().Contain(p => p.Name == "name-for-users" && p.Value == "25 Gigabytes 120 Days");
 
         var assignment = executed.ElementAt(2);
-        assignment.Parameters.Should().Contain(p => p.Name == "profile" && p.Value == "profile-26843545600B-120d");
-        assignment.Parameters.Should().Contain(p => p.Name == "limitation" && p.Value == "limit-traffic-26843545600B");
+        assignment.Parameters.Should().Contain(p => p.Name == "profile" && p.Value == "profile-tr25G-ex120d-as");
+        assignment.Parameters.Should().Contain(p => p.Name == "limitation" && p.Value == "limit-traffic-25GB");
 
         var user_profile = executed.ElementAt(3);
         user_profile.Parameters.Should().Contain(p => p.Name == "user" && p.Value == "User3");
-        user_profile.Parameters.Should().Contain(p => p.Name == "profile" && p.Value == "profile-26843545600B-120d");
+        user_profile.Parameters.Should().Contain(p => p.Name == "profile" && p.Value == "profile-tr25G-ex120d-as");
     }
 
     [Fact]

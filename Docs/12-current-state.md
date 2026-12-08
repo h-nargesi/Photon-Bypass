@@ -64,7 +64,7 @@
 
 ### پهنای‌باند ترکیبی (burst) (ایده ۱۰) — بسته شد (Docs/37)
 
-بسته شد ۲۰۲۶-۱۲-۰۵ ([Docs/37](37-combined-bandwidth-burst.md)): محور `BandwidthBurst` فقط در محاسبه‌گر زندگی می‌کند (`PlanQuote` required + قواعد `EnsureValid`)، جفت پایه/burst روی snapshot فاکتور (`QuoteBandwidthBurst`)، ستون `Renewal.RateLimitBurstInMeg`، هر دو view و خواندهای overview می‌رود؛ آداپتور User Manager محدودیت `limit-speed-{base}M-{burst}M` با threshold=پایه/time=20s می‌سازد و بخش پیکربندی `SyncUserAndActive` پشت قفل per-server (`user-manager-config:{id}`) اجرا می‌شود. دو باگ آداپتور هم در همین تغییر اصلاح شد: چک‌های «مضرب ۲۵»/«GB صحیح» حذف (نام‌ها بایت‌محور شدند) و هاردکد 2M_rate با مقدار واقعی جایگزین شد. seedهای Simorgh (repo جدا `panel-data`): ماهانه 4/8، بقیه بدون burst — هم‌پنجره با انتشار.
+بسته شد ۲۰۲۶-۱۲-۰۵ ([Docs/37](37-combined-bandwidth-burst.md)): محور `BandwidthBurst` فقط در محاسبه‌گر زندگی می‌کند (`PlanQuote` required + قواعد `EnsureValid`)، جفت پایه/burst روی snapshot فاکتور (`QuoteBandwidthBurst`)، ستون `Renewal.RateLimitBurstInMeg`، هر دو view و خواندهای overview می‌رود؛ آداپتور User Manager محدودیت `limit-speed-{burst}Mb-{base}Mb` (بدون burst: `limit-speed-{base}Mb`) با threshold=پایه/time=20s می‌سازد و بخش پیکربندی `SyncUserAndActive` پشت قفل per-server (`user-manager-config:{id}`) اجرا می‌شود. دو باگ آداپتور هم در همین تغییر اصلاح شد: چک‌های «مضرب ۲۵»/«GB صحیح» حذف (نام‌ها از ۲۰۲۶-۱۲-۰۸ گیگابایت صحیح با برچسب محور هستند — Docs/37 D3) و هاردکد 2M_rate با مقدار واقعی جایگزین شد. seedهای Simorgh (repo جدا `panel-data`): ماهانه 4/8، بقیه بدون burst — هم‌پنجره با انتشار.
 
 ## Mapping to `Architecture/TODO.md`
 

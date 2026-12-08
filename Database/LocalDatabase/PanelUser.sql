@@ -107,11 +107,11 @@ ALTER TABLE PanelUser ADD CONSTRAINT CK_PanelUser_Type_Owner CHECK (Owner IS NUL
 GO
 
 
--- Docs/42: the account-prefix namespace. The guarded block runs once on a
--- database created before Docs/42: it adds the column and backfills every
--- row with the panel username — the register/create default, so behaviour
--- is 1:1 with the pre-prefix era. Report before deploying: usernames
--- longer than 18 chars (must be none — the backfill must not truncate).
+-- Docs/42: the account-prefix namespace. The guarded block adds the column
+-- on a database created before Docs/42 and leaves every existing row NULL.
+-- There is no backfill: an admin sets AccountPrefix per user. New
+-- registrations still default the prefix to the panel username in
+-- application code. NULL stays legal for any number of rows (the freeze).
 IF COL_LENGTH('PanelUser', 'AccountPrefix') IS NULL BEGIN
 	ALTER TABLE PanelUser ADD AccountPrefix VARCHAR(18) NULL;
 END

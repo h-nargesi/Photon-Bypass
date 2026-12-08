@@ -163,10 +163,10 @@ public static class UserManagerHelper
     }
 
     /// <summary>
-    /// D3 (Docs/37): names come from the decisive byte value — no whole-GB
-    /// or 25-multiple requirement, no two byte values on one name.
-    /// D4 (Docs/39): starts-when lives on the profile row, so a first-auth
-    /// profile is its own <c>-fa</c> twin — never the assigned row's name.
+    /// D3 (Docs/37): <c>profile[-tr{GB}G][-ex{days}d][-sp[{burst}M]{rate}M]-(fa|as)</c>.
+    /// Gigabytes are integer 1024³, so two quotas inside one gigabyte share a name.
+    /// D4 (Docs/39): starts-when lives on the profile row. The assigned twin
+    /// ends <c>-as</c> and the first-auth twin <c>-fa</c> — never the same name.
     /// </summary>
     public static string ProfileNameOf(int? days, long? traffic, int? rate, int? burst, bool first_auth)
     {
@@ -184,7 +184,7 @@ public static class UserManagerHelper
 
         if (rate.HasValue)
         {
-            profile_name += "-sp"
+            profile_name += "-sp";
 
             // D1 (Docs/37): the burst rides the profile name before its base
             if (burst.HasValue)
@@ -207,12 +207,34 @@ public static class UserManagerHelper
         return profile_name;
     }
 
+    /// <summary>
+    /// D3 (Docs/37): <c>limit-speed-{rate}Mb</c>, or
+    /// <c>limit-speed-{burst}Mb-{rate}Mb</c> when a burst is set.
+    /// The base stays in the name either way — without it every non-burst
+    /// rate would share <c>limit-speed</c> and the second check-then-save
+    /// would keep the first rate.
+    /// </summary>
+    public static string RateLimitationName(int rate, int? burst)
+    {
+        return burst.HasValue
+            ? $"limit-speed-{burst.Value}Mb-{rate}Mb"
+            : $"limit-speed-{rate}Mb";
+    }
+
+    /// <summary>
+    /// D3 (Docs/37): <c>limit-traffic-{gigabytes}GB</c>, integer 1024³.
+    /// </summary>
+    public static string TrafficLimitationName(long bytes)
+    {
+        return $"limit-traffic-{bytes / StaticValues.BytesInGigLong}GB";
+    }
+
     public static bool GetRateLimit(this ITikConnection connection, int rate, int? burst, out LimitationModel limitation)
     {
         // D2/D6 (Docs/37): the burst never changes the base — same rate
         // fields, plus burst = rate, threshold = base, time = 20s; the
         // symmetric rx/tx of the operator's open-8to4 row
-        var limitation_name = $"limit-speed" + (burst.HasValue ? $"-{burst.Value}Mb-{rate}Mb" : string.Empty);
+        var limitation_name = RateLimitationName(rate, burst);
         limitation = connection.LoadList<LimitationModel>(
                 TikParam.Equal<LimitationModel>(nameof(LimitationModel.Name),
                     limitation_name))?
@@ -254,7 +276,7 @@ public static class UserManagerHelper
 
     public static bool GetTrafficLimit(this ITikConnection connection, long bytes, out LimitationModel limitation)
     {
-        var limitation_name = $"limit-traffic-{bytes / StaticValues.BytesInGigLong}GB";
+        var limitation_name = TrafficLimitationName(bytes);
         limitation = connection.LoadList<LimitationModel>(
                 TikParam.Equal<LimitationModel>(nameof(LimitationModel.Name),
                     limitation_name))?
