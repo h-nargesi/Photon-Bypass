@@ -54,6 +54,7 @@ sequenceDiagram
 
 - `UpdateTrafficData` (در `JobInterval`) به‌صورت دوره‌ای ترافیک را از radius pull می‌کند و در `TrafficData` ذخیره می‌کند.
 - صفحه‌ی داشبورد `GET /api/plan/plan-state` را می‌زند که از view `TotalPlanState` وضعیت جاری را می‌خواند (`Docs/09`).
+- **به‌روزرسانی لحظه‌ای (Docs/43)**: دکمه‌ی «به‌روزرسانی مصرف» در کارت پلن `POST /api/plan/refresh-plan-state` را می‌زند؛ مصرف همان اکانت از data-plane خوانده و نوشته می‌شود (همان هسته‌ی نویسنده‌ی کارگر، پشت همان توکن per-realm) و پاسخ، وضعیت تازه‌ی پلن است. فقط برای data-planeای که توانایی را اعلام کرده باشد (امروز: x-ui) — روی بقیه دکمه نمایش داده نمی‌شود.
 - نمودار ۳۰ روزه از `GET /api/vpn/traffic-data` سرو می‌شود.
 
 ```mermaid
@@ -78,6 +79,7 @@ sequenceDiagram
 4. **اگر موجودی ناکافی است**: صدور فاکتور با `BillingApplication.GenerateInvoiceCode` و `Action = "{target}t|{count}u|{days}d|{gigabytes}g"`؛ کاربر به درگاه می‌رود.
 5. در کال‌بک (`PaymentCallback`)، فاکتور completed می‌شود و `PlanApp.Renewal(accountId, walletId, action)` دوباره اجرا می‌شود؛ این بار موجودی کافی است و تمدید انجام می‌شود.
 6. اگر تعداد کاربر کاهش یافته باشد، کانکشن‌های اضافه بسته می‌شوند.
+7. **همگام‌سازی مصرف قبل از انباشت (Docs/43 D1/D8)**: در تسویه (`RenewalCore`) درست قبل از خواندن باقیمانده‌ی پلن جاری، مصرف اکانت از data-plane به‌صورت لحظه‌ای همگام می‌شود (`ISessionRadiusSyncService.RefreshAccountTraffic`) تا ورودیِ `StackRemainingTraffic` واقعی باشد. realm مشغول یا خطای خواندن ⇒ تسویه قبل از هر نوشته‌ای متوقف می‌شود (فاکتور معلق می‌ماند)؛ data-plane بدون توانایی ⇒ ادامه روی داده‌ی دوره‌ای. جفت «پوش سهمیه‌ی انباشته + ریست شمارنده» در `SyncUserAndActive` دست‌نخورده است.
 
 در خرید اول و تمدید اکانتِ stale، منوی انتخاب سرور از `GET /api/plan/realms` پر می‌شود و گزینه‌ها **فقط `Title`** را نشان می‌دهد (نه `Name` سیستم‌ی — Docs/24 D6).
 
