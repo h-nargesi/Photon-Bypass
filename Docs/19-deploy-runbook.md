@@ -90,7 +90,7 @@ dotnet publish Backend/Portal -c Release -o Publish/Portal
 
 ```bash
 yarn install
-yarn build --output-path Publish/wwwroot
+yarn build --output-path ../Publish/wwwroot
 ```
 
 3. خروجی را فایل‌به‌فایل روی `httpdocs/` آپلود کنید (بدون حذف remote). مسیرهای محافظت‌شده — `data-protection-keys/` (فقط تا پایان این release)، `config/` (legacy OpenVPN داخل درخت publish)، `events-*.log` — هرگز بازنویسی نمی‌شوند (جدول کامل PRESERVE در `Database/LocalDatabase/README.md`) و پوشه‌ی `private/` اصلاً هدف deploy نیست چون بیرون از `httpdocs` است. **کانفیگ سرورها از این release در `<vhost>/config/` است (کنار `private/`، بیرون `httpdocs` — Docs/20 D7/D9)**: این پوشه هدف deploy نیست؛ اپ خودش در اولین start می‌سازدش، ولی ACL باید از پنل به identity اپ داده شود (§۴). اگر app در زیرپوشه‌ی `httpdocs` منتشر شود، کاندید دوم لودر (`../../private/secrets.json`) همان فایل را می‌گیرد. الگوهای `.gitignore` (`**/private/secrets.json` و `appsettings.Production.json`) هم ارسال تصادفی فایل به repo را می‌بندند.
