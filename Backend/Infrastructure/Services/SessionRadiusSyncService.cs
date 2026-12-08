@@ -1,4 +1,5 @@
 using Microsoft.Extensions.DependencyInjection;
+using PhotonBypass.Domain.Account.Entity;
 using PhotonBypass.Domain.Plan;
 using PhotonBypass.Domain.Plan.Model;
 using PhotonBypass.Domain.Servers;
@@ -16,18 +17,24 @@ public class SessionRadiusSyncService(
     private IServiceProvider Provider { get; } = provider;
     private Lazy<IServerRepository> ServerRepo { get; } = server_repo;
 
-    private Lazy<IInfraSessionRadiusSyncService>? ResolveSync(ServerEntity radius)
+    private Lazy<IInfraSessionRadiusSyncService>? FindSync(ServerEntity radius)
     {
         var key = radius.GetSyncKey();
 
-        if (key == null)
+        return key == null ? null : Provider.GetKeyedService<Lazy<IInfraSessionRadiusSyncService>>(key);
+    }
+
+    private Lazy<IInfraSessionRadiusSyncService>? ResolveSync(ServerEntity radius)
+    {
+        var sync = FindSync(radius);
+
+        if (sync == null)
         {
             Log.Error("Unknown radius-server: (realm-id={0}, radius-id={1}, feature={2})",
                 radius.RealmId, radius.Id, radius.Features);
-            return null;
         }
 
-        return Provider.GetRequiredKeyedService<Lazy<IInfraSessionRadiusSyncService>>(key);
+        return sync;
     }
 
     public async Task<List<UserConnectionBinding>> GetActiveConnections(int? realm_id, string username)
@@ -141,5 +148,33 @@ public class SessionRadiusSyncService(
             .SelectMany(bindings => bindings)
             .GroupBy(binding => binding.Username)
             .Select(group => group.OrderByDescending(binding => binding.EndTime).First())];
+    }
+
+    /// <summary>
+    /// Docs/43 D4: the ability is asked of the data plane behind the server. The
+    /// lookup is silent — a server without a sync key simply has no abilities.
+    /// </summary>
+    public bool SupportsTrafficRefresh(ServerEntity server)
+    {
+        return FindSync(server)?.Value.Abilities.HasFlag(DataPlaneAbility.AccountTrafficRefresh) == true;
+    }
+
+    /// <summary>
+    /// Docs/43: the first server of the realm that has the ability answers — the
+    /// same row order the worker picks its collect server from; a realm without
+    /// any keeps the periodic sync as its only source.
+    /// </summary>
+    public async Task<TrafficRefreshOutcome> RefreshAccountTraffic(VpnAccountEntity account)
+    {
+        var radius_list = await ServerRepo.Value.GetActiveRadiusInRealmOrAll(account.RealmId);
+
+        var radius = radius_list.FirstOrDefault(SupportsTrafficRefresh);
+
+        if (radius == null)
+        {
+            return TrafficRefreshOutcome.Unsupported;
+        }
+
+        return await ResolveSync(radius)!.Value.RefreshAccountTraffic(radius, account);
     }
 }

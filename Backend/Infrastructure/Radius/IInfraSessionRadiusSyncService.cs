@@ -1,3 +1,4 @@
+using PhotonBypass.Domain.Account.Entity;
 using PhotonBypass.Domain.Plan.Model;
 using PhotonBypass.Domain.Servers.Entity;
 
@@ -20,4 +21,17 @@ public interface IInfraSessionRadiusSyncService
     /// first-auth semantics and return an empty list.
     /// </summary>
     Task<List<FirstAuthEndTimesBinding>> GetFirstAuthEndTimes(ServerEntity radius, IEnumerable<FirstAuthQuery> queries);
+
+    /// <summary>
+    /// The abilities this data plane offers to the layers above (Docs/43 D4) —
+    /// read without any I/O; a plane without an ability reports <see cref="DataPlaneAbility.None"/>.
+    /// </summary>
+    DataPlaneAbility Abilities { get; }
+
+    /// <summary>
+    /// The on-demand usage sync of one account (Docs/43). Only a plane that
+    /// reports <see cref="DataPlaneAbility.AccountTrafficRefresh"/> implements it;
+    /// every other plane answers <see cref="TrafficRefreshOutcome.Unsupported"/>.
+    /// </summary>
+    Task<TrafficRefreshOutcome> RefreshAccountTraffic(ServerEntity radius, VpnAccountEntity account);
 }

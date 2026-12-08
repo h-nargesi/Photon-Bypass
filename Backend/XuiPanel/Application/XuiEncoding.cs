@@ -5,7 +5,10 @@ namespace PhotonBypass.Xui.Application;
 
 /// <summary>
 /// Field encodings for the x-ui client payload (Docs/16 D13, Docs/17 D16):
-/// each enforcement push carries the stacked quota with a counter reset.
+/// each enforcement push carries the stacked quota with a counter reset — the
+/// pair encodes "this much is left"; neither half is a grant of its own
+/// (Docs/43 §۱). The stacking input is made real right before the push by the
+/// on-demand usage sync (Docs/43 D1).
 /// Contract code-verified from alireza0/x-ui v1.12.0 and v1.14.0 source:
 /// `totalGB` is bytes (0 = unlimited), `expiryTime` is a unix-ms epoch where
 /// 0 = never, `limitIp` maps SimultaneousUser.

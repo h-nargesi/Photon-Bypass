@@ -1,3 +1,4 @@
+using PhotonBypass.Domain.Account.Entity;
 using PhotonBypass.Domain.Plan.Model;
 using PhotonBypass.Domain.Servers.Entity;
 using PhotonBypass.RadiusDesk.WebService;
@@ -33,5 +34,13 @@ public class SessionRadiusSyncRadiusDeskService(RadWebApiOptionContext web_web_a
     public Task<List<FirstAuthEndTimesBinding>> GetFirstAuthEndTimes(ServerEntity radius, IEnumerable<FirstAuthQuery> queries)
     {
         throw new NotImplementedException();
+    }
+
+    /// <summary>Docs/43 D3: RadiusDesk has no on-demand usage sync; the periodic one is its only source.</summary>
+    public DataPlaneAbility Abilities => DataPlaneAbility.None;
+
+    public Task<TrafficRefreshOutcome> RefreshAccountTraffic(ServerEntity radius, VpnAccountEntity account)
+    {
+        return Task.FromResult(TrafficRefreshOutcome.Unsupported);
     }
 }

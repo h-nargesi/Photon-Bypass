@@ -1,3 +1,4 @@
+using PhotonBypass.Domain.Account.Entity;
 using PhotonBypass.Domain.Plan.Model;
 using PhotonBypass.Domain.Servers.Entity;
 using PhotonBypass.ErrorHandler;
@@ -161,6 +162,18 @@ public class SessionRadiusSyncUserManagerService(
         }
 
         return result;
+    }
+
+    /// <summary>
+    /// Docs/43 D3: the User Manager traffic read is a realm-wide, watermark-based
+    /// session scan (Docs/27); an on-demand sync of one account is the recorded
+    /// follow-up, so the data plane reports no ability.
+    /// </summary>
+    public DataPlaneAbility Abilities => DataPlaneAbility.None;
+
+    public Task<TrafficRefreshOutcome> RefreshAccountTraffic(ServerEntity radius, VpnAccountEntity account)
+    {
+        return Task.FromResult(TrafficRefreshOutcome.Unsupported);
     }
 
     private async Task<ResourceSynchronization.Token> ReadToken(string name)
