@@ -264,11 +264,15 @@ export class UserService extends ApiBaseService {
 
   private beginForeignAccounts(username: string, emit: boolean): void {
     const generation = ++this.accountLoadGeneration;
-    // Drop the acting user's accounts before the request returns. The header
-    // listens here so that list cannot stay under the other user's name.
-    this.activeAccounts = [];
-    this.currentAccountId = undefined;
-    this.accountEventSubject.next(undefined);
+    // A target change blanks the switcher immediately: the header must not
+    // keep the previous user's accounts under the new name. A same-target
+    // refresh (reload) keeps the current selection until this response is
+    // applied, so account-scoped pages don't request with a missing id.
+    if (emit) {
+      this.activeAccounts = [];
+      this.currentAccountId = undefined;
+      this.accountEventSubject.next(undefined);
+    }
 
     this.pendingAccountLoad = firstValueFrom(
       this.fetchTargetAccounts(username).pipe(catchError(() => of(null))),
@@ -278,6 +282,11 @@ export class UserService extends ApiBaseService {
       if (!accounts) {
         this.activeAccounts = [];
         this.currentAccountId = undefined;
+        // The target-change path already told listeners. A failed refresh
+        // still has the previous list on screen, so it notifies once now.
+        if (!emit) {
+          this.accountEventSubject.next(undefined);
+        }
         return;
       }
 

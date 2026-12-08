@@ -361,6 +361,82 @@ describe('UserService', () => {
     expect(service.accountId).toBeUndefined();
   });
 
+  it('a target change blanks the switcher before the new list arrives', async () => {
+    await loadUser({ ...main_user, accounts: [own_account] });
+
+    const emitted: (number | undefined)[] = [];
+    service.onAccountChanged.subscribe((account) => emitted.push(account?.id));
+
+    service.setTraget('sub1');
+
+    expect(service.accountId).toBeUndefined();
+    expect(service.accounts).toEqual([]);
+    expect(emitted).toEqual([undefined]);
+
+    flushAccounts({ code: 200, data: [sub_account] }, 'sub1');
+    await Promise.resolve();
+
+    expect(service.accountId).toBe(sub_account.id);
+    expect(emitted).toEqual([undefined, sub_account.id]);
+  });
+
+  it('a same-target reload keeps the selected account until the fresh list arrives', async () => {
+    await loadUser({ ...main_user, accounts: [own_account] });
+    service.setTraget('sub1');
+    flushAccounts({ code: 200, data: [sub_account] }, 'sub1');
+    await Promise.resolve();
+
+    const emitted: (number | undefined)[] = [];
+    service.onAccountChanged.subscribe((account) => emitted.push(account?.id));
+
+    service.reload();
+    const refreshed = service.user();
+    http.expectOne('/api/account/get-user').flush(
+      { code: 200, data: { ...main_user, accounts: [own_account] } },
+      { status: 200, statusText: 'OK' },
+    );
+    await Promise.resolve();
+
+    expect(service.accountId).toBe(sub_account.id);
+    expect(service.accounts.map((account) => account.id)).toEqual([sub_account.id]);
+    expect(emitted).toEqual([]);
+
+    flushAccounts({ code: 200, data: [sub_account, sub_other] }, 'sub1');
+    await refreshed;
+
+    expect(service.accountId).toBe(sub_account.id);
+    expect(service.accounts.map((account) => account.id)).toEqual([sub_account.id, sub_other.id]);
+    expect(emitted).toEqual([sub_account.id]);
+  });
+
+  it('a failed same-target reload drops the list and notifies once', async () => {
+    await loadUser({ ...main_user, accounts: [own_account] });
+    service.setTraget('sub1');
+    flushAccounts({ code: 200, data: [sub_account] }, 'sub1');
+    await Promise.resolve();
+
+    const emitted: (number | undefined)[] = [];
+    service.onAccountChanged.subscribe((account) => emitted.push(account?.id));
+
+    service.reload();
+    const refreshed = service.user();
+    http.expectOne('/api/account/get-user').flush(
+      { code: 200, data: { ...main_user, accounts: [own_account] } },
+      { status: 200, statusText: 'OK' },
+    );
+    await Promise.resolve();
+
+    expect(service.accountId).toBe(sub_account.id);
+
+    flushAccounts({ code: 500, message: 'no' }, 'sub1');
+    await refreshed;
+
+    expect(service.viewingOtherUser).toBeTrue();
+    expect(service.accounts).toEqual([]);
+    expect(service.accountId).toBeUndefined();
+    expect(emitted).toEqual([undefined]);
+  });
+
   it('user() waits for the stored target accounts before it resolves', async () => {
     LocalStorageService.set(['user', 'target'], 'sub1');
 
