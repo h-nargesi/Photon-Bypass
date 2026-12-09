@@ -7,6 +7,7 @@ import {
   BorderDirective,
   ButtonDirective,
   ButtonGroupComponent,
+  CalloutComponent,
   FormControlDirective,
   CardBodyComponent,
   CardComponent,
@@ -94,6 +95,7 @@ function axisRange(options: number[]): AxisRange | undefined {
     CardFooterComponent,
     ButtonDirective,
     ButtonGroupComponent,
+    CalloutComponent,
     FormCheckLabelDirective,
     BorderDirective,
     FormControlDirective,
@@ -191,27 +193,52 @@ export class RenewalComponent implements OnInit {
     return this.user_service.targetName;
   }
 
-  /// First purchase does not send `target`, so it stays the acting user's —
-  /// and needs the AccountCreator capability (Docs/40 D5: the server
-  /// refuses a Customer's NewAccount with 403). Docs/42 D10 adds the two
-  /// independent sources: the user's derived canCreateAccount (ladder +
+  /// The foreign panel user the purchase is issued for (Docs/44): the
+  /// admin/manager-selected target, or nothing when the acting user buys
+  /// for itself.
+  get onBehalfTarget(): string | undefined {
+    const target = this.user_service.targetName;
+    return target && target !== this.current_user?.username ? target : undefined;
+  }
+
+  /// First purchase needs the capability on the acting user (Docs/40 D5:
+  /// the server refuses a Customer's NewAccount with 403) plus the two
+  /// independent sources of Docs/42 D10: the user's derived flags (ladder +
   /// prefix, single source: the model) and the app-level freeze from the
   /// public app-config — the admin keeps the tool while frozen, exactly
-  /// like the server's exemption (Docs/42 D9).
+  /// like the server's exemption (Docs/42 D9). Docs/44 opens the same form
+  /// for a foreign target: the actor gate is the derived isManager flag (an
+  /// admin included — a manager serves its dependents, Docs/40 D5) and the
+  /// target must carry a prefix — the base of the username it issues.
   get canStartNewAccount(): boolean {
-    const target = this.user_service.targetName;
+    const self = this.onBehalfTarget === undefined;
+    const actor_may_create = self
+      ? this.user_service.canCreateAccount
+      : this.user_service.isManager;
+    const freeze_allows = this.allow_new_account || this.user_service.isAdmin;
+
+    return actor_may_create && freeze_allows && (self || !!this.accountPrefix);
+  }
+
+  /// Docs/44: a capable actor faces a prefix-less target — the actionable
+  /// hint replaces the closed form (the prefix is the only blocker left).
+  get targetPrefixMissing(): boolean {
     return (
-      this.user_service.canCreateAccount &&
+      this.mode === 'unavailable' &&
+      this.onBehalfTarget !== undefined &&
+      this.user_service.isManager &&
       (this.allow_new_account || this.user_service.isAdmin) &&
-      (!target || target === this.current_user?.username)
+      !this.accountPrefix
     );
   }
 
-  /// Docs/42: the namespace root of the acting user's next VPN username —
-  /// the prepend of the username field. The new-account mode is the acting
-  /// user's own (no target), so the prefix rides the user model.
+  /// Docs/42 + Docs/44: the namespace root of the username the form issues —
+  /// the acting user's own, or the on-behalf target's. It is the prepend of
+  /// the username field and the gate of the on-behalf form.
   get accountPrefix(): string | undefined {
-    return this.current_user?.accountPrefix ?? undefined;
+    return (this.onBehalfTarget === undefined
+      ? this.current_user?.accountPrefix
+      : this.user_service.targetUser?.accountPrefix) ?? undefined;
   }
 
   /// Docs/42 D8: the wire keeps full usernames — the field shows the suffix
@@ -354,7 +381,8 @@ export class RenewalComponent implements OnInit {
     this.loadPrices();
     this.user_service.onTargetChanged.subscribe(() => this.onTargetMoved());
     this.user_service.onAccountChanged.subscribe(() => {
-      // Stay on the first-purchase form while the acting user still owns it.
+      // Stay on the first-purchase form while the current view still owns
+      // it — self or on-behalf (Docs/44)
       if (this.mode === 'new-account' && this.canStartNewAccount) return;
       this.decidePurchaseMode();
     });
@@ -418,9 +446,13 @@ export class RenewalComponent implements OnInit {
   private loadNewAccountDefaults() {
     this.resetPlanChoice();
     this.selectedRealmId = undefined;
-    this.newAccount.realmId = undefined;
 
-    this.service.suggestUsername().subscribe((username) => {
+    // Docs/44: an on-behalf purchase names its target and takes the
+    // target's namespace; the self flow keeps the request target-free
+    // (`withoutUndefined` keeps the wire honest)
+    this.newAccount = { target: this.onBehalfTarget };
+
+    this.service.suggestUsername(this.onBehalfTarget).subscribe((username) => {
       this.newAccount.username = username;
     });
   }
@@ -432,7 +464,7 @@ export class RenewalComponent implements OnInit {
 
     if (this.mode === 'new-account') {
       this.newAccount.realmId = realmId;
-      this.loadPlans(undefined, realmId);
+      this.loadPlans(undefined, realmId, this.onBehalfTarget);
     } else {
       // the stale re-pick travels with the renewal request (Docs/22 D6)
       this.renewal.realmId = realmId;
@@ -603,7 +635,9 @@ export class RenewalComponent implements OnInit {
 
   /// The estimate payload: the account for a renewal (its realm unless a
   /// stale re-pick chose one), the realm alone for a first purchase — plus
-  /// the chosen plan and its constrained axes (Docs/34 D3).
+  /// the chosen plan and its constrained axes (Docs/34 D3). Docs/44: an
+  /// on-behalf first purchase names its target so the estimate prices
+  /// exactly what the purchase would issue.
   private estimateRequest(): RenewalRequest {
     const axes = {
       planId: this.selectedPlan?.id,
@@ -615,7 +649,7 @@ export class RenewalComponent implements OnInit {
 
     return RenewalComponent.withoutUndefined(
       this.mode === 'new-account'
-        ? { realmId: this.newAccount.realmId, ...axes }
+        ? { realmId: this.newAccount.realmId, target: this.newAccount.target, ...axes }
         : { accountId: this.user_service.accountId, realmId: this.renewal.realmId, ...axes },
     );
   }
@@ -650,11 +684,11 @@ export class RenewalComponent implements OnInit {
     });
   }
 
-  private loadPlans(accountId: number | undefined, realmId: number | undefined): void {
+  private loadPlans(accountId: number | undefined, realmId: number | undefined, target?: string): void {
     this.resetPlanChoice();
     this.plansLoaded = false;
 
-    this.service.plans(accountId, realmId).subscribe((plans) => {
+    this.service.plans(accountId, realmId, target).subscribe((plans) => {
       this.plans = plans;
       this.plansLoaded = true;
 

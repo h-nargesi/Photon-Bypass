@@ -14,11 +14,14 @@ export interface AccountAction {
 
 /// Docs/29: the renewal/estimate target is the VPN account itself — the
 /// request carries no user-level target (the payer derives from the account's
-/// owner). Only the axes the chosen plan constrains carry a value (Docs/34);
-/// `realmId` is the stale re-pick or the first-purchase realm.
+/// owner), except an account-less estimate (a first purchase), where
+/// `target` names the on-behalf owner exactly like `NewAccountRequest`
+/// (Docs/44). Only the axes the chosen plan constrains carry a value
+/// (Docs/34); `realmId` is the stale re-pick or the first-purchase realm.
 export interface RenewalRequest {
   accountId?: number;
   realmId?: number;
+  target?: string;
   days?: number;
   gigabytes?: number;
   simultaneousUserCount?: number;

@@ -642,6 +642,9 @@ export class UsersComponent implements OnInit {
         username: row.username,
         fullname: this.fullname(row),
         email: row.email ?? '',
+        // Docs/44: the row carries the namespace root for the on-behalf
+        // first-purchase form
+        accountPrefix: row.accountPrefix,
       });
     } else {
       this.user_service.setTraget(row.username);

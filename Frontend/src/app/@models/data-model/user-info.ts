@@ -53,6 +53,10 @@ export interface Target {
   username: string;
   fullname: string;
   email: string;
+  /// Docs/44: namespace root of this user's future VPN usernames (null = the
+  /// admin froze new-account creation for them) — the on-behalf first-purchase
+  /// form renders it as its prepend.
+  accountPrefix?: string | null;
 }
 
 export interface UserModel extends Target {
