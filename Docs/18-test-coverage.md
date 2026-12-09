@@ -362,6 +362,16 @@ probeها اندازه می‌گیرند و ثبت می‌کنند (`PROBE-A/B/C
 | دکمه‌ی «به‌روزرسانی مصرف» داشبورد فقط با فلگ قابلیت؛ بدون فراخوانی خودکار | Docs/43 D2/D9 | `SettlementTrafficRefreshTest.RefreshPlanState_*` (سه حالت: بدون توانایی / مشغول / خطا)؛ `dashboard.component.spec.ts` (سه spec تازه: فقط با فلگ و بدون درخواست خودکار؛ کلیک ⇒ POST با `accountId` + جایگزینی کارت + reload نشست + کلیک دوباره نادیده؛ خطا ⇒ کارت دست‌نخورده و بدون reload) | ✅ | endpoint واقعی HTTP (`ProgramLevelInitializer`) پوشش داده نشد — همان الگوی `plan-state`؛ §۵-۲۰ |
 | اجرای local ۲۰۲۶-۱۲-۰۸ | — | — | ✅ | لایه‌ی بدون VM/MSSQL: ۱۱۸۴/۱۱۸۴ سبز (۲۰ تست تازه)؛ tier Mssql: ۵۳/۵۳؛ فرانتند ۳۷۶/۳۷۶ + `yarn check-theme` سبز. `user-picker.component.spec.ts` که از کامیت `8ed06f7` به `AccountRole` حذف‌شده ارجاع می‌داد و کل build تست فرانتند را می‌شکت، در همین جلسه اصلاح شد (`type`/`canRenew`/`canCreateAccount` — مدل `UserRow` پس از Docs/40). tier VM اجرا نشد (بدون VM روی این هاست). |
 
+### Docs/44 (خرید اول ازطرف — ۲۰۲۶-۱۲-۰۹)
+
+| نیازمندی | مرجع | تست‌ها | وضعیت | یادداشت |
+|---|---|---|---|---|
+| پیشنهاد نام‌کاربری ازطرف: گیت‌ها به‌ترتیب روی actor (نردبان → کلید سراسری با معافیت ادمین)، بعد مالک؛ پایهٔ پیشنهاد = پیشوند مالک | Docs/44 D1/D4 | `PlanApplicationTest.SuggestUsername_TargetMatrix` | ✅ | ساینچر ورودی همان `SuggestUsername(target)`؛ `SuggestUsername_Scenarios` مسیر self را نگه می‌دارد |
+| پیشوندِ هر target روی wire لاگین و get-user | Docs/44 D3 | `AuthAppTest.CheckUserPassword_WithTargetArea` (ورودی targetArea)، `AccountAppTest.GetUser_ValidUser` (self + وابسته) | ✅ | افزایشی — `TargetModel.AccountPrefix`؛ `UserModel` آن را به ارث می‌برد (حذف اعلان تکراری) |
+| سناریو HTTP خرید اول ازطرف: ادمین + target دارای پیشوند → فاکتور روی payer، اکشن `n\|{vpn}t\|{owner}o\|{realm}r`، تسویه، اکانت VPN روی target | Docs/44 D5 + Docs/40 D3 | `PayerSeparationTest.NewAccount_AnAccountCreatorBuysForItself_AnAdminBuysForADependent` (نیمهٔ ادمین که نام تست وعده می‌داد و بدنه نداشت، اضافه شد) | ✅ | tier VM — روی این هاست اجرا نشد (الگوی Docs/43) |
+| فرانت: فرم new-account ازطرف (گیت actor، prepend هدف، payloadهای `target` روی suggest/plans/estimate/new-account، ناوبری به نمای payer)، hint بی‌پیشوندی، فریز (ادمین باز / مدیر بسته)، عبور پیشوند از مودال انتخاب target | Docs/44 D1/D2/D4/D5 | `renewal.component.spec.ts` (چهار spec تازه + هلپر `openOnBehalfFirstPurchase`؛ ۲۸ spec سبز)، `user-selector-modal.component.spec.ts` (ادمین: `accountPrefix` ردیف → `setExternalTarget`) | ✅ | specs قدیمی self/on-behalf بدون تغییر سبز ماندند |
+| اجرای local ۲۰۲۶-۱۲-۰۹ | — | — | ✅ | unit بک‌اند فیلتر کلاس‌ها: ۱۴۶/۱۴۶ سبز؛ فرانت ۳۲/۳۲ (renewal + user-selector-modal) + `yarn check-theme` سبز؛ tier VM اجرا نشد (بدون VM روی این هاست) |
+
 ### دیپلوی (Docs/19)
 
 | نیازمندی | مرجع | تست‌ها | وضعیت | یادداشت |
