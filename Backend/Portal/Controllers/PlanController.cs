@@ -37,13 +37,17 @@ public class PlanController(
         return SafeApiResult(result);
     }
 
-    /// <summary>D3 system suggestion for the next VPN username of the acting user.</summary>
+    /// <summary>
+    /// D3 system suggestion for the next VPN username of the acting user, or of the
+    /// on-behalf <paramref name="target"/> (Docs/42) — the suggestion bases on the
+    /// account owner's prefix, mirroring <see cref="NewAccount"/>.
+    /// </summary>
     [HttpGet("suggest-username")]
-    public async Task<ApiResult> SuggestUsername()
+    public async Task<ApiResult> SuggestUsername([FromQuery] string? target)
     {
-        await LoadJobContextAsync();
+        await LoadJobContextAsync(target);
 
-        var result = await application.SuggestUsername();
+        var result = await application.SuggestUsername(target);
 
         return SafeApiResult(result);
     }

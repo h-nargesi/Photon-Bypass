@@ -95,7 +95,7 @@ class PlanApplication(
         return ApiResult<List<RealmChoiceModel>>.Success(result);
     }
 
-    public async Task<ApiResult<string>> SuggestUsername()
+    public async Task<ApiResult<string>> SuggestUsername(string? target = null)
     {
         var actor = await SelfServiceGuard.Value.ResolveActor();
 
@@ -105,7 +105,13 @@ class PlanApplication(
         EnsureCanCreateAccount(actor);
         EnsureNewAccountsAllowed(actor);
 
-        return ApiResult<string>.Success(await VpnAccountRepo.Value.SuggestUsername(EnsureAccountPrefix(actor)));
+        // Docs/42: the namespace root follows the owner the account is
+        // created for — the on-behalf target, exactly like NewAccount
+        var owner = string.IsNullOrWhiteSpace(target)
+            ? actor
+            : await GetOwnerUser(target);
+
+        return ApiResult<string>.Success(await VpnAccountRepo.Value.SuggestUsername(EnsureAccountPrefix(owner)));
     }
 
     public async Task<ApiResult<PlanStateModel>> GetPlanState(int account_id)

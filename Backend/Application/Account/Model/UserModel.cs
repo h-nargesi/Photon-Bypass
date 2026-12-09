@@ -11,9 +11,6 @@ public class UserModel : TargetModel
     /// <summary>The user-type ladder value (Docs/40). The client renders the derived booleans, never the ladder itself.</summary>
     public PanelUserType Type { get; set; }
 
-    /// <summary>Namespace root of the user's future VPN usernames (Docs/42); null = new-account creation frozen.</summary>
-    public string? AccountPrefix { get; set; }
-
     /// <summary>Docs/40 D5: may renew its own accounts and run its own wallet (Type ≥ Customer).</summary>
     public bool CanRenew { get; set; }
 

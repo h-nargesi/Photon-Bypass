@@ -1634,6 +1634,65 @@ public class PlanApplicationTest : UnitLevelServiceInitializer
     }
 
     /// <summary>
+    /// Docs/42 + Docs/44: the on-behalf suggestion. The base follows the target
+    /// owner's prefix (not the acting admin's), the ladder gate stays on the
+    /// actor, the owner-prefix gate follows the target, and the admin keeps the
+    /// on-behalf tool while the global freeze is on.
+    /// </summary>
+    [Fact]
+    public async Task SuggestUsername_TargetMatrix()
+    {
+        using var scope = App.Services.CreateScope();
+        var provider = scope.ServiceProvider;
+        var job_context = provider.GetRequiredService<IJobContext>();
+        var plan_app = provider.GetRequiredService<IPlanApplication>();
+        var account_moq = provider.GetRequiredService<PanelUserRepositoryMoq>();
+        var options = provider.GetRequiredService<IOptions<ManagementOptions>>();
+
+        account_moq.Data["User99"].Type = PanelUserType.Admin;
+        account_moq.Data["User5"].Type = PanelUserType.Manager;
+        account_moq.Data["User2"].Type = PanelUserType.Customer;
+        account_moq.Data["User6"].AccountPrefix = "shop6";
+
+        scope.ServiceProvider.GetRequiredService<VpnAccountRepositoryMoq>()
+            .Data.RemoveAll(account => account.UserId == 6);
+
+        // the on-behalf suggestion bases on the target owner's prefix, not the
+        // acting admin's — exactly the username NewAccount would issue
+        job_context.InjectJobContext(99, "User99", "User99");
+
+        (await plan_app.SuggestUsername(target: "User6")).Data.Should().Be("shop6");
+
+        // a prefix-less target is the owner's freeze — the same friendly
+        // refusal the purchase gives
+        account_moq.Data["User6"].AccountPrefix = null;
+
+        (await Assert.ThrowsAsync<UserException>(() => plan_app.SuggestUsername(target: "User6")))
+            .UserMessage.Should().Be("برای ساخت اکانت جدید، ادمین باید برای این کاربر پیشوند اکانت تعیین کند!");
+
+        // the ladder gate stays on the actor: a Customer is refused even with a
+        // well-prefixed target
+        account_moq.Data["User6"].AccountPrefix = "shop6";
+        job_context.InjectJobContext(2, "User2", "User2");
+
+        (await Assert.ThrowsAsync<UserException>(() => plan_app.SuggestUsername(target: "User6")))
+            .UserMessage.Should().Be("ساخت اکانت جدید برای این حساب فعال نیست!");
+
+        // the freeze: a manager is refused, the admin keeps the on-behalf tool
+        options.Value.AllowNewAccount = false;
+        job_context.InjectJobContext(5, "User5", "User5");
+
+        (await Assert.ThrowsAsync<UserException>(() => plan_app.SuggestUsername(target: "User8")))
+            .UserMessage.Should().Be("ساخت اکانت جدید در حال حاضر غیرفعال است!");
+
+        job_context.InjectJobContext(99, "User99", "User99");
+
+        (await plan_app.SuggestUsername(target: "User6")).Data.Should().Be("shop6");
+
+        options.Value.AllowNewAccount = true;
+    }
+
+    /// <summary>
     /// Docs/42: the global AllowNewAccount freeze. While off (the production
     /// posture) every non-admin issuance is refused — self and on behalf —
     /// while the admin's on-behalf tool, renewals, top-ups and the account

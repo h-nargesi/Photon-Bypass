@@ -9,8 +9,12 @@ public interface IPlanApplication
     /// <summary>Selectable realms for the purchase flow (Docs/22 D4).</summary>
     Task<ApiResult<List<RealmChoiceModel>>> GetRealms();
 
-    /// <summary>D3 system suggestion for the acting user's next VPN username.</summary>
-    Task<ApiResult<string>> SuggestUsername();
+    /// <summary>
+    /// D3 system suggestion for the next VPN username. Without a <paramref name="target"/>
+    /// the suggestion bases on the acting user's own prefix; with one it bases on the
+    /// on-behalf owner's prefix, mirroring <see cref="NewAccount"/> exactly (Docs/42 D2).
+    /// </summary>
+    Task<ApiResult<string>> SuggestUsername(string? target = null);
 
     Task<ApiResult<PlanStateModel>> GetPlanState(int account_id);
 
