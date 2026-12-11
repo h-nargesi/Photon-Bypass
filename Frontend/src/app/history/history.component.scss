@@ -2,25 +2,46 @@ c-card-header > h3 {
   white-space: nowrap;
 }
 
-.filter {
-  text-align: left;
-  width: 100%;
-}
-
 table {
   width: 100%;
+  // balanced columns (Docs/43 D8): the always-short columns get fixed
+  // widths and only the description column takes the remaining space
+  table-layout: fixed;
 }
 
-.mat-mdc-form-field {
-  font-size: 14px;
-  width: 100%;
+// Material stamps a mat-column-<name> class on every header/cell; the
+// short-content columns never wrap and clip with an ellipsis instead
+.mat-column-eventTimeTitle,
+.mat-column-target,
+.mat-column-issuer,
+.mat-column-category,
+.mat-column-title,
+.mat-column-value {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
-td,
-th {
-  width: 25%;
+.mat-column-eventTimeTitle {
+  width: 10.5rem;
 }
 
-td.col-value {
-  font-family: Parastoo;
+.mat-column-target {
+  width: 8.5rem;
+}
+
+.mat-column-issuer {
+  width: 8.5rem;
+}
+
+.mat-column-category {
+  width: 5.5rem;
+}
+
+.mat-column-title {
+  width: 8.5rem;
+}
+
+.mat-column-value {
+  width: 9.5rem;
 }

@@ -99,6 +99,41 @@ public class HistoryRepositoryTest : OutSourceLevelServiceInitializer
     }
 
     [Fact]
+    public async Task GetHistory_ReturnsNewestFirst()
+    {
+        using var scope = App.Services.CreateScope();
+        await scope.Register<LocalDatabaseInitializer>(TestPackage1, this);
+
+        var history_repo = scope.ServiceProvider.GetRequiredService<IHistoryRepository>();
+        var user_id = await scope.ServiceProvider.GetRequiredService<IPanelUserRepository>()
+            .GetActiveUserId("User99");
+        Assert.NotNull(user_id);
+
+        var now = new DateTime(10000 * (DateTime.Now.Ticks / 10000));
+
+        // saved oldest-first; the read must answer newest-first (Docs/43 D5)
+        var rows = new[]
+        {
+            NewHistory(user_id!.Value, "OldRow", now.AddDays(-9)),
+            NewHistory(user_id.Value, "MidRow", now.AddDays(-8)),
+            NewHistory(user_id.Value, "NewRow", now.AddDays(-7)),
+        };
+        await history_repo.Save(rows);
+
+        try
+        {
+            var loaded = await history_repo.GetHistory(user_id.Value, now.AddDays(-10), null);
+            // only this test's titles: the class catalog is shared (Docs/18 §3)
+            Assert.Equal(["NewRow", "MidRow", "OldRow"],
+                loaded.Where(h => h.Title.EndsWith("Row")).Select(h => h.Title).ToArray());
+        }
+        finally
+        {
+            await history_repo.Delete(rows);
+        }
+    }
+
+    [Fact]
     public async Task GetHistory_DateBounds_KeepTheTargetFilter()
     {
         using var scope = App.Services.CreateScope();
@@ -195,10 +230,71 @@ public class HistoryRepositoryTest : OutSourceLevelServiceInitializer
         }
     }
 
-    private static HistoryEntity NewHistory(int target, string title, DateTime created, string value = "Value") => new()
+    [Fact]
+    public async Task GetAllHistory_PagesNewestFirstAndSearchesTextAndUsername()
+    {
+        using var scope = App.Services.CreateScope();
+        await scope.Register<LocalDatabaseInitializer>(TestPackage1, this);
+
+        var user_repo = scope.ServiceProvider.GetRequiredService<IPanelUserRepository>();
+        var history_repo = scope.ServiceProvider.GetRequiredService<IHistoryRepository>();
+
+        var user_id = await user_repo.GetActiveUserId("User99");
+        var other_id = await user_repo.GetActiveUserId("User2");
+        Assert.NotNull(user_id);
+        Assert.NotNull(other_id);
+
+        var now = new DateTime(10000 * (DateTime.Now.Ticks / 10000));
+
+        // unique tokens keep the shared-catalog assertions exact: 25 ordinary
+        // rows split over both users + one unique description + one unique value
+        var rows = Enumerable.Range(1, 25).Select(i => NewHistory(
+                i % 2 == 0 ? other_id!.Value : user_id!.Value,
+                $"AllH{i:D2}", now.AddDays(-1)))
+            .ToList();
+        rows.Add(NewHistory(user_id!.Value, "AllHDesc", now.AddDays(-1), description: "uniq-desc-token"));
+        rows.Add(NewHistory(user_id!.Value, "AllHValue", now.AddDays(-1), "uniq-value-token"));
+
+        await history_repo.Save(rows);
+
+        try
+        {
+            // server paging, newest first (Docs/43 D5): Id desc, 20 of 27
+            var (page1, total) = await history_repo.GetAllHistory(null, null, "AllH", 1, 20);
+            Assert.Equal(rows.Count, total);
+            Assert.Equal(20, page1.Count);
+            var ids = page1.Select(h => h.Id).ToArray();
+            Assert.Equal(ids.OrderByDescending(id => id), ids);
+
+            var (page2, total2) = await history_repo.GetAllHistory(null, null, "AllH", 2, 20);
+            Assert.Equal(total, total2);
+            Assert.Equal(7, page2.Count);
+            Assert.True(page2[0].Id < page1[^1].Id);
+
+            // the search matches the description and the value columns (Docs/43 D4)
+            Assert.Single((await history_repo.GetAllHistory(null, null, "uniq-desc-token", 1, 20)).Rows);
+            Assert.Single((await history_repo.GetAllHistory(null, null, "uniq-value-token", 1, 20)).Rows);
+
+            // the target user's username is a searchable column too (join)
+            var by_user = (await history_repo.GetAllHistory(null, null, "User99", 1, 20)).Rows;
+            Assert.Contains(by_user, h => h.Title == "AllHDesc");
+
+            // the date window applies on top of the search
+            Assert.Equal(0, (await history_repo.GetAllHistory(now, null, "AllH", 1, 20)).TotalCount);
+            Assert.Equal(rows.Count,
+                (await history_repo.GetAllHistory(now.AddDays(-2), null, "AllH", 1, 20)).TotalCount);
+        }
+        finally
+        {
+            await history_repo.Delete(rows);
+        }
+    }
+
+    private static HistoryEntity NewHistory(int target, string title, DateTime created, string value = "Value",
+        string description = "Description") => new()
     {
         Category = EventCategory.Renewal,
-        Description = "Description",
+        Description = description,
         Title = title,
         Type = EventType.Success,
         Value = value,
