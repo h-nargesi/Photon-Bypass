@@ -52,6 +52,7 @@
 | POST | `/api/account/edit-user` | `?target` + body `EditUserModel` | `AccountController.EditUser` | Y | ویرایش اطلاعات target (نام/نام‌خانوادگی/ایمیل/موبایل؛ حداقل یکی از ایمیل/موبایل؛ تغییر ایمیل/موبایل فلگ تأیید آن را بازنشانی می‌کند؛ target باید فعال باشد؛ تکراری → 409). **IDEAS 5 D8**: ویرایش توسط دیگری (`actor ≠ target`) یک ردیف History روی target می‌نویسد (`Category=Action`, `Title=مدیریت`); مسیر self بدون History. مصرف‌کننده‌ی جدید: کارت کاربر در `/users` (همان endpoint، بدون endpoint جدید). |
 | POST | `/api/account/change-pass` | body `ChangePasswordRequest` | `AccountController.ChangePassword` | Y | تغییر پسورد لاگین (بر اساس کاربر جاری). |
 | GET | `/api/account/history` | `?target` + query `HistoryRequest` | `AccountController.GetHistory` | Y | تاریخچه‌ی target. |
+| GET | `/api/account/history/all` | query `HistoryRequest` + `?page=1` + `?search` | `AccountController.GetAllHistory` | Y | **Admin-only (Docs/43 D1/D2)**: همه‌ی رکوردها، newest-first و صفحه‌بندی سرور (`PagedResult<HistoryModel>`، اندازه ۲۰)؛ search = LIKE روی Title/Description/Value + نام کاربر target؛ هر ردیف `target`/`issuer` خودش را حمل می‌کند؛ ردیف کاربر deactivated شامل است؛ غیر-ادمین → 403. |
 | GET | `/api/vpn/accounts` | `?target` | `VpnController.GetAccounts` | Y | لیست اکانت‌های VPN کاربر (یا زیرمجموعه) — سوییچر اکانت (Docs/22 §5)؛ **همهٔ وضعیت‌ها شامل Deactivated — هدفِ تمدیدِ احیا، Docs/31 D1**؛ هر ردیف `realmName` + `realmTitle` + `planExhausted` (وضعیت مشتق «اتمام پلن»، Docs/31 D2) دارد و UI فقط `realmTitle` را نشان می‌دهد (Docs/24 D6). |
 | POST | `/api/vpn/change-ovpn` | body `ChangeOvpnRequest` (`AccountId`) | `VpnController.ChangeOvpnPassword` | Y | تغییر پسورد/چرخش UUID اکانت VPN؛ نیازمند تأیید پسورد اکانت. |
 | GET | `/api/vpn/send-cert-email` | `?accountId` | `VpnController.SendCertEmail` | Y | ایمیل کانفیگ/گواهی به مالک اکانت. |
@@ -118,7 +119,7 @@
 | `ChangePasswordRequest` | `/auth/reset-pass`, `/account/change-pass` | `Token` (کد/پسورد قدیم), `Password` |
 | `ChangeOvpnRequest` | `/vpn/change-ovpn` | `AccountId`, `Target?`, `Token` (پسورد اکانت), `Password?` (x-ui آن را نادیده می‌گیرد) |
 | `CloseConnectionRequest` | `/connection/close-con` | `AccountId`, `Target?`, `Server`, `SessionId` |
-| `HistoryRequest` | `/account/history` (query) | `From`, `To` |
+| `HistoryRequest` | `/account/history`، `/account/history/all` (query) | `From`, `To` |
 | `RenewalRequest` | `/plan/estimate`, `/plan/renewal` | `AccountId?` (estimate بدون اکانت = خرید اول), `RealmId?` (دوباره‌انتخاب stale؛ روی estimate بدون اکانت الزامی), `Target?` (فقط estimate بدون اکانت), `SimultaneousUserCount?`, `Days?`, `Gigabytes?`, `Bandwidth?` (Mbps), `PlanId?` — فقط محورهای محدودشدهٔ پلن لازم‌اند (Docs/29/32). روی `/plan/renewal` هدفِ خرید خودِ اکانت است و پرداخت‌کننده از owner آن مشتق می‌شود |
 | `NewAccountRequest` | `/plan/new-account` | `Username?`, `Target?` (on-behalf؛ از `LoadJobContext(target)` access-check می‌شود), `RealmId`, `SimultaneousUserCount?`, `Days?`, `Gigabytes?`, `Bandwidth?`, `PlanId?` |
 | `SetPasswordRequest` | `/user/set-password` | `Target`, `Password` |
