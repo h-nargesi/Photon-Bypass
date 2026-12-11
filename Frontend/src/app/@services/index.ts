@@ -17,4 +17,5 @@ export * from './message-handler/message-service';
 export * from './message-handler/money-printer';
 export * from './translation/translation-pipe';
 export * from './translation/translation-service';
+export * from './validators/mobile-validators';
 export * from './validators/password-validators';

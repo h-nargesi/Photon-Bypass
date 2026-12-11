@@ -160,6 +160,70 @@ describe('RegisterComponent', () => {
       );
     });
 
+    // --- Docs/43: shared mobile/email validation ---
+
+    it('rejects an empty email/mobile pair before any request (Docs/43 D4)', () => {
+      fillValidForm();
+      component.form.controls['email'].setValue('');
+      component.form.controls['mobile'].setValue('');
+
+      component.submit();
+
+      expect(component.form.controls['email'].hasError('emailOrMobile')).toBeTrue();
+      http.expectNone(
+        req => req.method === 'POST' && req.url === '/api/auth/register',
+      );
+    });
+
+    it('a mobile-only registration posts — the backend pair rule (Docs/43 D4)', fakeAsync(() => {
+      fillValidForm();
+      component.form.controls['email'].setValue('');
+
+      component.submit();
+
+      const request = http.expectOne(
+        req => req.method === 'POST' && req.url === '/api/auth/register',
+      );
+      expect(request.request.body['email']).toBe('');
+      expect(request.request.body['mobile']).toBe('+989120000000');
+      request.flush(
+        { code: 200, message: 'ثبت نام با موفقیت انجام شد' },
+        { status: 200, statusText: 'OK' },
+      );
+
+      tick(1000);
+    }));
+
+    it('a Persian-digit mobile is normalized on submit and posts (Docs/43 D1)', fakeAsync(() => {
+      fillValidForm();
+      component.form.controls['mobile'].setValue('۰۹۱۲۰۰۰۰۰۰۰');
+
+      component.submit();
+
+      const request = http.expectOne(
+        req => req.method === 'POST' && req.url === '/api/auth/register',
+      );
+      expect(request.request.body['mobile']).toBe('09120000000');
+      request.flush(
+        { code: 200, message: 'ثبت نام با موفقیت انجام شد' },
+        { status: 200, statusText: 'OK' },
+      );
+
+      tick(1000);
+    }));
+
+    it('rejects a non-conforming mobile before any request (Docs/43 D1)', () => {
+      fillValidForm();
+      component.form.controls['mobile'].setValue('12345');
+
+      component.submit();
+
+      expect(component.form.controls['mobile'].hasError('pattern')).toBeTrue();
+      http.expectNone(
+        req => req.method === 'POST' && req.url === '/api/auth/register',
+      );
+    });
+
     it('submits the form to the register endpoint', fakeAsync(() => {
       fillValidForm();
 

@@ -57,7 +57,7 @@
                 [readonly]="readonly" />
               @if (isInvalid('email')) {
                 <c-form-feedback [valid]="false">
-                  {{ "global.validations.invalid" | translate : ["management.users.fields.email"] }}
+                  {{ emailFeedback }}
                 </c-form-feedback>
               }
             </div>
@@ -70,10 +70,10 @@
                 }
               </label>
               <input cFormControl id="detailMobile" type="text" class="ltr" formControlName="mobile"
-                [readonly]="readonly" [maxlength]="16" />
+                [readonly]="readonly" [maxlength]="16" (blur)="normalizeMobile()" />
               @if (isInvalid('mobile')) {
                 <c-form-feedback [valid]="false">
-                  {{ "global.validations.invalid" | translate : ["management.users.fields.mobile"] }}
+                  {{ "global.validations.mobile" | translate }}
                 </c-form-feedback>
               }
             </div>

@@ -1,4 +1,5 @@
-import { AbstractControl, FormControl, FormGroup } from '@angular/forms';
+import { AbstractControl, FormControl, FormGroup, Validators } from '@angular/forms';
+import { MobileValidators } from './mobile-validators';
 import { PasswordValidators } from './password-validators';
 
 describe('PasswordValidators', () => {
@@ -62,6 +63,121 @@ describe('PasswordValidators', () => {
       const errors = PasswordValidators.confirmPassword(control as AbstractControl);
 
       expect(errors).toEqual({ passwordMismatch: true });
+    });
+  });
+});
+
+describe('MobileValidators (Docs/43)', () => {
+  describe('Pattern — the backend mobile CHECK', () => {
+    const pattern = new RegExp(`^(?:${MobileValidators.Pattern})$`);
+
+    it('accepts the 0-prefixed and +98-prefixed shapes', () => {
+      expect(pattern.test('09123456789')).toBeTrue();
+      expect(pattern.test('+989123456789')).toBeTrue();
+    });
+
+    it('rejects short, long and junk values', () => {
+      expect(pattern.test('12345')).toBeFalse();
+      expect(pattern.test('0912345678')).toBeFalse();
+      expect(pattern.test('+98912345678')).toBeFalse();
+      expect(pattern.test('+98 912 345 6789')).toBeFalse();
+    });
+
+    it('rejects the raw Persian digits — JS \\d is ASCII only', () => {
+      expect(pattern.test('۰۹۱۲۳۴۵۶۷۸۹')).toBeFalse();
+    });
+  });
+
+  describe('normalize', () => {
+    it('maps Persian digits to ASCII', () => {
+      expect(MobileValidators.normalize('۰۹۱۲۳۴۵۶۷۸۹')).toBe('09123456789');
+    });
+
+    it('maps Arabic-Indic digits to ASCII', () => {
+      expect(MobileValidators.normalize('٠٩١٢٣٤٥٦٧٨٩')).toBe('09123456789');
+    });
+
+    it('drops the separators of a pasted number', () => {
+      expect(MobileValidators.normalize('+98 912-345 (6789)')).toBe('+989123456789');
+    });
+
+    it('is idempotent and leaves a junk shape untouched', () => {
+      const once = MobileValidators.normalize('+98 912 345 6789');
+
+      expect(MobileValidators.normalize(once)).toBe(once);
+      expect(MobileValidators.normalize('12345')).toBe('12345');
+    });
+  });
+
+  describe('normalizeControl', () => {
+    it('writes the normalized value back and revalidates', () => {
+      const control = new FormControl('۰۹۱۲۳۴۵۶۷۸۹', Validators.pattern(MobileValidators.Pattern));
+
+      expect(control.invalid).toBeTrue();
+
+      MobileValidators.normalizeControl(control);
+
+      expect(control.value).toBe('09123456789');
+      expect(control.valid).toBeTrue();
+    });
+
+    it('never touches an empty or already-normalized value', () => {
+      const empty = new FormControl('');
+      const clean = new FormControl('+989123456789');
+
+      MobileValidators.normalizeControl(empty);
+      MobileValidators.normalizeControl(clean);
+
+      expect(empty.value).toBe('');
+      expect(clean.value).toBe('+989123456789');
+      expect(clean.pristine).toBeTrue();
+    });
+  });
+
+  describe('emailOrMobile — the backend pair rule', () => {
+    function group(email: string, mobile: string): FormGroup {
+      return new FormGroup({
+        email: new FormControl(email, Validators.email),
+        mobile: new FormControl(mobile, Validators.pattern(MobileValidators.Pattern)),
+      });
+    }
+
+    it('flags the email control when both fields are empty', () => {
+      const control = group('', '');
+
+      const errors = MobileValidators.emailOrMobile(control as AbstractControl);
+
+      expect(errors).toEqual({ emailOrMobile: true });
+      expect(control.get('email')?.hasError('emailOrMobile')).toBeTrue();
+    });
+
+    it('clears its own error when either field is filled', () => {
+      const control = group('', '');
+
+      MobileValidators.emailOrMobile(control as AbstractControl);
+      control.get('mobile')?.setValue('09123456789');
+      MobileValidators.emailOrMobile(control as AbstractControl);
+
+      expect(control.get('email')?.errors).toBeNull();
+      expect(control.get('email')?.valid).toBeTrue();
+    });
+
+    it('keeps the other errors of the email control intact', () => {
+      const control = group('not-an-email', '');
+
+      MobileValidators.emailOrMobile(control as AbstractControl);
+      control.get('mobile')?.setValue('09123456789');
+      MobileValidators.emailOrMobile(control as AbstractControl);
+
+      expect(control.get('email')?.hasError('email')).toBeTrue();
+      expect(control.get('email')?.hasError('emailOrMobile')).toBeFalse();
+    });
+
+    it('passes when only the email is set', () => {
+      const control = group('a@t.l', '');
+
+      expect(MobileValidators.emailOrMobile(control as AbstractControl)).toBeNull();
+      expect(control.get('email')?.errors).toBeNull();
     });
   });
 });

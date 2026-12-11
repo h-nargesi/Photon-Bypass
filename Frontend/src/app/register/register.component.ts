@@ -33,6 +33,7 @@ import { ApiResult, RegisterModel, ResultStatus } from '../@models';
 import {
   AppConfigService,
   MessageService,
+  MobileValidators,
   PasswordValidators,
   TranslationPipe,
   TranslationService,
@@ -163,6 +164,9 @@ export class RegisterComponent implements OnInit {
   }
 
   submit() {
+    // a Persian-digit or pasted mobile is normalized before the guard so a
+    // valid number is never silently refused (Docs/43 D1)
+    MobileValidators.normalizeControl(this.form.controls['mobile']);
     if (!this.onValidate()) return;
 
     if (this.mode === PageMode.Register && this.captcha_required && this.captcha_input?.empty) {
@@ -302,6 +306,12 @@ export class RegisterComponent implements OnInit {
     return this.form.status === 'VALID';
   }
 
+  /// Blur of the mobile field: the Persian/pasted shape becomes the wire
+  /// shape before submit is ever pressed (Docs/43 D1).
+  normalizeMobile(): void {
+    MobileValidators.normalizeControl(this.form.controls['mobile']);
+  }
+
   private createForm() {
     const controllers: any = {
       username: [
@@ -313,20 +323,22 @@ export class RegisterComponent implements OnInit {
           Validators.pattern('^[a-zA-Z][_\\-\\.a-zA-Z0-9]+$'),
         ],
       ],
-      email: ['', [Validators.required, Validators.email]],
+      // email is no longer unconditionally required — the group validator
+      // mirrors the backend rule «ایمیل یا موبایل» (Docs/43 D4)
+      email: ['', [Validators.email]],
       mobile: [
         '',
         [
           Validators.minLength(this.ValidatorValues.mobile.minLength),
           Validators.maxLength(this.ValidatorValues.mobile.maxLengh),
-          Validators.pattern('^\\+?\\d+$'),
+          Validators.pattern(MobileValidators.Pattern),
         ],
       ],
       firstname: ['', []],
       lastname: ['', []],
     };
 
-    let validators: any = undefined;
+    const validators: any = [MobileValidators.emailOrMobile];
 
     if (this.mode === PageMode.Register) {
       controllers['password'] = [
@@ -346,7 +358,7 @@ export class RegisterComponent implements OnInit {
           Validators.maxLength(this.ValidatorValues.password.maxLengh),
         ],
       ];
-      validators = [PasswordValidators.confirmPassword];
+      validators.push(PasswordValidators.confirmPassword);
     }
 
     const formControl = this.form_builder.group(controllers, {

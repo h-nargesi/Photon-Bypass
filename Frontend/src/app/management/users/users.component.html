@@ -188,16 +188,21 @@
         <input cFormControl type="email" formControlName="email"
           [placeholder]="'management.users.fields.email' | translate" />
         <c-form-feedback [valid]="false" *ngIf="isInvalid('email')">
-          {{ "global.validations.invalid" | translate : ["management.users.fields.email"] }}
+          {{ emailFeedback }}
         </c-form-feedback>
       </c-input-group>
 
-      <c-input-group class="mb-3 ltr">
+      <!-- Docs/43 D2: the mobile field is validated — without this feedback
+        element a non-ASCII-digit number refused the submit silently -->
+      <c-input-group class="mb-3 ltr has-validation">
         <span cInputGroupText>
           <svg [cIcon]="icons.cilPhone"></svg>
         </span>
         <input cFormControl type="text" formControlName="mobile"
-          [placeholder]="'management.users.fields.mobile' | translate" />
+          [placeholder]="'management.users.fields.mobile' | translate" (blur)="normalizeMobile()" />
+        <c-form-feedback [valid]="false" *ngIf="isInvalid('mobile')">
+          {{ "global.validations.mobile" | translate }}
+        </c-form-feedback>
       </c-input-group>
 
       <c-input-group class="mb-3">

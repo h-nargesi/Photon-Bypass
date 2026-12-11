@@ -9,11 +9,13 @@ import { ComponentFixture, TestBed } from '@angular/core/testing';
 import { By } from '@angular/platform-browser';
 import { provideNoopAnimations } from '@angular/platform-browser/animations';
 import { Router, provideRouter } from '@angular/router';
+import { throwError } from 'rxjs';
 import { PanelUserType, PanelUserStatus, VpnAccountStatus, PagedResult, UserRow } from '../../@models';
 import { API_BASE_URL, UserService, accountStatusColor, accountStatusTitle } from '../../@services';
 import { MenuItem } from './menu-item';
 import { UserDetailModalComponent } from './user-detail-modal.component';
 import { UsersComponent } from './users.component';
+import { UsersService } from './users.service';
 
 @Component({ template: '' })
 class DummyComponent {}
@@ -321,6 +323,111 @@ describe('UsersComponent (Docs/20 phase 6)', () => {
     http.expectNone(
       req => req.method === 'POST' && req.url === '/api/user/create',
     );
+  });
+
+  // --- Docs/43: the silent-refusal fix of TODO.md:29 ---
+
+  it('a non-conforming mobile refuses the submit with visible feedback and never posts (Docs/43 D2)', async () => {
+    await primeUser(false);
+    fixture.detectChanges();
+    flushList();
+
+    component.openCreate();
+    component.create_form.controls['username'].setValue('newuser');
+    component.create_form.controls['password'].setValue('Passw0rd1');
+    component.create_form.controls['email'].setValue('new@test.local');
+    component.create_form.controls['mobile'].setValue('12345');
+    component.submitCreate();
+    fixture.detectChanges();
+
+    // the regression of the reported bug: the refusal now says why
+    http.expectNone(
+      req => req.method === 'POST' && req.url === '/api/user/create',
+    );
+    expect(component.create_submitted).toBeTrue();
+    expect(fixture.nativeElement.textContent).toContain('شماره موبایل');
+  });
+
+  it('a Persian-digit mobile is normalized on submit and posts (Docs/43 D1)', async () => {
+    await primeUser(false);
+    fixture.detectChanges();
+    flushList();
+
+    component.openCreate();
+    component.create_form.controls['username'].setValue('newuser');
+    component.create_form.controls['password'].setValue('Passw0rd1');
+    component.create_form.controls['email'].setValue('new@test.local');
+    component.create_form.controls['mobile'].setValue('۰۹۱۲۳۴۵۶۷۸۹');
+    component.submitCreate();
+
+    const request = http.expectOne(
+      req => req.method === 'POST' && req.url === '/api/user/create',
+    );
+    expect(request.request.body['mobile']).toBe('09123456789');
+    request.flush(
+      { code: 200, message: 'ساخته شد' },
+      { status: 200, statusText: 'OK' },
+    );
+
+    flushList();
+  });
+
+  it('a mobile-only create (no email) posts — the backend pair rule (Docs/43 D4)', async () => {
+    await primeUser(false);
+    fixture.detectChanges();
+    flushList();
+
+    component.openCreate();
+    component.create_form.controls['username'].setValue('newuser');
+    component.create_form.controls['password'].setValue('Passw0rd1');
+    component.create_form.controls['email'].setValue('');
+    component.create_form.controls['mobile'].setValue('09123456789');
+    component.submitCreate();
+
+    const request = http.expectOne(
+      req => req.method === 'POST' && req.url === '/api/user/create',
+    );
+    expect(request.request.body['email']).toBe('');
+    expect(request.request.body['mobile']).toBe('09123456789');
+    request.flush(
+      { code: 200, message: 'ساخته شد' },
+      { status: 200, statusText: 'OK' },
+    );
+
+    flushList();
+  });
+
+  it('a pipeline error resets busy — the page stays usable (Docs/43 D5)', async () => {
+    await primeUser(false);
+    fixture.detectChanges();
+    flushList();
+
+    component.openCreate();
+    component.create_form.controls['username'].setValue('newuser');
+    component.create_form.controls['password'].setValue('Passw0rd1');
+    component.create_form.controls['email'].setValue('new@test.local');
+
+    const service = TestBed.inject(UsersService);
+    const create = spyOn(service, 'create').and.returnValue(
+      throwError(() => new Error('message-handler chain failure')),
+    );
+
+    component.submitCreate();
+    expect(component.busy).toBeFalse();
+
+    // the very same button path works again on the next attempt
+    create.and.callThrough();
+    component.submitCreate();
+
+    const request = http.expectOne(
+      req => req.method === 'POST' && req.url === '/api/user/create',
+    );
+    request.flush(
+      { code: 200, message: 'ساخته شد' },
+      { status: 200, statusText: 'OK' },
+    );
+
+    flushList();
   });
 
   it('set-status posts the target and the new status then reloads', async () => {
