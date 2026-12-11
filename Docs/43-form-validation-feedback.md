@@ -25,12 +25,21 @@
 > recovery takes emailMobile). D5: every next-only subscribe of the users area gained
 > an `error` handler that resets `busy`/`saving` — a pipeline error (the message-handler
 > chain is *after* `HttpClientHandler`'s `catchError`, which only covers HTTP errors)
-> used to leave the flags stuck `true` and every button disabled. Shared feedback keys:
+> used to leave the flags stuck `true` and every button disabled. D6 (the same-day
+> second report): the card lifecycle — **closing the card is an abandon**: the
+> `visible` input setter discards the unsaved edits and returns the form to the
+> stored profile, so a draft never survives a close/reopen; and the `row` setter
+> resets unconditionally when the **username changes** — the keep-edits rule now
+> serves only a refresh of the same row (the list reloading under an open card).
+> Without D6 an edited-but-unsaved draft leaked into the next user's card (the
+> setter skipped the reset for a dirty form). Shared feedback keys:
 > `global.validations.mobile` / `global.validations.email-or-mobile`. Backend: no
-> change. Implemented 2026-12-11 on the `glow-piper` worktree.
+> change. Implemented 2026-12-11 on the `glow-piper` worktree (D6 in the same
+> day's second session).
 
 منبع: `TODO.md` ردیف ۲۹ («ویرایش و ثبت کاربر جدید انجام نمی‌شود! … هیچ درخواستی به بک
-ارسال نمی‌شود» — ثبت ۲۰۲۶-۱۲-۱۱) + ردیف ۵۹ (اعتبارسنجی فرمت‌ها هنگام ورود در ثبت‌نام).
+ارسال نمی‌شود» — ثبت ۲۰۲۶-۱۲-۱۱) + ردیف ۵۹ (اعتبارسنجی فرمت‌ها هنگام ورود در ثبت‌نام) +
+گزارش دوم همان روز (نشت ویرایش ذخیره‌نشده به کارت کاربر دیگر بعد از بستن/بازکردن — D6).
 تحلیل ریشه و پلن: plan
 `.kilo/plans/1796985268802-user-form-validation-silent-refusal.md`. پیاده‌سازی:
 ۲۰۲۶-۱۲-۱۱.
@@ -101,6 +110,30 @@ set-group، set-status، set-account-status در `users.component.ts`؛ `save` �
 قبل به نتیجهٔ در-band تبدیل می‌شوند (`HttpClientHandler.errorHandler`)؛ این گارد
 مخصوص خطای pipeline (زنجیرهٔ message-handler) است که قبلاً دکمه‌ها را برای همیشه قفل
 می‌کرد.
+
+### D6 — چرخهٔ حیات کارت: بستن = دورانداختن پیش‌نویس، تعویض کاربر = شروع تازه ✅
+
+گزارش دوم همان روز: «بعد از ویرایش نام، اگر مدال را ببندی و دوباره باز کنی، همان نامِ
+ویرایش‌شده برای کاربر دیگر وجود دارد» — ریشه: `row` setter فقط با فرمِ pristine
+ریست می‌کرد؛ قاعدهٔ «نگه‌داشتن ویرایش‌های ذخیره‌نشده» برای رفرشِ لیستِ زیر کارتِ باز
+طراحی شده بود ولی ناخواسته در **بستن کارت** (پیش‌نویس می‌ماند) و **تعویض کاربر** می‌ماند و
+پیش‌نویسِ کاربر A در کارتِ کاربر B ظاهر می‌شد. اصلاح:
+
+- **setter ورودی `visible`**: هر بستنی (dismiss کاربر یا بستن برنامه‌ای توسط پدر)
+  `discard()` را صدا می‌کند — فرم به پروفایلِ ذخیرهٔ همان ردیف برمی‌گردد و pristine
+  می‌شود؛ بازکردنِ بعدی همیشه از دادهٔ تازه شروع می‌شود (همان ردیفِ شیءِ یکسان حتی
+  `row` input را دوباره شلیک نمی‌کند، پس این reset همان چیزی است که reopen نشان
+  می‌دهد).
+- **`row` setter**: اگر username عوض شد، **بی‌قیدوشرط** ریست می‌کند (حتی با فرم dirty) —
+  قاعدهٔ نگه‌داشتن ویرایش فقط برای همان ردیف (رفرشِ لیست زیر کارت باز، مثلاً بعد از
+  toggle اکانت یا ذخیره) برقرار است.
+
+رگرسیون‌تست‌ها: «closing the card discards the unsaved edits»، «switching to another
+user under an open card resets to that user's profile» و پین DOM-level «typing in
+the name field marks the form dirty and enables the save button» (مسیر واقعی
+value-accessor، نه `setValue` مستقیم — همان چیزی که گزارش «دکمه فعال نمی‌شود» را
+پوشش می‌دهد: با دادهٔ تماسِ سالم دکمه فعال می‌شود؛ اگر فعال نشد، فرم invalid است و
+feedback قرمزِ D3 دلیلش را نشان می‌دهد).
 
 ## ۳. پیامدها
 

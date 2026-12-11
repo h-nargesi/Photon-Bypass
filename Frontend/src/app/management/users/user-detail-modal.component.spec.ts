@@ -141,6 +141,65 @@ describe('UserDetailModalComponent (IDEAS 5 D7 — the user card)', () => {
     expect(component.canSave).toBeFalse();
   });
 
+  // --- Docs/43 D6: the card lifecycle (the 2026-12-11 second report) ---
+
+  /// Types into a rendered field the way a real browser does — through the
+  /// value accessor, which is what marks the form dirty.
+  const typeInto = (selector: string, value: string): void => {
+    const input = element().querySelector(selector) as HTMLInputElement;
+    input.value = value;
+    input.dispatchEvent(new Event('input', { bubbles: true }));
+    fixture.detectChanges();
+  };
+
+  it('typing in the name field marks the form dirty and enables the save button (the DOM input path)', () => {
+    open(row());
+
+    typeInto('input[formcontrolname="firstname"]', 'Edited');
+
+    expect(component.form.dirty).toBeTrue();
+    expect(component.canSave).toBeTrue();
+
+    const button = element().querySelector(
+      '.detail-profile button[type="submit"]',
+    ) as HTMLButtonElement;
+    expect(button.disabled).toBeFalse();
+  });
+
+  it('closing the card discards the unsaved edits — a draft never survives a close/reopen', () => {
+    open(row());
+
+    typeInto('input[formcontrolname="firstname"]', 'Unsaved');
+    expect(component.form.dirty).toBeTrue();
+
+    // close then reopen (the parent toggles [(visible)]): fresh profile
+    fixture.componentRef.setInput('visible', false);
+    fixture.componentRef.setInput('visible', true);
+    fixture.detectChanges();
+
+    expect(component.form.controls['firstname'].value).toBe('Sub');
+    expect(component.form.pristine).toBeTrue();
+    expect(component.canSave).toBeFalse();
+  });
+
+  it('switching to another user under an open card resets to that user’s profile', () => {
+    open(row());
+
+    typeInto('input[formcontrolname="firstname"]', 'Unsaved');
+
+    // a different username arrives while the card is open
+    fixture.componentRef.setInput(
+      'row',
+      row({ username: 'sub2', name: 'Other', email: 's2@t.l' }),
+    );
+    fixture.detectChanges();
+
+    expect(component.form.controls['firstname'].value).toBe('Other');
+    expect(component.row?.username).toBe('sub2');
+    // the previous user's draft did not leak into this card
+    expect(component.form.controls['email'].value).toBe('s2@t.l');
+  });
+
   it('a valid submit posts the four fields to edit-user?target= and emits saved', async () => {
     await primeUser(false);
     open(row());

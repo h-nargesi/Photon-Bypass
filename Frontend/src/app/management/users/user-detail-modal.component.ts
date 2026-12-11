@@ -93,7 +93,19 @@ export class UserDetailModalComponent {
 
   @Input() busy = false;
   @Input() actions: MenuItem[] = [];
-  @Input() visible = false;
+
+  /// Closing the card is an abandon: the unsaved edits are discarded so the
+  /// card reopens on the stored profile — a draft must never leak into the
+  /// next open (the reported bug of edits surviving a close/reopen).
+  @Input()
+  set visible(value: boolean) {
+    this.visible_value = value;
+    if (!value) this.discard();
+  }
+
+  get visible(): boolean {
+    return this.visible_value;
+  }
 
   @Output() readonly visibleChange = new EventEmitter<boolean>();
   @Output() readonly action = new EventEmitter<MenuItem>();
@@ -105,6 +117,7 @@ export class UserDetailModalComponent {
   submitted = false;
   saving = false;
 
+  private visible_value = false;
   private readonly register_service = inject(RegisterService);
   private readonly user_service = inject(UserService);
   private current_row?: UserRow;
@@ -125,13 +138,18 @@ export class UserDetailModalComponent {
     );
   }
 
-  /// A pristine form follows the row (the list reloads under an open card
-  /// after a toggle or a save); a dirty one keeps the operator's unsaved edits.
+  /// The keep-edits rule serves a refresh of the SAME row: the list reloads
+  /// under an open card after a toggle or a save, and the operator's unsaved
+  /// edits survive that. A DIFFERENT user always starts fresh — an unsaved
+  /// draft must never show up in another user's card.
   @Input()
   set row(row: UserRow | undefined) {
+    const previous = this.current_row;
     this.current_row = row;
 
-    if (row && this.form.pristine) {
+    if (!row) return;
+
+    if (this.form.pristine || previous?.username !== row.username) {
       this.submitted = false;
       this.form.reset(this.profileOf(row));
       // Docs/43 D3: a stored non-conforming value (migrated data) would keep
@@ -289,6 +307,17 @@ export class UserDetailModalComponent {
         this.saving = false;
       },
     });
+  }
+
+  /// Drops the unsaved edits and returns the form to the stored profile
+  /// (pristine) — called when the card closes. The next open starts fresh:
+  /// the same row object may not even re-fire the `row` input, so the
+  /// reset here is what the reopen shows.
+  private discard(): void {
+    this.submitted = false;
+    this.form.reset(this.current_row ? this.profileOf(this.current_row) : {});
+    // the visible-feedback rule of D3 keeps holding for the stored data
+    if (this.form.invalid) this.form.markAllAsTouched();
   }
 
   private profileOf(row: UserRow): Record<string, string> {
