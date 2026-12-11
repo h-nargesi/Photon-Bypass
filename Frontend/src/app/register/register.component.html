@@ -68,10 +68,12 @@
 
                 <c-form-feedback class="rtl" *ngIf="submitted || ctrl.invalid" [valid]="!(submitted || ctrl.invalid)">
                   <ng-container *ngIf="ctrl.errors as errors">
-                    <div *ngIf="errors['required']">
-                      {{ "global.validations.required" | translate : ["register.labels.email"] }}
+                    <!-- Docs/43 D4: the pair rule replaces the unconditional
+                      email requirement (the backend accepts mobile-only) -->
+                    <div *ngIf="errors['emailOrMobile']">
+                      {{ "global.validations.email-or-mobile" | translate }}
                     </div>
-                    <div *ngIf="!errors['required']">
+                    <div *ngIf="!errors['emailOrMobile']">
                       {{ "global.validations.invalid" | translate : ["register.labels.email"] }}
                     </div>
                   </ng-container>
@@ -85,7 +87,7 @@
                 </span>
                 <input formControlName="mobile" cFormControl [placeholder]='"register.labels.mobile-holder" | translate'
                   [valid]="ctrl.touched && ctrl.valid && ctrl.value ? true : (submitted || ctrl.touched) && ctrl.invalid ? false : undefined"
-                  autoComplete="mobile-phone" [maxlength]="ValidatorValues.mobile.maxLengh" />
+                  autoComplete="mobile-phone" [maxlength]="ValidatorValues.mobile.maxLengh" (blur)="normalizeMobile()" />
                 <span cInputGroupText [ngClass]="(model.mobileValid ? 'bg-success' : '')" *ngIf="isEdit">
                   <svg [cIcon]="icons.cilCheckCircle" *ngIf="model.mobileValid"></svg>
                   <svg [cIcon]="icons.cilSend" *ngIf="!model.mobileValid"></svg>
@@ -93,16 +95,18 @@
 
                 <c-form-feedback class="rtl" *ngIf="submitted || ctrl.invalid" [valid]="!(submitted || ctrl.invalid)">
                   <ng-container *ngIf="ctrl.errors as errors">
-                    <div *ngIf="errors['required']">
-                      {{ "global.validations.required" | translate : ["register.labels.mobile"] }}
-                    </div>
                     <div *ngIf="errors['maxlengh'] || errors['minlength']">
                       {{ "global.validations.length" | translate : [
                       "register.labels.mobile",
                       ValidatorValues.mobile.minLength.toString(),
                       ValidatorValues.mobile.maxLengh.toString()] }}
                     </div>
-                    <div *ngIf="!errors['required'] && !errors['maxlengh'] && !errors['minlength']">
+                    <!-- Docs/43 D1: the strict backend shape gets its own
+                      message instead of the generic invalid one -->
+                    <div *ngIf="errors['pattern']">
+                      {{ "global.validations.mobile" | translate }}
+                    </div>
+                    <div *ngIf="!errors['maxlengh'] && !errors['minlength'] && !errors['pattern']">
                       {{ "global.validations.invalid" | translate : ["register.labels.mobile"] }}
                     </div>
                   </ng-container>
