@@ -163,3 +163,47 @@ end-time) → تراکنش: stamp `ActivationDate`/`ExpirationDate`. وصل به
 
 پشتیبانی x-ui (D9)؛ ایمیل/پیام «فعال شد» پس از تصحیح؛ ستون وضعیت فعال‌سازی در گزارش
 تمدید ادمین.
+
+## ۶. لاگ تشخیصیِ sync (۲۰۲۶-۱۲-۱۱ — برای تست عملی TODO «گزینه first-auth روی میکروتیک ست نمی‌شود»)
+
+هر `SyncUserAndActive` ادمیتور User Manager حالا یک خط `Log.Information` می‌نویسد:
+
+```
+UserManager profile assignment: radius={server}, user={username}, profile={name}, starts-when={first-auth|assigned}, row={created|existing}
+```
+
+نام دقیق ردیف پروفایلی که کاربر به آن بسته می‌شود، مقدارِ خواسته‌شده‌ی `starts-when` و اینکه
+ردیفِ همان نام **جدید ساخته شده** یا **موجود پذیرفته شده** — چک‌براساس‌نامِ `CheckProfile`
+هرگز `starts-when` ردیف موجود را ترمیم نمی‌کند، پس `row=existing` در اولین خریدِ یک شکل
+یعنی ردیف هم‌نامِ ازپیش‌موجود پذیرفته شده و مقدار واقعی‌اش باید در print روتر دید
+(فرضیه‌ی H2 در بررسی TODO). مقایسه‌ی سمت روتر:
+
+```
+/user-manager/profile print detail without-paging where name~"-fa"
+/user-manager/user-profile print detail without-paging where user=<username>
+```
+
+(ترتیب `without-paging` قبل از `where` — Docs/25 §7.) تست unit
+`AccountRadiusTest.SyncUserAndActive_FirstAuthRenewal_SendsTheFaTwinAndLogsTheProfileRow`
+قرارداد wire را هم pin می‌کند: فرمان `/user-manager/profile/add` دوقلوی fa باید
+`=starts-when=first-auth` بفرستد و همان نام در خط لاگ ظاهر شود؛ دوقلوی `-as` پارامتر را
+نمی‌فرستد (tik4net مقدار default را در add حذف می‌کند — default روتر خودش assigned است).
+
+## ۷. ریشه‌ی TODO «first-auth روی میکروتیک ست نمی‌شود» — snapshot فاکتور (۲۰۲۶-۱۲-۱۱، رفع شد)
+
+لاگ ۲۰۲۶-۱۲-۱۱ ۱۴:۴۴ (`events-20261211.log:581`): خرید پلن fa (پلن ۶، پرچم ساعت ۱۴:۴۲
+ذخیره شده) → تسویه → `profile-ex30d-sp8M4M-as, starts-when=assigned, row=created`. ردیف
+فاکتور: همه‌ی ستون‌های `Quote*` پر **به‌جز** `QuoteStartsOnFirstAuth/QuoteActivationDeadlineDays`
+(NULL). ریشه: **`InvoiceRepository.Insert` و `ReadColumns` لیست‌های دست‌نویس ستون‌اند**
+(الگوی Docs/29/D8) و کامیت Docs/39 فقط entity/DB/application را wire کرد — دو ستون fa هرگز
+به هیچ‌کدام از دو لیست اضافه نشد. پس پرچم دوبار گم می‌شد: در INSERT نمی‌نشست و حتی اگر
+می‌نشست، خواندن تسویه (`ReadQuote` → `GetByCode` → `ReadColumns`) null می‌خواند؛
+`PurchaseLimits.From` → `Renewal.FirstAuth=0` → دوقلوی `-as`. تست یکپارچگی fa هم وجود نداشت
+(`Invoice_QuoteSnapshot_RoundTrips` برای burst گسترش یافته بود — Docs/37 — نه برای fa).
+
+رفع (همان روز): هر دو لیست در `InvoiceRepository` ستون‌های
+`QuoteStartsOnFirstAuth`/`QuoteActivationDeadlineDays` را گرفتند و
+`BillingP2Test.Invoice_QuoteSnapshot_RoundTrips` هر دو حالت را pin می‌کند (fa=true/۳۰
+برمی‌گردد؛ فاکتور بدون پرچم null می‌ماند → تسویه‌ی پلن عادی دست‌نخورده). فاکتورهای صادرشده
+قبل از رفع (مثل 10014) بدون fa تسویه شده‌اند — همان معنای legacy (D3)؛ اکانت ۷۶۸ پلن عادی
+۳۰روزه دارد و با یک خرید جدیدِ fa دوباره قابل تست است.

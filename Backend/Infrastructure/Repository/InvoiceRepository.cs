@@ -20,15 +20,18 @@ class InvoiceRepository(LocalDbContext context) : DapperRepository<InvoiceEntity
 
     public Task<int> Insert(InvoiceEntity invoice)
     {
-        // the quote snapshot (Docs/29) is written here once and never recomputed
+        // the quote snapshot (Docs/29) is written here once and never recomputed;
+        // the first-auth twin rides it too (Docs/39 D3)
         var sql = $"""
                    insert into {TableName} ({nameof(InvoiceEntity.Code)}, {nameof(InvoiceEntity.UserId)}, {nameof(InvoiceEntity.VpnAccountId)}, {nameof(InvoiceEntity.Kind)},
                                               {nameof(InvoiceEntity.Title)}, {nameof(InvoiceEntity.TotalPrice)}, {nameof(InvoiceEntity.WalletDeduction)},
                                               {nameof(InvoiceEntity.Payable)}, {nameof(InvoiceEntity.Action)}, {nameof(InvoiceEntity.Status)},
                                               {nameof(InvoiceEntity.PlanId)}, {nameof(InvoiceEntity.QuoteUsers)}, {nameof(InvoiceEntity.QuoteDays)},
-                                              {nameof(InvoiceEntity.QuoteTraffic)}, {nameof(InvoiceEntity.QuoteBandwidth)}, {nameof(InvoiceEntity.QuoteBandwidthBurst)}, {nameof(InvoiceEntity.ActorId)})
+                                              {nameof(InvoiceEntity.QuoteTraffic)}, {nameof(InvoiceEntity.QuoteBandwidth)}, {nameof(InvoiceEntity.QuoteBandwidthBurst)},
+                                              {nameof(InvoiceEntity.QuoteStartsOnFirstAuth)}, {nameof(InvoiceEntity.QuoteActivationDeadlineDays)}, {nameof(InvoiceEntity.ActorId)})
                    values (@code, @user_id, @vpn_account_id, @kind, @title, @total_price, @wallet_deduction, @payable, @action, @status,
-                           @plan_id, @quote_users, @quote_days, @quote_traffic, @quote_bandwidth, @quote_bandwidth_burst, @actor_id)
+                           @plan_id, @quote_users, @quote_days, @quote_traffic, @quote_bandwidth, @quote_bandwidth_burst,
+                           @quote_starts_on_first_auth, @quote_activation_deadline_days, @actor_id)
                    """;
 
         return ExecuteAsync(sql, new
@@ -49,6 +52,8 @@ class InvoiceRepository(LocalDbContext context) : DapperRepository<InvoiceEntity
             quote_traffic = invoice.QuoteTraffic,
             quote_bandwidth = invoice.QuoteBandwidth,
             quote_bandwidth_burst = invoice.QuoteBandwidthBurst,
+            quote_starts_on_first_auth = invoice.QuoteStartsOnFirstAuth,
+            quote_activation_deadline_days = invoice.QuoteActivationDeadlineDays,
             actor_id = invoice.ActorId,
         });
     }
@@ -61,25 +66,27 @@ class InvoiceRepository(LocalDbContext context) : DapperRepository<InvoiceEntity
     /// </summary>
     private static readonly string ReadColumns = $"""
                                                  i.{nameof(InvoiceEntity.Code)}
-                                               , i.{nameof(InvoiceEntity.UserId)}
-                                               , i.{nameof(InvoiceEntity.VpnAccountId)}
-                                               , i.{nameof(InvoiceEntity.Kind)}
-                                               , i.{nameof(InvoiceEntity.Title)}
-                                               , i.{nameof(InvoiceEntity.TotalPrice)}
-                                               , i.{nameof(InvoiceEntity.WalletDeduction)}
-                                               , i.{nameof(InvoiceEntity.Payable)}
-                                               , i.{nameof(InvoiceEntity.Action)}
-                                               , i.{nameof(InvoiceEntity.PlanId)}
-                                               , i.{nameof(InvoiceEntity.QuoteUsers)}
-                                               , i.{nameof(InvoiceEntity.QuoteDays)}
-                                               , i.{nameof(InvoiceEntity.QuoteTraffic)}
-                                                , i.{nameof(InvoiceEntity.QuoteBandwidth)}
-                                                , i.{nameof(InvoiceEntity.QuoteBandwidthBurst)}
-                                                , i.{nameof(InvoiceEntity.ActorId)}
-                                               , i.{nameof(InvoiceEntity.Status)}
-                                               , i.{nameof(InvoiceEntity.ReceiptAt)}
-                                               , i.{nameof(InvoiceEntity.Created)}
-                                               """;
+                                                 , i.{nameof(InvoiceEntity.UserId)}
+                                                 , i.{nameof(InvoiceEntity.VpnAccountId)}
+                                                 , i.{nameof(InvoiceEntity.Kind)}
+                                                 , i.{nameof(InvoiceEntity.Title)}
+                                                 , i.{nameof(InvoiceEntity.TotalPrice)}
+                                                 , i.{nameof(InvoiceEntity.WalletDeduction)}
+                                                 , i.{nameof(InvoiceEntity.Payable)}
+                                                 , i.{nameof(InvoiceEntity.Action)}
+                                                 , i.{nameof(InvoiceEntity.PlanId)}
+                                                 , i.{nameof(InvoiceEntity.QuoteUsers)}
+                                                 , i.{nameof(InvoiceEntity.QuoteDays)}
+                                                 , i.{nameof(InvoiceEntity.QuoteTraffic)}
+                                                 , i.{nameof(InvoiceEntity.QuoteBandwidth)}
+                                                 , i.{nameof(InvoiceEntity.QuoteBandwidthBurst)}
+                                                 , i.{nameof(InvoiceEntity.QuoteStartsOnFirstAuth)}
+                                                 , i.{nameof(InvoiceEntity.QuoteActivationDeadlineDays)}
+                                                 , i.{nameof(InvoiceEntity.ActorId)}
+                                                 , i.{nameof(InvoiceEntity.Status)}
+                                                 , i.{nameof(InvoiceEntity.ReceiptAt)}
+                                                 , i.{nameof(InvoiceEntity.Created)}
+                                                 """;
 
     public async Task<InvoiceEntity?> GetByCode(int code)
     {

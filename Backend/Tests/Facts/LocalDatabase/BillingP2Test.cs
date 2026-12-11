@@ -157,8 +157,10 @@ public class BillingP2Test : OutSourceLevelServiceInitializer
 
         // Docs/29: the quote is written once at issue time; NULL axes are
         // unlimited and must come back as NULL, never as 0. The burst twin
-        // rides the same snapshot (Docs/37) — an ordinary read must return
-        // it (ReadColumns), never null it out
+        // rides the same snapshot (Docs/37) and so does the first-auth twin
+        // (Docs/39 D3) — an ordinary read must return both (ReadColumns),
+        // never null them out: the settlement builds Renewal.FirstAuth from
+        // this column alone
         Assert.Equal(1, await invoice_repo.Insert(new InvoiceEntity
         {
             Code = code,
@@ -175,7 +177,24 @@ public class BillingP2Test : OutSourceLevelServiceInitializer
             QuoteTraffic = 50L * 1024 * 1024 * 1024,
             QuoteBandwidth = 40,
             QuoteBandwidthBurst = 80,
+            QuoteStartsOnFirstAuth = true,
+            QuoteActivationDeadlineDays = 30,
             ActorId = 99,
+        }));
+
+        var plain_code = await invoice_repo.GenerateNewInvoiceCode();
+
+        Assert.Equal(1, await invoice_repo.Insert(new InvoiceEntity
+        {
+            Code = plain_code,
+            UserId = user.Id,
+            Kind = InvoiceKind.Plan,
+            Title = "پلن بدون first-auth",
+            TotalPrice = 230,
+            Payable = 230,
+            Action = "Alphat",
+            Status = BalanceStatus.Pending,
+            PlanId = 1,
         }));
 
         var stored = (await invoice_repo.GetByCode(code))!;
@@ -187,7 +206,15 @@ public class BillingP2Test : OutSourceLevelServiceInitializer
         stored.QuoteTraffic.Should().Be(50L * 1024 * 1024 * 1024);
         stored.QuoteBandwidth.Should().Be(40);
         stored.QuoteBandwidthBurst.Should().Be(80);
+        stored.QuoteStartsOnFirstAuth.Should().BeTrue();
+        stored.QuoteActivationDeadlineDays.Should().Be((short?)30);
         stored.ActorId.Should().Be(99);
+
+        // an invoice issued without the flag (a non-fa plan, or one from
+        // before the snapshot carried it) settles as a normal assigned plan
+        var plain = (await invoice_repo.GetByCode(plain_code))!;
+        plain.QuoteStartsOnFirstAuth.Should().NotHaveValue();
+        plain.QuoteActivationDeadlineDays.Should().BeNull();
     }
 
     [Fact]
