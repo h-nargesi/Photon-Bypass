@@ -13,7 +13,7 @@ import {
 } from '@angular/material/autocomplete';
 import { provideNoopAnimations } from '@angular/platform-browser/animations';
 import { By } from '@angular/platform-browser';
-import { AccountRole, PanelUserStatus, PagedResult, UserRow } from '../../@models';
+import { PanelUserType, PanelUserStatus, PagedResult, UserRow } from '../../@models';
 import { API_BASE_URL } from '../../@services';
 import { UserPickerComponent } from './user-picker.component';
 
@@ -34,8 +34,9 @@ describe('UserPickerComponent (Docs/40)', () => {
   const row = (username: string, name?: string): UserRow => ({
     username,
     name,
-    role: AccountRole.User,
-    allowSelfService: true,
+    type: PanelUserType.Customer,
+    canRenew: true,
+    canCreateAccount: true,
     status: PanelUserStatus.Active,
     created: 0,
     createdTitle: '',
