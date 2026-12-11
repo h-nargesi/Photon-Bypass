@@ -9,15 +9,58 @@ class HistoryRepository(LocalDbContext context, Lazy<IPanelUserRepository> panel
 {
     public async Task<List<HistoryEntity>> GetHistory(int user_id, DateTime? from, DateTime? to)
     {
+        // newest first — the listing order of the all-records read (Docs/43 D5)
         var result = await FindAsync(statement => statement
             .Where($"""
                     {nameof(HistoryEntity.Target)} = @user_id
                         and (@from is null or {nameof(HistoryEntity.Created)} >= @from)
                         and (@to is null or {nameof(HistoryEntity.Created)} <= @to)
                     """)
+            .OrderBy($"{nameof(HistoryEntity.Id)} desc")
             .WithParameters(new { user_id, from, to }));
 
         return [.. result];
+    }
+
+    public async Task<(List<HistoryEntity> Rows, int TotalCount)> GetAllHistory(DateTime? from, DateTime? to, string? search, int page, int page_size)
+    {
+        // the join is part of the search contract (Docs/43 D4): the target
+        // user's username is a searchable column, and a row of a deactivated
+        // user stays visible here (no status filter, no GetActiveUser)
+        var where = $"""
+                     (@from is null or h.{nameof(HistoryEntity.Created)} >= @from)
+                         and (@to is null or h.{nameof(HistoryEntity.Created)} <= @to)
+                         and (@search is null
+                              or h.{nameof(HistoryEntity.Title)} like @search
+                              or h.{nameof(HistoryEntity.Description)} like @search
+                              or h.{nameof(HistoryEntity.Value)} like @search
+                              or pu.{nameof(PanelUserEntity.Username)} like @search)
+                     """;
+
+        var parameters = new { from, to, search = search == null ? null : $"%{search}%" };
+
+        var total = await ExecuteScalarAsync<int>(
+            $"""
+             select count(*)
+             from {TableName} h
+                 join {PanelUserRepository.TableName} pu on pu.{nameof(PanelUserEntity.Id)} = h.{nameof(HistoryEntity.Target)}
+             where {where}
+             """,
+            parameters);
+
+        var sql = $"""
+                   select h.*
+                   from {TableName} h
+                       join {PanelUserRepository.TableName} pu on pu.{nameof(PanelUserEntity.Id)} = h.{nameof(HistoryEntity.Target)}
+                   where {where}
+                   order by h.{nameof(HistoryEntity.Id)} desc
+                   offset @skip rows fetch next @take rows only
+                   """;
+
+        var rows = await QueryAsync<HistoryEntity>(sql,
+            new { from, to, parameters.search, skip = (page - 1) * page_size, take = page_size });
+
+        return ([.. rows], total);
     }
 
     public async Task<Dictionary<int, HistoryEntity>> GetLastByTitle(string title)

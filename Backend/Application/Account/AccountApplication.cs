@@ -1,4 +1,5 @@
 ﻿using PhotonBypass.Application.Account.Model;
+using PhotonBypass.Application.Model;
 using PhotonBypass.Domain;
 using PhotonBypass.Domain.Account;
 using PhotonBypass.Domain.Account.Business;
@@ -17,17 +18,22 @@ class AccountApplication(
     Lazy<IHistoryRepository> history_repo,
     Lazy<IWalletRepository> wallet_repo,
     Lazy<ITelegramLinkRepository> telegram_link_repo,
+    Lazy<ISelfServiceGuard> self_service_guard,
     Lazy<IJobContext> job_context)
     : IAccountApplication
 {
     /// <summary>Lifetime of a Telegram link code (D2: one-time, short-lived).</summary>
     private static readonly TimeSpan TelegramLinkLifetime = TimeSpan.FromMinutes(15);
 
+    /// <summary>Server page size of the admin all-records listing (Docs/43 D5).</summary>
+    private const int AllHistoryPageSize = 20;
+
     private IPanelUserRepository PanelUserRepo { get; } = panel_user_repo;
     private Lazy<IVpnAccountRepository> VpnAccountRepo { get; } = vpn_account_repo;
     private Lazy<IHistoryRepository> HistoryRepo { get; } = history_repo;
     private Lazy<IWalletRepository> WalletRepo { get; } = wallet_repo;
     private Lazy<ITelegramLinkRepository> TelegramLinkRepo { get; } = telegram_link_repo;
+    private Lazy<ISelfServiceGuard> SelfServiceGuard { get; } = self_service_guard;
     private Lazy<IJobContext> JobContext { get; } = job_context;
 
     public async Task<PanelUserEntity> GetActiveUser(string username)
@@ -223,6 +229,56 @@ class AccountApplication(
         });
 
         return ApiResult<IList<HistoryModel>>.Success([.. result]);
+    }
+
+    public async Task<ApiResult<PagedResult<HistoryModel>>> GetAllHistory(int page, DateTime? from, DateTime? to, string? search)
+    {
+        if (page < 1)
+        {
+            throw new UserException("شماره صفحه نامعتبر است!", $"Invalid all-history page: {page}");
+        }
+
+        var actor = await SelfServiceGuard.Value.ResolveActor();
+
+        if (!actor.Type.AtLeast(PanelUserType.Admin))
+        {
+            throw new UserException("مشاهده‌ی همه رکوردها فقط برای ادمین مجاز است!",
+                $"All-records history is admin-only (Docs/43 D2): actor={actor.Username}, type={actor.Type}", 403);
+        }
+
+        var (records, total) = await HistoryRepo.Value.GetAllHistory(from, to, search, page, AllHistoryPageSize);
+
+        // one batch resolves both the per-row target and the issuer names —
+        // deactivated users included (no status filter on the lookup)
+        var usernames = await PanelUserRepo.GetUsernamesByUserId(
+            records.Select(h => h.Target)
+                .Concat(records.Where(h => h.Issuer.HasValue).Select(h => h.Issuer!.Value)));
+
+        var result = records.Select(history => new HistoryModel
+        {
+            Category = history.Category,
+            Type = history.Type,
+            Description = history.Description,
+            EventTime = history.Created,
+            EventTimeTitle = history.Created.ToPersianString(),
+            Id = history.Id,
+            Issuer = history.Issuer.HasValue && usernames.TryGetValue(history.Issuer.Value, out var issuer)
+                ? issuer
+                : null,
+            // Target is FK-guaranteed to resolve; Issuer is nullable by design
+            Target = usernames[history.Target],
+            Title = history.Title,
+            Value = history.Value,
+            Price = history.Price,
+        });
+
+        return ApiResult<PagedResult<HistoryModel>>.Success(new PagedResult<HistoryModel>
+        {
+            Page = page,
+            PageSize = AllHistoryPageSize,
+            TotalCount = total,
+            Items = [.. result],
+        });
     }
 
     public async Task<ApiResult<TelegramLinkModel>> CreateTelegramLink(string target)
