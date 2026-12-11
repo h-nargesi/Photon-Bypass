@@ -84,6 +84,21 @@ public class AccountController(
         return SafeApiResult(result);
     }
 
+    /// <summary>
+    /// Admin all-records listing (Docs/43 D1/D2): every user's rows, server
+    /// paged, newest first, with an optional text search. The per-target
+    /// history endpoint above is untouched for users and on-behalf targets.
+    /// </summary>
+    [HttpGet("history/all")]
+    public async Task<ApiResult> GetAllHistory([FromQuery] HistoryRequest request, [FromQuery] int page = 1, [FromQuery] string? search = null)
+    {
+        await LoadJobContextAsync();
+
+        var result = await application.GetAllHistory(page, request?.FromDateTime, request?.ToDateTime, search);
+
+        return SafeApiResult(result);
+    }
+
     // telegram link flow (D2): the deep link is completed here because only
     // the host layer sees both the issued code and the bot username
     [HttpGet("telegram-link")]

@@ -4,7 +4,8 @@
         "from-date": "شروع",
         "to-date": "پایان",
         "filter": "فیلتر",
-        "filter-placeholder": "مثلا: ترافیک"
+        "filter-placeholder": "مثلا: ترافیک",
+        "issuer-system": "سیستم"
     },
     "category": {
         "Security": "امنیت",
@@ -13,7 +14,8 @@
         "Action": "عملیات"
     },
     "columns": {
-        "target": "صادر کننده",
+        "target": "کاربر",
+        "issuer": "صادر کننده",
         "event-time": "زمان",
         "category": "دسته",
         "title": "عنوان",

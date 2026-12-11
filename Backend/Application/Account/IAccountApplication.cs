@@ -1,4 +1,5 @@
 ﻿using PhotonBypass.Application.Account.Model;
+using PhotonBypass.Application.Model;
 using PhotonBypass.Domain.Account.Entity;
 using PhotonBypass.Domain.Account.Model;
 using PhotonBypass.Result;
@@ -22,6 +23,14 @@ public interface IAccountApplication
     Task<ApiResult> ChangePassword(PanelUserEntity? account, string password);
 
     Task<ApiResult<IList<HistoryModel>>> GetHistory(string target, DateTime? from, DateTime? to);
+
+    /// <summary>
+    /// Admin all-records listing (Docs/43): every user's history rows,
+    /// newest-first and server-paged, with an optional search over the row
+    /// text and the target user's username. Admin-only — a 403 UserException
+    /// for anyone below Admin on the type ladder.
+    /// </summary>
+    Task<ApiResult<PagedResult<HistoryModel>>> GetAllHistory(int page, DateTime? from, DateTime? to, string? search);
 
     /// <summary>
     /// D2: issues a one-time Telegram link code (15 min) for the target

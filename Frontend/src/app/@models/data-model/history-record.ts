@@ -1,6 +1,7 @@
 export interface HistoryRecord {
   id: number;
   target: string;
+  issuer?: string;
   eventTime: number;
   eventTimeTitle: string;
   title: string;

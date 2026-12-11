@@ -1,6 +1,7 @@
 ﻿using FluentAssertions;
 using PhotonBypass.Application.Account;
 using PhotonBypass.Domain;
+using PhotonBypass.Domain.Account.Entity;
 using PhotonBypass.Domain.Account.Model;
 using PhotonBypass.ErrorHandler;
 using PhotonBypass.Test.Initializer;
@@ -285,5 +286,140 @@ public class AccountAppTest : UnitLevelServiceInitializer
 
         Assert.Equal(2, result.Code / 100);
         account_repo_moq.Data["User99"].TelegramChatId.Should().BeNull();
+    }
+
+    [Fact]
+    public async Task GetAllHistory_IsAdminOnly()
+    {
+        using var scope = App.Services.CreateScope();
+        var provider = scope.ServiceProvider;
+        var account_app = provider.GetRequiredService<IAccountApplication>();
+        var account_moq = provider.GetRequiredService<PanelUserRepositoryMoq>();
+        var history_moq = provider.GetRequiredService<HistoryRepositoryMoq>();
+
+        history_moq.Data.Add(new HistoryEntity
+        {
+            Id = 1,
+            Target = account_moq.Data["User2"].Id,
+            Category = EventCategory.Security,
+            Type = EventType.Information,
+            Title = "امنیت",
+        });
+
+        // a plain customer (Docs/43 D2)
+        provider.GetRequiredService<IJobContext>().InjectJobContext(4, "User4", "User4");
+        (await Assert.ThrowsAsync<UserException>(() => account_app.GetAllHistory(1, null, null, null)))
+            .HttpCode.Should().Be(403);
+
+        // a manager is below the admin rung as well
+        account_moq.Data["User5"].Type = PanelUserType.Manager;
+        provider.GetRequiredService<IJobContext>().InjectJobContext(5, "User5", "User5");
+        (await Assert.ThrowsAsync<UserException>(() => account_app.GetAllHistory(1, null, null, null)))
+            .HttpCode.Should().Be(403);
+
+        // the admin passes
+        account_moq.Data["User99"].Type = PanelUserType.Admin;
+        provider.GetRequiredService<IJobContext>().InjectJobContext(99, "User99", "User99");
+        (await account_app.GetAllHistory(1, null, null, null)).Code.Should().Be(200);
+
+        // page validation mirrors the wallet history (Docs/43 D5)
+        await Assert.ThrowsAsync<UserException>(() => account_app.GetAllHistory(0, null, null, null));
+    }
+
+    [Fact]
+    public async Task GetAllHistory_ReturnsEveryUsersRowsWithPerRowTargetAndIssuerNames()
+    {
+        using var scope = App.Services.CreateScope();
+        var provider = scope.ServiceProvider;
+        var account_app = provider.GetRequiredService<IAccountApplication>();
+        var account_moq = provider.GetRequiredService<PanelUserRepositoryMoq>();
+        var history_moq = provider.GetRequiredService<HistoryRepositoryMoq>();
+
+        account_moq.Data["User99"].Type = PanelUserType.Admin;
+        provider.GetRequiredService<IJobContext>().InjectJobContext(99, "User99", "User99");
+
+        var admin_id = account_moq.Data["User99"].Id;
+        var user_id = account_moq.Data["User2"].Id;
+        var inactive_id = account_moq.Data["InactiveUser7"].Id;
+
+        history_moq.Data.AddRange(
+        [
+            // a row issued by the admin on User2's behalf
+            new HistoryEntity
+            {
+                Id = 1,
+                Target = user_id,
+                Issuer = admin_id,
+                Category = EventCategory.Transaction,
+                Type = EventType.Information,
+                Title = "مالی",
+                Description = "رسید ثبت شد.",
+            },
+            // a system row (no issuer) of a deactivated user — stays visible (Docs/43 D2)
+            new HistoryEntity
+            {
+                Id = 2,
+                Target = inactive_id,
+                Category = EventCategory.Security,
+                Type = EventType.Information,
+                Title = "امنیت",
+            },
+        ]);
+
+        var result = await account_app.GetAllHistory(1, null, null, null);
+
+        Assert.Equal(2, result.Code / 100);
+        var page = result.Data!;
+        Assert.Equal(1, page.Page);
+        Assert.Equal(20, page.PageSize);
+        Assert.Equal(2, page.TotalCount);
+
+        // newest first (Id desc), with the row's own target and issuer
+        var newest = page.Items[0];
+        newest.Target.Should().Be("InactiveUser7");
+        newest.Issuer.Should().BeNull();
+
+        var oldest = page.Items[1];
+        oldest.Target.Should().Be("User2");
+        oldest.Issuer.Should().Be("User99");
+        oldest.Description.Should().Be("رسید ثبت شد.");
+    }
+
+    [Fact]
+    public async Task GetAllHistory_PagesNewestFirstAndAppliesTheSearch()
+    {
+        using var scope = App.Services.CreateScope();
+        var provider = scope.ServiceProvider;
+        var account_app = provider.GetRequiredService<IAccountApplication>();
+        var account_moq = provider.GetRequiredService<PanelUserRepositoryMoq>();
+        var history_moq = provider.GetRequiredService<HistoryRepositoryMoq>();
+
+        account_moq.Data["User99"].Type = PanelUserType.Admin;
+        provider.GetRequiredService<IJobContext>().InjectJobContext(99, "User99", "User99");
+
+        // 25 rows: 24 ordinary + one carrying the searchable token
+        history_moq.Data.AddRange(Enumerable.Range(1, 25).Select(i => new HistoryEntity
+        {
+            Id = i,
+            Target = account_moq.Data["User2"].Id,
+            Category = EventCategory.Action,
+            Type = EventType.Information,
+            Title = i == 25 ? "عملیات ویژه" : "عملیات",
+        }));
+
+        var first = (await account_app.GetAllHistory(1, null, null, null)).Data!;
+        first.Items.Should().HaveCount(20);
+        first.TotalCount.Should().Be(25);
+        // Id desc: row 25 is the first of the first page
+        first.Items[0].Id.Should().Be(25);
+
+        var second = (await account_app.GetAllHistory(2, null, null, null)).Data!;
+        second.Items.Should().HaveCount(5);
+        second.Items[0].Id.Should().Be(5);
+
+        // the search narrows the listing to the matching row (Docs/43 D4)
+        var searched = (await account_app.GetAllHistory(1, null, null, "ویژه")).Data!;
+        searched.TotalCount.Should().Be(1);
+        searched.Items.Single().Id.Should().Be(25);
     }
 }
