@@ -40,6 +40,7 @@ import {
 } from '../../@models';
 import {
   SummaryEntry,
+  MobileValidators,
   TranslationPipe,
   TranslationService,
   UserService,
@@ -109,19 +110,19 @@ export class UserDetailModalComponent {
   private current_row?: UserRow;
 
   constructor(form_builder: FormBuilder) {
-    this.form = form_builder.group({
-      firstname: ['', [Validators.maxLength(15)]],
-      lastname: ['', [Validators.maxLength(15)]],
-      email: ['', [Validators.required, Validators.email]],
-      mobile: [
-        '',
-        [
-          Validators.minLength(5),
-          Validators.maxLength(16),
-          Validators.pattern('^\\+?\\d+$'),
-        ],
-      ],
-    });
+    this.form = form_builder.group(
+      {
+        firstname: ['', [Validators.maxLength(15)]],
+        lastname: ['', [Validators.maxLength(15)]],
+        // email is no longer unconditionally required — the group validator
+        // mirrors the backend rule «ایمیل یا موبایل» (Docs/43 D4)
+        email: ['', [Validators.email]],
+        // the strict backend mobile shape (Docs/43 D1); the exact length the
+        // pattern enforces makes the old min/max bounds redundant
+        mobile: ['', [Validators.pattern(MobileValidators.Pattern)]],
+      },
+      { validators: [MobileValidators.emailOrMobile] },
+    );
   }
 
   /// A pristine form follows the row (the list reloads under an open card
@@ -133,6 +134,11 @@ export class UserDetailModalComponent {
     if (row && this.form.pristine) {
       this.submitted = false;
       this.form.reset(this.profileOf(row));
+      // Docs/43 D3: a stored non-conforming value (migrated data) would keep
+      // the save button disabled with no explanation — touching the controls
+      // makes the field feedback visible from the moment the card opens.
+      // Touched is not dirty: the canSave gate is unchanged.
+      if (this.form.invalid) this.form.markAllAsTouched();
     }
   }
 
@@ -218,6 +224,22 @@ export class UserDetailModalComponent {
     );
   }
 
+  /// Blur of the mobile field: the Persian/pasted shape becomes the wire
+  /// shape before save is ever pressed (Docs/43 D1).
+  normalizeMobile(): void {
+    MobileValidators.normalizeControl(this.form.controls['mobile']);
+  }
+
+  /// The email feedback text: the pair rule («ایمیل یا موبایل») when both
+  /// fields are empty, the plain invalid message otherwise (Docs/43 D4).
+  get emailFeedback(): string {
+    return this.form.controls['email'].hasError('emailOrMobile')
+      ? TranslationService.translate('global.validations.email-or-mobile')
+      : TranslationService.translate('global.validations.invalid', [
+          'management.users.fields.email',
+        ]);
+  }
+
   /// Docs/22 D12: a deactivated user cannot act on the portal.
   emitOnBehalf(): void {
     if (this.row && !this.readonly && !this.busy) this.onBehalf.emit(this.row);
@@ -231,6 +253,9 @@ export class UserDetailModalComponent {
 
   save(): void {
     this.submitted = true;
+    // a Persian-digit or pasted mobile is normalized before the guard so a
+    // valid number is never silently refused (Docs/43 D1)
+    this.normalizeMobile();
     if (!this.canSave || !this.row) return;
 
     const value = this.form.value;
@@ -247,14 +272,22 @@ export class UserDetailModalComponent {
     };
 
     this.saving = true;
-    this.register_service.edit(model, this.row.username).subscribe((result) => {
-      this.saving = false;
-      if (result.status() !== ResultStatus.success) return;
+    this.register_service.edit(model, this.row.username).subscribe({
+      next: (result) => {
+        this.saving = false;
+        if (result.status() !== ResultStatus.success) return;
 
-      // the parent reloads the list: the refreshed row re-patches the form
-      // (server normalization, reset validity flags) and the card stays open
-      this.form.markAsPristine();
-      this.saved.emit();
+        // the parent reloads the list: the refreshed row re-patches the form
+        // (server normalization, reset validity flags) and the card stays open
+        this.form.markAsPristine();
+        this.saved.emit();
+      },
+      // Docs/43 D5: a pipeline error must never leave `saving` stuck true —
+      // the save button guards on it
+      error: (error: unknown) => {
+        console.error(error);
+        this.saving = false;
+      },
     });
   }
 

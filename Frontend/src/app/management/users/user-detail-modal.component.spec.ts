@@ -3,6 +3,7 @@ import { HttpTestingController, provideHttpClientTesting } from '@angular/common
 import { ComponentFixture, TestBed } from '@angular/core/testing';
 import { provideNoopAnimations } from '@angular/platform-browser/animations';
 import { provideRouter } from '@angular/router';
+import { throwError } from 'rxjs';
 import {
   PanelUserType,
   PanelUserStatus,
@@ -11,6 +12,7 @@ import {
   VpnAccountStatus,
 } from '../../@models';
 import { API_BASE_URL, UserService } from '../../@services';
+import { RegisterService } from '../../register/register.service';
 import { MenuItem } from './menu-item';
 import { UserDetailModalComponent } from './user-detail-modal.component';
 
@@ -186,6 +188,70 @@ describe('UserDetailModalComponent (IDEAS 5 D7 — the user card)', () => {
 
     expect(component.submitted).toBeTrue();
     http.expectNone(req => req.method === 'POST');
+  });
+
+  // --- Docs/43: the silent-refusal fix of TODO.md:29 ---
+
+  it('a stored non-conforming mobile shows its feedback on open and keeps save disabled (Docs/43 D3)', () => {
+    open(row({ mobile: '+98 912 345' }));
+    fixture.detectChanges();
+
+    // the controls are touched on the invalid patch, so the field says why
+    // the button is dead — the exact silence the reported bug was about
+    expect(component.canSave).toBeFalse();
+    expect(element().textContent).toContain('شماره موبایل');
+    http.expectNone(req => req.method === 'POST');
+  });
+
+  it('fixing the stored mobile enables save and posts the edit (Docs/43 D3)', async () => {
+    await primeUser(false);
+    open(row({ mobile: '+98 912 345' }));
+    fixture.detectChanges();
+
+    component.form.controls['mobile'].setValue('09125157305');
+    component.form.markAsDirty();
+    component.save();
+
+    const request = http.expectOne(
+      req => req.method === 'POST' && req.url === '/api/account/edit-user?target=sub1',
+    );
+    expect(request.request.body['mobile']).toBe('09125157305');
+    request.flush({ code: 200, message: 'ذخیره شد' }, { status: 200, statusText: 'OK' });
+
+    expect(component.saving).toBeFalse();
+  });
+
+  it('a mobile-only row (no email) is savable — the backend pair rule (Docs/43 D4)', async () => {
+    await primeUser(false);
+    open(row({ email: undefined }));
+    fixture.detectChanges();
+
+    component.form.controls['firstname'].setValue('Edited');
+    component.form.markAsDirty();
+    component.save();
+
+    const request = http.expectOne(
+      req => req.method === 'POST' && req.url === '/api/account/edit-user?target=sub1',
+    );
+    expect(request.request.body['email']).toBe('');
+    expect(request.request.body['mobile']).toBe('+989120000001');
+    request.flush({ code: 200, message: 'ذخیره شد' }, { status: 200, statusText: 'OK' });
+  });
+
+  it('a pipeline error resets the saving flag (Docs/43 D5)', async () => {
+    await primeUser(false);
+    open(row());
+
+    component.form.controls['firstname'].setValue('Edited');
+    component.form.markAsDirty();
+
+    const service = TestBed.inject(RegisterService);
+    spyOn(service, 'edit').and.returnValue(
+      throwError(() => new Error('message-handler chain failure')),
+    );
+
+    component.save();
+    expect(component.saving).toBeFalse();
   });
 
   it('is read-only for a deactivated user (the endpoint refuses inactive targets)', () => {
