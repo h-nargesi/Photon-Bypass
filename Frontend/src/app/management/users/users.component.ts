@@ -60,6 +60,7 @@ import {
 } from '../../@models';
 import {
   MessageService,
+  MobileValidators,
   PasswordValidators,
   TranslationPipe,
   TranslationService,
@@ -407,6 +408,9 @@ export class UsersComponent implements OnInit {
 
   submitCreate(): void {
     this.create_submitted = true;
+    // a Persian-digit or pasted mobile is normalized before the guard so a
+    // valid number is never silently refused (Docs/43 D1)
+    MobileValidators.normalizeControl(this.create_form.controls['mobile']);
     if (this.create_form.invalid || this.busy) return;
 
     const value = this.create_form.value;
@@ -427,16 +431,35 @@ export class UsersComponent implements OnInit {
     }
 
     this.busy = true;
-    this.service.create(model).subscribe((result) => {
-      this.busy = false;
-      if (result.status() !== ResultStatus.success) return;
+    this.service.create(model).subscribe({
+      next: (result) => {
+        this.busy = false;
+        if (result.status() !== ResultStatus.success) return;
 
-      this.create_visible = false;
-      // refresh the cached target-area so the new subordinate is reachable
-      // for on-behalf actions in this session (cache fills on next user())
-      this.user_service.reload();
-      this.applySearch();
+        this.create_visible = false;
+        // refresh the cached target-area so the new subordinate is reachable
+        // for on-behalf actions in this session (cache fills on next user())
+        this.user_service.reload();
+        this.applySearch();
+      },
+      error: (error: unknown) => this.onActionFailed(error),
     });
+  }
+
+  /// Blur of the mobile field: the Persian/pasted shape becomes the wire
+  /// shape before submit is ever pressed (Docs/43 D1).
+  normalizeMobile(): void {
+    MobileValidators.normalizeControl(this.create_form.controls['mobile']);
+  }
+
+  /// The email feedback text: the pair rule («ایمیل یا موبایل») when both
+  /// fields are empty, the plain invalid message otherwise (Docs/43 D4).
+  get emailFeedback(): string {
+    return this.create_form.controls['email'].hasError('emailOrMobile')
+      ? this.translation.translate('global.validations.email-or-mobile')
+      : this.translation.translate('global.validations.invalid', [
+          'management.users.fields.email',
+        ]);
   }
 
   isInvalid(name: string): boolean {
@@ -470,12 +493,15 @@ export class UsersComponent implements OnInit {
     }
 
     this.busy = true;
-    this.service.setPassword(this.selected.username, password).subscribe((result) => {
-      this.busy = false;
-      if (result.status() !== ResultStatus.success) return;
+    this.service.setPassword(this.selected.username, password).subscribe({
+      next: (result) => {
+        this.busy = false;
+        if (result.status() !== ResultStatus.success) return;
 
-      this.password_visible = false;
-      this.new_password = undefined;
+        this.password_visible = false;
+        this.new_password = undefined;
+      },
+      error: (error: unknown) => this.onActionFailed(error),
     });
   }
 
@@ -498,12 +524,15 @@ export class UsersComponent implements OnInit {
     if (!this.selected || this.busy) return;
 
     this.busy = true;
-    this.service.setType(this.selected.username, this.new_type).subscribe((result) => {
-      this.busy = false;
-      if (result.status() !== ResultStatus.success) return;
+    this.service.setType(this.selected.username, this.new_type).subscribe({
+      next: (result) => {
+        this.busy = false;
+        if (result.status() !== ResultStatus.success) return;
 
-      this.type_visible = false;
-      this.load();
+        this.type_visible = false;
+        this.load();
+      },
+      error: (error: unknown) => this.onActionFailed(error),
     });
   }
 
@@ -521,12 +550,15 @@ export class UsersComponent implements OnInit {
     this.busy = true;
     this.service
       .setOwner(this.selected.username, this.new_owner?.trim() || null)
-      .subscribe((result) => {
-        this.busy = false;
-        if (result.status() !== ResultStatus.success) return;
+      .subscribe({
+        next: (result) => {
+          this.busy = false;
+          if (result.status() !== ResultStatus.success) return;
 
-        this.owner_visible = false;
-        this.load();
+          this.owner_visible = false;
+          this.load();
+        },
+        error: (error: unknown) => this.onActionFailed(error),
       });
   }
 
@@ -554,12 +586,15 @@ export class UsersComponent implements OnInit {
     }
 
     this.busy = true;
-    this.service.setPrefix(this.selected.username, prefix || null).subscribe((result) => {
-      this.busy = false;
-      if (result.status() !== ResultStatus.success) return;
+    this.service.setPrefix(this.selected.username, prefix || null).subscribe({
+      next: (result) => {
+        this.busy = false;
+        if (result.status() !== ResultStatus.success) return;
 
-      this.prefix_visible = false;
-      this.load();
+        this.prefix_visible = false;
+        this.load();
+      },
+      error: (error: unknown) => this.onActionFailed(error),
     });
   }
 
@@ -576,12 +611,15 @@ export class UsersComponent implements OnInit {
     if (!this.selected || this.busy || !this.new_group_id) return;
 
     this.busy = true;
-    this.service.setGroup(this.selected.username, this.new_group_id).subscribe((result) => {
-      this.busy = false;
-      if (result.status() !== ResultStatus.success) return;
+    this.service.setGroup(this.selected.username, this.new_group_id).subscribe({
+      next: (result) => {
+        this.busy = false;
+        if (result.status() !== ResultStatus.success) return;
 
-      this.group_visible = false;
-      this.load();
+        this.group_visible = false;
+        this.load();
+      },
+      error: (error: unknown) => this.onActionFailed(error),
     });
   }
 
@@ -614,21 +652,27 @@ export class UsersComponent implements OnInit {
       ? VpnAccountStatus.Active
       : VpnAccountStatus.Suspended;
 
-    this.service.setAccountStatus(account.id, next).subscribe((result) => {
-      this.busy = false;
-      if (result.status() !== ResultStatus.success) return;
+    this.service.setAccountStatus(account.id, next).subscribe({
+      next: (result) => {
+        this.busy = false;
+        if (result.status() !== ResultStatus.success) return;
 
-      this.load();
+        this.load();
+      },
+      error: (error: unknown) => this.onActionFailed(error),
     });
   }
 
   private setStatus(row: UserRow, status: PanelUserStatus): void {
     this.busy = true;
-    this.service.setStatus(row.username, status).subscribe((result) => {
-      this.busy = false;
-      if (result.status() !== ResultStatus.success) return;
+    this.service.setStatus(row.username, status).subscribe({
+      next: (result) => {
+        this.busy = false;
+        if (result.status() !== ResultStatus.success) return;
 
-      this.load();
+        this.load();
+      },
+      error: (error: unknown) => this.onActionFailed(error),
     });
   }
 
@@ -654,29 +698,42 @@ export class UsersComponent implements OnInit {
   }
 
   private buildCreateForm(form_builder: FormBuilder): FormGroup {
-    return form_builder.group({
-      username: [
-        '',
-        [
-          Validators.required,
-          Validators.minLength(5),
-          Validators.maxLength(32),
-          Validators.pattern('^[a-zA-Z][_\\-\\.a-zA-Z0-9]+$'),
+    return form_builder.group(
+      {
+        username: [
+          '',
+          [
+            Validators.required,
+            Validators.minLength(5),
+            Validators.maxLength(32),
+            Validators.pattern('^[a-zA-Z][_\\-\\.a-zA-Z0-9]+$'),
+          ],
         ],
-      ],
-      password: [
-        '',
-        [
-          Validators.required,
-          Validators.minLength(8),
-          Validators.maxLength(48),
-          Validators.pattern(PasswordValidators.ValidationPattern),
+        password: [
+          '',
+          [
+            Validators.required,
+            Validators.minLength(8),
+            Validators.maxLength(48),
+            Validators.pattern(PasswordValidators.ValidationPattern),
+          ],
         ],
-      ],
-      email: ['', [Validators.required, Validators.email]],
-      mobile: ['', [Validators.pattern('^\\+?\\d+$')]],
-      firstname: [''],
-      lastname: [''],
-    });
+        // email is no longer unconditionally required — the group validator
+        // mirrors the backend rule «ایمیل یا موبایل» (Docs/43 D4)
+        email: ['', [Validators.email]],
+        mobile: ['', [Validators.pattern(MobileValidators.Pattern)]],
+        firstname: [''],
+        lastname: [''],
+      },
+      { validators: [MobileValidators.emailOrMobile] },
+    );
+  }
+
+  /// A pipeline error (the message-handler chain) must never leave `busy`
+  /// stuck true — every action and button of this page guards on it
+  /// (Docs/43 D5).
+  private onActionFailed(error: unknown): void {
+    console.error(error);
+    this.busy = false;
   }
 }
