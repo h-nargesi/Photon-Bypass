@@ -16,6 +16,9 @@ using PhotonBypass.Test.Mock.MockLocalRepository;
 using PhotonBypass.Test.Mock.MockServerBridge;
 using PhotonBypass.Test.Mock.MockXuiPanel;
 using PhotonBypass.Xui.WebService;
+using Serilog;
+using Serilog.Core;
+using Serilog.Events;
 using tik4net;
 
 namespace PhotonBypass.Test.Facts.Radius;
@@ -73,6 +76,9 @@ public class AccountRadiusTest : UnitLevelServiceInitializer
         profile.Parameters.Should().Contain(p => p.Name == "name" && p.Value == "profile-tr25G-ex120d-as");
         profile.Parameters.Should().Contain(p => p.Name == "validity" && p.Value == "120d 00:00:00");
         profile.Parameters.Should().Contain(p => p.Name == "name-for-users" && p.Value == "25 Gigabytes 120 Days");
+        // the assigned twin sends no starts-when: tik4net drops the default
+        // value, so the router default (assigned) applies
+        profile.Parameters.Should().NotContain(p => p.Name == "starts-when");
 
         var assignment = executed.ElementAt(2);
         assignment.Parameters.Should().Contain(p => p.Name == "profile" && p.Value == "profile-tr25G-ex120d-as");
@@ -81,6 +87,67 @@ public class AccountRadiusTest : UnitLevelServiceInitializer
         var user_profile = executed.ElementAt(3);
         user_profile.Parameters.Should().Contain(p => p.Name == "user" && p.Value == "User3");
         user_profile.Parameters.Should().Contain(p => p.Name == "profile" && p.Value == "profile-tr25G-ex120d-as");
+    }
+
+    [Fact]
+    public async Task SyncUserAndActive_FirstAuthRenewal_SendsTheFaTwinAndLogsTheProfileRow()
+    {
+        using var scope = App.Services.CreateScope();
+        var account_radius = scope.ServiceProvider.GetRequiredService<IAccountRadiusSyncService>();
+        var tik4_net_moq = scope.ServiceProvider.GetRequiredService<Tik4NetHandlerMoq>();
+
+        var account = new VpnAccountEntity
+        {
+            Id = 3,
+            RealmId = 3,
+            Username = "User3",
+            VpnPassword = "VpnPassword",
+        };
+
+        var renewal = new RenewalEntity
+        {
+            VpnAccountId = 3,
+            SimultaneousUser = 1,
+            TimeLimitInDays = 120,
+            TrafficLimit = 25L * 1024 * 1024 * 1024,
+            FirstAuth = true,
+        };
+
+        var executed = new ConcurrentQueue<(string Command, List<ITikCommandParameter> Parameters)>();
+        tik4_net_moq.OnExecute += (command_text, parameters) =>
+            executed.Enqueue((command_text, parameters));
+
+        var logged = new List<string>();
+        var original_logger = Log.Logger;
+        Log.Logger = new LoggerConfiguration().WriteTo.Sink(new StringListSink(logged)).CreateLogger();
+
+        try
+        {
+            await account_radius.SyncUserAndActive(account, renewal);
+        }
+        finally
+        {
+            Log.Logger = original_logger;
+        }
+
+        // the fa twin's wire contract (Docs/39 D4): the profile add carries its
+        // own -fa name and starts-when=first-auth — what the router's profile
+        // print must answer on the live check of the Mikrotik TODO
+        var profile_add = executed.Single(entry => entry.Command == "/user-manager/profile/add");
+        profile_add.Parameters.Should().Contain(p => p.Name == "name" && p.Value == "profile-tr25G-ex120d-fa");
+        profile_add.Parameters.Should().Contain(p => p.Name == "starts-when" && p.Value == "first-auth");
+
+        var user_profile_add = executed.Single(entry => entry.Command == "/user-manager/user-profile/add");
+        user_profile_add.Parameters.Should().Contain(p => p.Name == "user" && p.Value == "User3");
+        user_profile_add.Parameters.Should().Contain(p => p.Name == "profile" && p.Value == "profile-tr25G-ex120d-fa");
+
+        // the diagnostic log line the live check reads: same profile name,
+        // the intended starts-when, and whether the row was created or adopted
+        logged.Should().Contain(message =>
+            message.Contains("User3") &&
+            message.Contains("profile-tr25G-ex120d-fa") &&
+            message.Contains("first-auth") &&
+            message.Contains("created"));
     }
 
     [Fact]
@@ -345,5 +412,17 @@ public class AccountRadiusTest : UnitLevelServiceInitializer
             DomainName = $"xui{id}.photon-bypass.com",
             Features = ServerFeature.Xui | ServerFeature.V2ray,
         };
+    }
+
+    /// <summary>Captures the rendered messages of the swapped-in test logger.</summary>
+    private sealed class StringListSink(List<string> messages) : ILogEventSink
+    {
+        public void Emit(LogEvent log_event)
+        {
+            lock (messages)
+            {
+                messages.Add(log_event.RenderMessage());
+            }
+        }
     }
 }

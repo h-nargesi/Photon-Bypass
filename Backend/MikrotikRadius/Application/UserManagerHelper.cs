@@ -62,11 +62,24 @@ public static class UserManagerHelper
         return false;
     }
 
-    public static string CheckProfile(this ITikConnection connection, int? days, long? traffic, int? rate, int? burst, bool first_auth)
+    /// <summary>
+    /// Returns the profile name for the given axes, creating the row when the
+    /// router does not have it. <paramref name="row_existed"/> tells the caller
+    /// whether a same-named row was adopted instead of created — the sync log
+    /// relies on it (an adopted row is never verified for its starts-when).
+    /// </summary>
+    public static string CheckProfile(this ITikConnection connection, int? days, long? traffic, int? rate, int? burst, bool first_auth,
+        out bool row_existed)
     {
-        if (connection.GetProfile(days, traffic, rate, burst, first_auth, out var profile)) return profile.Name;
+        if (connection.GetProfile(days, traffic, rate, burst, first_auth, out var profile))
+        {
+            row_existed = true;
+            return profile.Name;
+        }
 
         connection.Save(profile);
+
+        row_existed = false;
 
         return profile.Name;
     }

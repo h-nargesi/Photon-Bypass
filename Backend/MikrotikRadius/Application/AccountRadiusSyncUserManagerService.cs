@@ -6,6 +6,7 @@ using PhotonBypass.Mikrotik.Radius.Model;
 using PhotonBypass.ServerBridge;
 using PhotonBypass.ServerBridge.Services;
 using PhotonBypass.ServerBridge.Tik4net;
+using Log = Serilog.Log;
 using tik4net.Objects;
 
 namespace PhotonBypass.Mikrotik.Radius.Application;
@@ -152,7 +153,17 @@ public class AccountRadiusSyncUserManagerService(ITik4NetHandler handler, Resour
             // check profile (just by name) — the first-auth twin carries its own
             // name and starts-when (Docs/39 D4)
             profile_name = connection.CheckProfile(renewal.TimeLimitInDays, renewal.TrafficLimit,
-                renewal.RateLimitInMeg, renewal.RateLimitBurstInMeg, renewal.FirstAuth);
+                renewal.RateLimitInMeg, renewal.RateLimitBurstInMeg, renewal.FirstAuth, out var row_existed);
+
+            // the live check of TODO.md ("first-auth is not set on Mikrotik"):
+            // the exact profile row this user is bound to, to compare against
+            // the router's /user-manager/profile print — "existing" on the
+            // first purchase of a shape means a same-named row was adopted
+            // without its starts-when ever being verified
+            Log.Information("UserManager profile assignment: radius={0}, user={1}, profile={2}, starts-when={3}, row={4}",
+                radius.Name, account.Username, profile_name,
+                renewal.FirstAuth ? "first-auth" : "assigned",
+                row_existed ? "existing" : "created");
 
             // check profile-limitation assignment (just by name)
             connection.CheckLimitationAssignment(profile_name, limitation_names);
