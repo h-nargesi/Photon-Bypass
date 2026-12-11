@@ -146,6 +146,7 @@ describe('UserSelectorModalComponent', () => {
               type: 1,
               canRenew: true,
               canCreateAccount: false,
+              accountPrefix: 'far',
               status: 0,
               created: 1700000000000,
               createdTitle: '۱۴۰۲',
@@ -166,6 +167,9 @@ describe('UserSelectorModalComponent', () => {
 
     // outside the targetArea, yet selected — the admin bypass (Docs/20 step 22)
     expect(user_service.targetName).toBe('far-user');
+    // Docs/44: the picked target carries its account prefix — the
+    // on-behalf first-purchase form renders it as its prepend
+    expect(user_service.targetUser?.accountPrefix).toBe('far');
     expect(component.visible).toBeFalse();
 
     http.expectOne(

@@ -42,4 +42,7 @@ public class PlanInfoModel
     public bool? SupportsPasswordChange { get; init; }
 
     public bool? SupportsCredentialRotation { get; init; }
+
+    /// <summary>True when the account's data plane can sync its usage on demand — the dashboard's refresh action (Docs/43 D2).</summary>
+    public bool? SupportsTrafficRefresh { get; init; }
 }

@@ -13,4 +13,10 @@ public class DataPlaneInfoModel
     /// automatic UUID rotation (Docs/16 D4) instead of a password change.
     /// </summary>
     public bool SupportsCredentialRotation { get; init; }
+
+    /// <summary>
+    /// True when the realm's data plane can sync one account's usage on demand
+    /// (Docs/43 D4): the dashboard offers the refresh action by this flag alone.
+    /// </summary>
+    public bool SupportsTrafficRefresh { get; init; }
 }

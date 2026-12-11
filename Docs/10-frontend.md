@@ -77,6 +77,7 @@ flowchart LR
 - `@models/` — `api-result`, `user-info`, `user-plan-info`, `traffic-data`, `history-record`, `connection-state`, `prices`, `basics`, `data-model`, `meta-model`.
 - `@icons/` — آیکن‌های CoreUI.
 - داشبورد (`dashboard/`): گرید = سه باند صریح در یک `c-row.g-4` — باند بالایی (`c-col xs="12"` > `c-row g-4` > کارت پشتیبانی اختیاری + ویجت پلن)، «اتصال‌ها | اکانت» (`lg=6` هرکدام) و نمودار. هر باند مستقل ۱۲ ستون را پر می‌کند؛ کارت شرطی هرگز نباید در جریان تختِ باند بعدی بنشیند (Docs/14 L18).
+- ویجت پلن داشبورد (Docs/43 D2): کنار دکمه‌ی تمدید، دکمه‌ی «به‌روزرسانی مصرف» (`dashboard.balance.refresh`) که فقط برای اکانت انتخاب‌شده `POST /api/plan/refresh-plan-state` را می‌زند. دکمه فقط با فلگ قابلیت `plan-info.supportsTrafficRefresh` نمایش داده می‌شود — فرانت هرگز از روی نوع سرور تصمیم نمی‌گیرد؛ هیچ فراخوانی خودکاری روی بارگذاری صفحه نیست؛ کلیک دوباره در حین در‌جریان‌بودن نادیده گرفته می‌شود؛ بعد از پاسخ، یک reload بی‌صدای نشست badge مشتق («اتمام پلن») را با اعداد تازه هم‌زمان می‌کند.
 
 ## Multi-account in frontend (چنداکانت در فرانت)
 

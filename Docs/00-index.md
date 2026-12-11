@@ -87,6 +87,8 @@
 | Build, price, settle, monitor or display a first-auth plan (the flag, the deadline, the -fa profile twin, the activation read-back, the pending gates, the x-ui refusals) | [39-first-auth-activation-deadline](39-first-auth-activation-deadline.md) |
 | Gate a panel-user capability, change a user's type, attach/detach an owner, or resolve the payer of an on-behalf purchase (the ladder, the ownership rule, the payer matrix, the set-type matrix, the migration) | [40-user-type-ladder](40-user-type-ladder.md) |
 | Base, set, clear or gate a new VPN username's prefix (the namespace root, the AllowNewAccount sales freeze, set-prefix, the settlement's no-base rule, the renewal form's suffix field) | [42-account-prefix](42-account-prefix.md) |
+| Sync one account's usage on demand (the fresh stacking input of a settlement, the dashboard refresh button, the data-plane ability rule that keeps the server kind hidden, the per-realm token shared with the worker) | [43-on-demand-traffic-sync](43-on-demand-traffic-sync.md) |
+| Buy a first account on behalf of another user (the renewal form's on-behalf new-account mode, its actor-gated UI, the target's prefix on the targetArea wire, the target-aware suggestion, the payer semantics) | [44-onbehalf-first-purchase](44-onbehalf-first-purchase.md) |
 
 ## Related legacy docs
 

@@ -26,6 +26,11 @@ public class AccountAppTest : UnitLevelServiceInitializer
         // Docs/24 D6: every account row carries the customer-facing realm title
         var account = Assert.Single(result.Data.Accounts);
         Assert.Equal("سرور تست ۱", account.RealmTitle);
+
+        // Docs/44: the targetArea entries carry the namespace root — the
+        // on-behalf first-purchase form renders it as its prepend
+        Assert.Equal("User99", result.Data.TargetArea["User99"].AccountPrefix);
+        Assert.Equal("DependentUser11", result.Data.TargetArea["DependentUser11"].AccountPrefix);
     }
 
     [Fact]

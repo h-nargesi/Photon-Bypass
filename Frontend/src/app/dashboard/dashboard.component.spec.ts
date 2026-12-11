@@ -487,6 +487,111 @@ describe('DashboardComponent', () => {
     expect(component.connection_count).toBe('1');
   });
 
+  function refreshButton(): HTMLElement | null {
+    fixture.detectChanges();
+
+    return (
+      (Array.from(fixture.nativeElement.querySelectorAll('button')) as HTMLElement[]).find(button =>
+        button.textContent?.includes(TranslationService.translate('dashboard.balance.refresh')),
+      ) ?? null
+    );
+  }
+
+  const refreshable: Partial<PlanInfo> = { supportsTrafficRefresh: true };
+
+  it('offers the usage refresh only by the data-plane capability (Docs/43 D2)', async () => {
+    fixture.detectChanges();
+    await flushInitialLoad();
+    await fixture.whenStable();
+
+    expect(component.supportsTrafficRefresh).toBeFalse();
+    expect(refreshButton()).toBeNull();
+    http.expectNone(req => req.url === '/api/plan/refresh-plan-state');
+  });
+
+  it('refreshes the usage of the selected account on request and never twice (Docs/43)', async () => {
+    fixture.detectChanges();
+    await flushInitialLoad(refreshable);
+    await fixture.whenStable();
+
+    expect(component.supportsTrafficRefresh).toBeTrue();
+    expect(refreshButton()?.textContent)
+      .toContain(TranslationService.translate('dashboard.balance.refresh'));
+
+    const before = component.plan_info?.remainsTrafficPercent;
+
+    // a second click while the first is in flight is ignored
+    component.refreshPlanState();
+    component.refreshPlanState();
+
+    expect(component.refreshing_plan_state).toBeTrue();
+
+    const request = http.expectOne(
+      req => req.method === 'POST' && req.url === '/api/plan/refresh-plan-state',
+    );
+    expect(request.request.body).toEqual({ accountId: 7 });
+    request.flush(
+      {
+        code: 200,
+        data: { remainsTitle: 'x', remainsTimePercent: 30, remainsTrafficPercent: 5, simultaneousUserCount: 2 },
+      },
+      { status: 200, statusText: 'OK' },
+    );
+
+    expect(component.refreshing_plan_state).toBeFalse();
+    expect(component.plan_info?.remainsTrafficPercent).toBe(5);
+    expect(component.plan_info?.remainsTrafficPercent).not.toBe(before);
+
+    // the silent session reload keeps the derived status badge in line with
+    // the fresh numbers: get-user, then the per-account widgets once more
+    const drain = () => new Promise(resolve => setTimeout(resolve, 0));
+    const ok = { status: 200, statusText: 'OK' };
+
+    http.match(req => req.url === '/api/account/get-user')
+      .forEach(call => call.flush({ code: 200, data: user }, ok));
+    await drain();
+    fixture.detectChanges();
+    await drain();
+
+    http.match(req => req.url === '/api/connection/current-con-state')
+      .forEach(call => call.flush({ code: 200, data: [] }, ok));
+    http.match(req => req.url === '/api/plan/plan-state').forEach(call => call.flush(
+      {
+        code: 200,
+        data: { remainsTitle: 'x', remainsTimePercent: 30, remainsTrafficPercent: 5, simultaneousUserCount: 2 },
+      },
+      ok,
+    ));
+    http.match(req => req.url === '/api/plan/plan-info')
+      .forEach(call => call.flush({ code: 200, data: refreshable }, ok));
+    http.match(req => req.url === '/api/vpn/traffic-data').forEach(call => call.flush(
+      { code: 200, data: { title: 't', labels: [], collections: [] } },
+      ok,
+    ));
+    await drain();
+  });
+
+  it('a busy or failed refresh keeps the last plan state (Docs/43)', async () => {
+    fixture.detectChanges();
+    await flushInitialLoad(refreshable);
+    await fixture.whenStable();
+
+    component.refreshPlanState();
+
+    http.expectOne(
+      req => req.method === 'POST' && req.url === '/api/plan/refresh-plan-state',
+    ).flush(
+      { code: 500, message: 'چند ثانیه بعد دوباره تلاش کنید.' },
+      { status: 200, statusText: 'OK' },
+    );
+
+    expect(component.refreshing_plan_state).toBeFalse();
+    expect(component.plan_info?.remainsTrafficPercent).toBe(20);
+
+    // nothing was refreshed: no session reload followed
+    http.expectNone(req => req.url === '/api/account/get-user');
+  });
+
   async function loadUserWithoutAccounts(user: Record<string, unknown>) {
     const drain = () => new Promise(resolve => setTimeout(resolve, 0));
 

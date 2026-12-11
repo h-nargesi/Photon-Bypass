@@ -255,6 +255,54 @@ public class PayerSeparationTest(ProgramLevelInitializer.Factory factory) : Http
         await Login("dep_creator08", "Passw0rd1");
 
         await NewAccount(username: null, realm_id: 1, users: 1, days: 120, gigs: 50);
+
+        // Docs/44 (root TODO:28): the admin's on-behalf first purchase — an
+        // ownerless dependent pays from its own wallet (Docs/40 D3) and the
+        // settled VPN account belongs to the target
+        var target = "dep_target09";
+
+        await InsertAccount(target, PanelUserType.Dependent);
+
+        await Login("admin", "admin");
+
+        var purchase = await NewAccount(username: null, realm_id: 1, users: 1, days: 120, gigs: 50, target: target);
+        var code = int.Parse(purchase["invoiceCode"]!);
+
+        // the response names the wallet that pays — the target, not the admin
+        Assert.Equal(target, purchase["payer"]);
+
+        // the invoice is the target's: the admin opens it in the target's
+        // view, where no wallet is shown (D6/D10)
+        var invoice = await GetInvoice(code, target: target);
+        var price = int.Parse(invoice["totalPrice"]!);
+
+        using (var scope = ServiceProvider.CreateScope())
+        {
+            var panel_user_repo = scope.ServiceProvider.GetRequiredService<IPanelUserRepository>();
+            var invoice_repo = scope.ServiceProvider.GetRequiredService<IInvoiceRepository>();
+
+            var target_id = await panel_user_repo.GetActiveUserId(target);
+
+            // the invoice is issued on the payer (the target), the action
+            // routes the new account to its owner
+            var issued = await invoice_repo.GetByCode(code);
+            Assert.Equal(target_id, issued.UserId);
+            Assert.Equal($"n|{target}t|{target}o|1r", issued.Action);
+        }
+
+        await FakeAddMoney(target, price);
+        await SettleWallet(code, target: target);
+
+        using (var scope = ServiceProvider.CreateScope())
+        {
+            var vpn_account_repo = scope.ServiceProvider.GetRequiredService<IVpnAccountRepository>();
+
+            // the paid delivery: the VPN account belongs to the target
+            // (Docs/42 D6: the username bases on the target's prefix)
+            var account = await vpn_account_repo.GetAccount(target);
+            Assert.NotNull(account);
+            Assert.Equal(target, account.Username);
+        }
     }
 
     [Fact]

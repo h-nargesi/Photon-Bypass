@@ -65,6 +65,9 @@ public class AuthAppTest : UnitLevelServiceInitializer
         // DependentUser11 is the remaining subordinate of User99 (User2/User3
         // are ownerless customers in the mock data, Docs/40)
         Assert.Single(result.Data.TargetArea);
+        // Docs/44: each targetArea entry carries the namespace root too — the
+        // on-behalf first-purchase form renders it as its prepend
+        Assert.Equal("DependentUser11", result.Data.TargetArea["DependentUser11"].AccountPrefix);
         // the mock row is an ownerless non-manager — Customer (Docs/40 D6)
         Assert.Equal(PanelUserType.Customer, result.Data.Type);
         Assert.True(result.Data.CanRenew);

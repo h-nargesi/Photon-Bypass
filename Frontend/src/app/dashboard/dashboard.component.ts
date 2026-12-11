@@ -82,6 +82,7 @@ export class DashboardComponent implements OnInit {
   sending_cert_email = false;
   downloading_cert = false;
   copying_vless_link = false;
+  refreshing_plan_state = false;
 
   connections?: ConnectionStateModel[];
   connection_count = '0';
@@ -160,6 +161,12 @@ export class DashboardComponent implements OnInit {
     );
   }
 
+  /// Docs/43 D2: the refresh action is offered by the data plane's capability
+  /// alone — never by the kind of the server.
+  get supportsTrafficRefresh(): boolean {
+    return this.plan_capabilities?.supportsTrafficRefresh === true;
+  }
+
   get vlessLink(): string | undefined {
     return this.config_info?.vlessLink ?? undefined;
   }
@@ -170,6 +177,26 @@ export class DashboardComponent implements OnInit {
     this.loadData();
     this.detectTargetChanges();
     this.detectAccountChanges();
+  }
+
+  /// Docs/43: syncs the selected account's usage from its server. The answer
+  /// replaces the plan card; the silent session reload brings the derived
+  /// status badge («اتمام پلن») in line with the fresh numbers.
+  refreshPlanState(): void {
+    if (this.refreshing_plan_state || !this.hasOperableAccount) return;
+
+    this.refreshing_plan_state = true;
+
+    this.service.refreshPlanState(this.user_service.accountId).subscribe(info => {
+      this.refreshing_plan_state = false;
+
+      // a busy or failed sync answers no state; its message is already shown
+      if (!info) return;
+
+      this.plan_info = info;
+      this.user_service.reload();
+      void this.user_service.user();
+    });
   }
 
   showTagetInUserPanel(): boolean {

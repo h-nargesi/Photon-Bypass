@@ -37,13 +37,17 @@ public class PlanController(
         return SafeApiResult(result);
     }
 
-    /// <summary>D3 system suggestion for the next VPN username of the acting user.</summary>
+    /// <summary>
+    /// D3 system suggestion for the next VPN username of the acting user, or of the
+    /// on-behalf <paramref name="target"/> (Docs/42) — the suggestion bases on the
+    /// account owner's prefix, mirroring <see cref="NewAccount"/>.
+    /// </summary>
     [HttpGet("suggest-username")]
-    public async Task<ApiResult> SuggestUsername()
+    public async Task<ApiResult> SuggestUsername([FromQuery] string? target)
     {
-        await LoadJobContextAsync();
+        await LoadJobContextAsync(target);
 
-        var result = await application.SuggestUsername();
+        var result = await application.SuggestUsername(target);
 
         return SafeApiResult(result);
     }
@@ -74,6 +78,26 @@ public class PlanController(
         await LoadJobContextAsync(accountId);
 
         var result = await application.GetPlanInfo(accountId!.Value);
+
+        return SafeApiResult(result);
+    }
+
+    /// <summary>
+    /// Docs/43 D9: syncs the account's usage from its data plane on demand and
+    /// answers its plan state; a data plane without the ability answers the
+    /// current state untouched.
+    /// </summary>
+    [HttpPost("refresh-plan-state")]
+    public async Task<ApiResult> RefreshPlanState([FromBody] RefreshPlanStateRequest request)
+    {
+        if (request.AccountId == null)
+        {
+            return BadRequestApiResult(message: MissingAccountIdMessage);
+        }
+
+        await LoadJobContextAsync(request.AccountId);
+
+        var result = await application.RefreshPlanState(request.AccountId.Value);
 
         return SafeApiResult(result);
     }

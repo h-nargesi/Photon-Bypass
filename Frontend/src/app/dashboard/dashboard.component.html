@@ -45,6 +45,12 @@
                             <button cButton routerLink="/renewal" color="dark" class="mt-3" *ngIf="plan_info && offersRenewal">
                                 {{ "dashboard.balance.renewal" | translate }}
                             </button>
+                            <button cButton color="dark" class="mt-3" [class.ms-2]="offersRenewal"
+                                *ngIf="plan_info && supportsTrafficRefresh" [disabled]="refreshing_plan_state"
+                                (click)="refreshPlanState()">
+                                {{ "dashboard.balance.refresh" | translate }}
+                                <c-spinner color="secondary" size="sm" class="ms-1" *ngIf="refreshing_plan_state" />
+                            </button>
                         </ng-container>
                         <button cButton routerLink="/renewal" color="dark" class="mt-3" *ngIf="offersFirstPurchase">
                             {{ "dashboard.balance.buy" | translate }}

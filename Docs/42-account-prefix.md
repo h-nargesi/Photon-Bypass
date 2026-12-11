@@ -100,8 +100,12 @@ owner پنلی؛ قرارداد تغییر نمی‌کند.
 `accountPrefix` به `UserModel`/`UserRowModel` (login، get-user، لیست ادمین) اضافه
 شد؛ بولی مشتق نردبان اصلاح شد:
 `canCreateAccount = Type ≥ AccountCreator && AccountPrefix != null` — منبع واحد
-بک‌اند، فرانت بازپیاده نمی‌کند (فرم new-account فقط برای خودِ actor است؛ Docs/38).
-مدال جزئیات کاربر پیشوند را (یا «—») در بخش access نمایش می‌دهد.
+بک‌اند، فرانت بازپیاده نمی‌کند. ~~فرم new-account فقط برای خودِ actor است؛
+Docs/38~~ — **اصلاح Docs/44 (۲۰۲۶-۱۲-۰۹): همان فرم برای target خارجی هم باز
+می‌شود** (گیت actor: `isManager` + معافیت ادمین از فریز؛ prepend و پایهٔ
+پیشنهاد = پیشوندِ target که از Docs/44 D3 روی wire می‌رسد) و `TargetModel`
+نیز `accountPrefix` می‌برد. مدال جزئیات کاربر پیشوند را (یا «—») در بخش
+access نمایش می‌دهد.
 
 ### D9 — قرارداد سیم بدون تغییر؛ فرانت suffix می‌نویسد ✅
 

@@ -32,6 +32,15 @@
                 <p class="mx-5 mb-0">{{ 'renewal.labels.no-accounts' | translate }}</p>
             </c-card-body>
             }
+            @if (targetPrefixMissing) {
+            <!-- Docs/44: the prefix is the only blocker left for a capable
+                 actor — the actionable hint instead of a silently closed form -->
+            <c-card-body class="d-flex">
+                <c-callout color="warning" class="w-100 mx-5 mb-0">
+                    {{ 'renewal.labels.prefix-missing' | translate }}
+                </c-callout>
+            </c-card-body>
+            }
             @if (mode === 'renew') {
             <c-card-body class="d-flex">
                 <div class="w-100 mx-5">

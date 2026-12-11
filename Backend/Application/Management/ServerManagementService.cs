@@ -153,6 +153,8 @@ partial class ServerManagementService(
 
         var kind = MergeDataPlaneKind(radius_list);
 
+        // Docs/43 D4: the refresh ability is asked of the data plane through the
+        // dispatcher — unlike the flags above, it is never derived from the kind
         if (realm_id.HasValue)
         {
             return new DataPlaneInfoModel
@@ -161,6 +163,7 @@ partial class ServerManagementService(
                 SupportsOvpnCert = nas_list.Any(IsOvpnCertSource),
                 SupportsPasswordChange = radius_list.Count > 0 && kind != DataPlaneKind.Xui,
                 SupportsCredentialRotation = kind == DataPlaneKind.Xui,
+                SupportsTrafficRefresh = radius_list.Any(SessionRadiusSrv.Value.SupportsTrafficRefresh),
             };
         }
 
@@ -172,6 +175,7 @@ partial class ServerManagementService(
             SupportsOvpnCert = nas_list.Any(IsOvpnCertSource),
             SupportsPasswordChange = all_radius.All(server => GetDataPlaneKind(server) != DataPlaneKind.Xui),
             SupportsCredentialRotation = all_radius.Any(server => GetDataPlaneKind(server) == DataPlaneKind.Xui),
+            SupportsTrafficRefresh = all_radius.Any(SessionRadiusSrv.Value.SupportsTrafficRefresh),
         };
     }
 

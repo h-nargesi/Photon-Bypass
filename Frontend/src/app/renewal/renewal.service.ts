@@ -30,14 +30,18 @@ export class RenewalService extends ApiBaseService {
 
   /// The purchasable plans of the caller's group (Docs/34 D1): with an
   /// accountId the realm defaults to the account's, a stale re-pick sends
-  /// its own; without one the realm decides alone (first purchase).
-  plans(accountId?: number, realmId?: number): Observable<PlanChoice[]> {
-    const params: ApiParam = { accountId, realmId };
+  /// its own; without one the realm decides alone (first purchase) and
+  /// `target` prices the on-behalf owner's group (Docs/44).
+  plans(accountId?: number, realmId?: number, target?: string): Observable<PlanChoice[]> {
+    const params: ApiParam = { accountId, realmId, target };
     return this.getData<PlanChoice[]>(`${PLAN_API_URL}/plans`, params);
   }
 
-  suggestUsername(): Observable<string> {
-    return this.getData<string>(`${PLAN_API_URL}/suggest-username`);
+  /// The next VPN username suggestion: of the acting user, or of the
+  /// on-behalf `target` (Docs/44) — the base is the account owner's prefix.
+  suggestUsername(target?: string): Observable<string> {
+    const params: ApiParam = { target };
+    return this.getData<string>(`${PLAN_API_URL}/suggest-username`, params);
   }
 
   prices(): Observable<PriceModel[]> {

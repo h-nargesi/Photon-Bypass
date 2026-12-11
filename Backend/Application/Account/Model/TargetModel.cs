@@ -10,6 +10,13 @@ public class TargetModel
     public string? Fullname { get; set; }
 
     public string? Email { get; set; }
+
+    /// <summary>
+    /// Docs/42: namespace root of this user's future VPN usernames; null = new-account
+    /// creation is frozen for them (the on-behalf first-purchase form renders it as
+    /// its prepend and gates on it being set).
+    /// </summary>
+    public string? AccountPrefix { get; set; }
 }
 
 /// <summary>

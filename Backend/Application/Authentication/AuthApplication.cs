@@ -108,6 +108,7 @@ class AuthApplication(
                 Username = user.Username,
                 Fullname = user.Fullname,
                 Email = user.Email,
+                AccountPrefix = user.AccountPrefix,
             })
             .ToDictionary(k => k.Username);
 

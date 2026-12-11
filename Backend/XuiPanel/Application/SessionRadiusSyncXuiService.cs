@@ -1,3 +1,4 @@
+using PhotonBypass.Domain.Account.Entity;
 using PhotonBypass.Domain.Plan.Model;
 using PhotonBypass.Domain.Servers.Entity;
 using PhotonBypass.Infra.Radius;
@@ -6,9 +7,22 @@ using Serilog;
 
 namespace PhotonBypass.Xui.Application;
 
-public class SessionRadiusSyncXuiService(Lazy<IXuiApi> api) : IInfraSessionRadiusSyncService
+public class SessionRadiusSyncXuiService(Lazy<IXuiApi> api, Lazy<IXuiTrafficSync> traffic_sync) : IInfraSessionRadiusSyncService
 {
     private Lazy<IXuiApi> Api { get; } = api;
+    private Lazy<IXuiTrafficSync> TrafficSync { get; } = traffic_sync;
+
+    /// <summary>
+    /// Docs/43 D4: the ability is declared here, beside its implementation — the
+    /// dispatcher asks the data plane and the layers above never name a kind.
+    /// </summary>
+    public DataPlaneAbility Abilities => DataPlaneAbility.AccountTrafficRefresh;
+
+    /// <summary>Docs/43: the on-demand usage sync of one account (the worker's own core).</summary>
+    public Task<TrafficRefreshOutcome> RefreshAccountTraffic(ServerEntity radius, VpnAccountEntity account)
+    {
+        return TrafficSync.Value.RefreshAccount(radius, account);
+    }
 
     public async Task<List<UserConnectionBinding>> GetActiveConnections(ServerEntity radius, string username)
     {

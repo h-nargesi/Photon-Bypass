@@ -12,7 +12,7 @@ import {
 } from '@coreui/angular';
 import { IconDirective } from '@coreui/icons-angular';
 import { ICON_SUBSET } from '../../@icons';
-import { SubUsers, UserModel } from '../../@models';
+import { SubUsers, UserModel, UserRow } from '../../@models';
 import { TranslationPipe, UserService } from '../../@services';
 import { UsersService } from '../../management/users/users.service';
 
@@ -46,6 +46,9 @@ export class UserSelectorModalComponent {
   admin = false;
   loading = false;
   admin_names: { [username: string]: string } = {};
+  /// Docs/44: the searched rows stay around so the picked target can carry
+  /// its account prefix — the on-behalf first-purchase form renders it.
+  admin_rows: UserRow[] = [];
 
   @Input() visible: boolean = false;
   @ViewChild(ModalComponent) modal!: ModalComponent;
@@ -82,6 +85,7 @@ export class UserSelectorModalComponent {
       this.users_service.list(key, 1).subscribe((result) => {
         this.loading = false;
         const rows = result?.items ?? [];
+        this.admin_rows = rows;
         this.usernameList = rows.map((row) => row.username);
         this.admin_names = {};
         for (const row of rows) {
@@ -105,10 +109,14 @@ export class UserSelectorModalComponent {
 
   setTargetIndex(username: string) {
     if (this.admin) {
+      // Docs/44: the picked target carries its account prefix so the
+      // renewal form's on-behalf first purchase renders the right prepend
+      const row = this.admin_rows.find((user) => user.username === username);
       this.user_service.setExternalTarget({
         username,
         fullname: this.fullnameOf(username) || username,
         email: '',
+        accountPrefix: row?.accountPrefix,
       });
     } else {
       this.user_service.setTraget(username);

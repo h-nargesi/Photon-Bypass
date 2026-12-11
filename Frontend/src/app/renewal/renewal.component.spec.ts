@@ -942,6 +942,177 @@ describe('RenewalComponent', () => {
     expect(component.current_user.balance).toBe(0);
   });
 
+  /// Docs/44: a foreign target with no VPN account, viewed by a capable
+  /// actor — the on-behalf first purchase.
+  async function openOnBehalfFirstPurchase(
+    options: { targetPrefix?: string | null; allowNewAccount?: boolean; manager?: boolean } = {},
+  ): Promise<[RouterTestingHarness, RenewalComponent]> {
+    localStorage.setItem('user|target', JSON.stringify('sub'));
+    const manager = options.manager ?? false;
+
+    const harness = await RouterTestingHarness.create();
+    const component = await harness.navigateByUrl('/renewal', RenewalComponent);
+
+    http.expectOne('/api/account/get-user').flush(
+      {
+        code: 200,
+        data: {
+          username: 'main',
+          fullname: 'Main',
+          email: 'main@test.local',
+          balance: 0,
+          type: manager ? 3 : 4,
+          canRenew: true,
+          canCreateAccount: true,
+          accountPrefix: 'main',
+          isManager: true,
+          isAdmin: !manager,
+          targetArea: {
+            main: { username: 'main', fullname: 'Main', email: 'm@t.l' },
+            sub: {
+              username: 'sub',
+              fullname: 'Sub',
+              email: 's@t.l',
+              accountPrefix: options.targetPrefix === undefined ? 'sub' : options.targetPrefix,
+            },
+          },
+          accounts: [],
+        },
+      },
+      { status: 200, statusText: 'OK' },
+    );
+    flushAppConfig(options.allowNewAccount ?? true);
+    await drain();
+
+    // the target's (empty) account list lands and decides the mode
+    http.expectOne(
+      (req) => req.url === '/api/vpn/accounts' && req.params.get('target') === 'sub',
+    ).flush({ code: 200, data: [] }, { status: 200, statusText: 'OK' });
+    await drain();
+
+    http.expectOne('/api/plan/realms').flush(
+      { code: 200, data: [{ id: 1, name: 'R1', title: 'سرور یکم', isSelectable: true }] },
+      { status: 200, statusText: 'OK' },
+    );
+    http.expectOne('/api/basics/prices').flush(
+      { code: 200, data: [] },
+      { status: 200, statusText: 'OK' },
+    );
+    await drain();
+
+    return [harness, component];
+  }
+
+  it('an admin opens the on-behalf first purchase and buys for the target (Docs/44)', async () => {
+    const [harness, component] = await openOnBehalfFirstPurchase();
+
+    expect(component.mode).toBe('new-account');
+    expect(component.canStartNewAccount).toBeTrue();
+    expect(component.onBehalfTarget).toBe('sub');
+
+    // the suggestion bases on the target's namespace, named on the wire
+    http.expectOne(
+      (req) => req.url === '/api/plan/suggest-username' && req.params.get('target') === 'sub',
+    ).flush({ code: 200, data: 'sub' }, { status: 200, statusText: 'OK' });
+    await drain();
+
+    // the prepend is the target's prefix, not the acting admin's
+    expect(component.accountPrefix).toBe('sub');
+    expect(component.newAccount.username).toBe('sub');
+    expect(component.newAccount.target).toBe('sub');
+
+    component.selectRealm(1);
+
+    http.expectOne(
+      (req) => req.url === '/api/plan/plans' && req.params.get('realmId') === '1'
+        && req.params.get('target') === 'sub' && !req.params.has('accountId'),
+    ).flush({ code: 200, data: [WEBSITE_PLAN] }, { status: 200, statusText: 'OK' });
+    await drain();
+
+    // Docs/34 D3: the estimate prices exactly the purchase — target included
+    flushEstimate(180, 100, {
+      realmId: 1,
+      target: 'sub',
+      planId: 1,
+      gigabytes: 25,
+      simultaneousUserCount: 1,
+    });
+
+    component.submit();
+
+    const request = http.expectOne(
+      req => req.method === 'POST' && req.url === '/api/plan/new-account',
+    );
+    expect(request.request.body).toEqual({
+      username: 'sub',
+      realmId: 1,
+      target: 'sub',
+      planId: 1,
+      gigabytes: 25,
+      simultaneousUserCount: 1,
+    });
+
+    request.flush(
+      { code: 200, data: { invoiceCode: 9018, currentPrice: 0, payer: 'sub' } },
+      { status: 200, statusText: 'OK' },
+    );
+    await new Promise(resolve => setTimeout(resolve, 0));
+    await harness.fixture.whenStable();
+
+    // the invoice belongs to the payer (the target) — the payment page
+    // opens in its view (Docs/29)
+    expect(router.url).toBe('/payment?invoice=9018&target=sub');
+  });
+
+  it('a capable actor facing a prefix-less target gets the actionable hint (Docs/44)', async () => {
+    const [harness, component] = await openOnBehalfFirstPurchase({ targetPrefix: null });
+
+    // the target's missing prefix is the only blocker: the form stays
+    // closed with the hint instead of failing on submit
+    expect(component.mode).toBe('unavailable');
+    expect(component.canStartNewAccount).toBeFalse();
+    expect(component.targetPrefixMissing).toBeTrue();
+
+    await harness.detectChanges();
+    const element = harness.fixture.nativeElement as HTMLElement;
+    expect(element.textContent).toContain('برای ساخت اکانت جدید برای این کاربر، ابتدا ادمین باید برای او پیشوند اکانت تعیین کند.');
+
+    // no username was suggested — nothing to buy
+    http.expectNone((req) => req.url.includes('/api/plan/suggest-username'));
+  });
+
+  it('the freeze keeps the admin\'s on-behalf tool open (Docs/42 D9, Docs/44)', async () => {
+    // admin: exempt — the on-behalf form opens while frozen
+    const [, component] = await openOnBehalfFirstPurchase({ allowNewAccount: false });
+
+    expect(component.mode).toBe('new-account');
+    expect(component.canStartNewAccount).toBeTrue();
+
+    http.expectOne(
+      (req) => req.url === '/api/plan/suggest-username' && req.params.get('target') === 'sub',
+    ).flush({ code: 200, data: 'sub' }, { status: 200, statusText: 'OK' });
+    await drain();
+  });
+
+  it('the freeze closes the manager\'s on-behalf form without the prefix hint (Docs/42 D9)', async () => {
+    // manager: the freeze stops its dependent issuance — closed, and the
+    // blocker is the freeze, not the prefix (no hint)
+    const [harness, component] = await openOnBehalfFirstPurchase({ allowNewAccount: false, manager: true });
+
+    expect(component.mode).toBe('unavailable');
+    expect(component.canStartNewAccount).toBeFalse();
+    expect(component.targetPrefixMissing).toBeFalse();
+
+    // the plain no-accounts message, not the prefix hint
+    await harness.detectChanges();
+    const element = harness.fixture.nativeElement as HTMLElement;
+    expect(element.textContent).toContain('این کاربر اکانت VPN ندارد.');
+    expect(element.textContent).not.toContain('پیشوند اکانت تعیین کند');
+
+    // no username was suggested — nothing to buy
+    http.expectNone((req) => req.url.includes('/api/plan/suggest-username'));
+  });
+
   it('does not open a self purchase when the selected user has no VPN account', async () => {
     localStorage.setItem('user|target', JSON.stringify('sub'));
 

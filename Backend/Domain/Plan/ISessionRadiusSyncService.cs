@@ -1,3 +1,4 @@
+using PhotonBypass.Domain.Account.Entity;
 using PhotonBypass.Domain.Plan.Model;
 using PhotonBypass.Domain.Servers.Entity;
 
@@ -22,4 +23,17 @@ public interface ISessionRadiusSyncService
     /// read-back the hourly job corrects the renewals from.
     /// </summary>
     Task<List<FirstAuthEndTimesBinding>> GetFirstAuthEndTimes(int realm_id, IEnumerable<FirstAuthQuery> queries);
+
+    /// <summary>
+    /// Whether this server's data plane can sync the usage of a single account
+    /// on demand (Docs/43 D4) — asked of the data plane, never derived from its kind.
+    /// </summary>
+    bool SupportsTrafficRefresh(ServerEntity server);
+
+    /// <summary>
+    /// Syncs the usage of one account from its realm's data plane on demand
+    /// (Docs/43): the first server of the realm that has the ability answers;
+    /// a realm without it answers <see cref="TrafficRefreshOutcome.Unsupported"/>.
+    /// </summary>
+    Task<TrafficRefreshOutcome> RefreshAccountTraffic(VpnAccountEntity account);
 }

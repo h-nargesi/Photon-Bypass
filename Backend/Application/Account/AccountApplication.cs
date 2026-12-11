@@ -59,6 +59,7 @@ class AccountApplication(
                 Username = entity.Username,
                 Fullname = entity.Fullname,
                 Email = entity.Email,
+                AccountPrefix = entity.AccountPrefix,
             })
             .ToDictionary(k => k.Username);
 
@@ -67,6 +68,7 @@ class AccountApplication(
                 Username = account.Username,
                 Fullname = account.Fullname,
                 Email = account.Email,
+                AccountPrefix = account.AccountPrefix,
         });
 
         var balance = await WalletRepo.Value.GetBalance(account.Id);
