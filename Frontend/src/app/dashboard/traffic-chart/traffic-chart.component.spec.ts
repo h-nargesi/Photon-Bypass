@@ -17,6 +17,7 @@ describe('TrafficChartComponent', () => {
   const traffic_model: TrafficDataModel = {
     title: 'ترافیک',
     labels: ['شنبه', 'یکشنبه', 'دوشنبه'],
+    tooltipLabels: ['۲۱ آذر', '۲۰ آذر', '۱۹ آذر'],
     collections: [
       { title: 'Download', data: [10, 20, 30] },
       { title: 'Upload', data: [1, 2, 3] },
@@ -102,6 +103,11 @@ describe('TrafficChartComponent', () => {
     expect(datasets[0].data).toEqual([10, 20, 30]);
     expect(datasets[2].data).toEqual([11, 22, 33]);
     expect(component.title).toBe('ترافیک');
+
+    // the tooltip title reads the full day title of the hovered column (no year)
+    const title_callback = (component.options!.plugins!.tooltip as any).callbacks.title;
+    expect(title_callback([{ dataIndex: 1 }])).toBe('۲۰ آذر');
+    expect(title_callback([{ dataIndex: 0 }])).toBe('۲۱ آذر');
   });
 
   it('fetches the selected user VPN account instead of the acting user', async () => {

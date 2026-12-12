@@ -62,6 +62,10 @@ export class TrafficChartComponent implements OnInit {
   data?: ChartData;
   loading: boolean = false;
 
+  /// the full day title of each label column (no year) — the tooltip source;
+  /// the callback reads it lazily because options are built once in the constructor
+  private tooltip_labels?: string[];
+
   constructor(
     private readonly service: TrafficDataService,
     private readonly user_service: UserService
@@ -126,6 +130,7 @@ export class TrafficChartComponent implements OnInit {
     });
 
     this.title = model.title;
+    this.tooltip_labels = model.tooltipLabels;
 
     this.data = {
       datasets,
@@ -182,6 +187,8 @@ export class TrafficChartComponent implements OnInit {
       },
       tooltip: {
         callbacks: {
+          title: (items) =>
+            this.tooltip_labels?.[items[0].dataIndex] ?? items[0].label,
           labelColor: (context) =>
             ({
               backgroundColor: context.dataset.borderColor,
