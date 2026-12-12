@@ -233,7 +233,7 @@
             <div class="col-12">
               <label cLabel for="createUserGroup">{{ "management.users.fields.group" | translate }}</label>
               <select cSelect id="createUserGroup" [(ngModel)]="create_group_id" [ngModelOptions]="{ standalone: true }">
-                <option [ngValue]="null">website</option>
+                <option [ngValue]="null">{{ "management.users.fields.please-select" | translate }}</option>
                 @for (group of groups; track group.id) {
                   <option [ngValue]="group.id">{{ group.title }}</option>
                 }

@@ -18,7 +18,8 @@
       "type": "نوع کاربر",
       "owner": "مدیر مسئول",
       "group": "گروه کاربری",
-      "prefix-holder": "prefix"
+      "prefix-holder": "prefix",
+      "please-select": "انتخاب کنید"
     },
     "types": {
       "0": "وابسته",
