@@ -41,7 +41,9 @@ class VpnApplication(
     IOptions<BrandingOptions> branding_options)
     : IVpnApplication
 {
-    private const int MaxDateBefore = 30;
+    /// <summary>The chart window (days back from today). Persian months are 29..31 days, so 31
+    /// consecutive days always contain at least one 1st-of-month — the month-name axis label.</summary>
+    private const int MaxDateBefore = 31;
 
     private static readonly string HeaderRule = new('=', 36);
 
@@ -453,7 +455,10 @@ class VpnApplication(
             .Select((_, i) => now.AddDays(-i))
             .ToList();
 
-        var labels = all_days.Select(x => x.ToPersianDayOfMonth())
+        var labels = all_days.Select(x => x.ToPersianDayLabel())
+            .ToArray();
+
+        var tooltip_labels = all_days.Select(x => x.ToPersianDayMonth())
             .ToArray();
 
         var upload = new List<int>();
@@ -500,6 +505,7 @@ class VpnApplication(
                 }
             ],
             Labels = labels,
+            TooltipLabels = tooltip_labels,
         };
     }
 }

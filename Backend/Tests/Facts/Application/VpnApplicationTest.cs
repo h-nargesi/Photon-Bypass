@@ -780,12 +780,20 @@ public class VpnApplicationTest : UnitLevelServiceInitializer
             .TrafficData(99);
 
         Assert.NotNull(data.Data);
-        Assert.Equal(30, data.Data.Labels.Length);
+        Assert.Equal(31, data.Data.Labels.Length);
 
         var index = 0;
         foreach (var t in data.Data.Labels)
         {
-            Assert.Equal(Today.AddDays(index--).ToPersianDayOfMonth(), t);
+            Assert.Equal(Today.AddDays(index--).ToPersianDayLabel(), t);
+        }
+
+        Assert.Equal(data.Data.Labels.Length, data.Data.TooltipLabels.Length);
+
+        var tooltip_index = 0;
+        foreach (var t in data.Data.TooltipLabels)
+        {
+            Assert.Equal(Today.AddDays(tooltip_index--).ToPersianDayMonth(), t);
         }
 
         foreach (var t in data.Data.Collections)
@@ -803,12 +811,20 @@ public class VpnApplicationTest : UnitLevelServiceInitializer
             .TrafficData(2);
 
         Assert.NotNull(data.Data);
-        Assert.Equal(30, data.Data.Labels.Length);
+        Assert.Equal(31, data.Data.Labels.Length);
 
         var index = 0;
         foreach (var t in data.Data.Labels)
         {
-            Assert.Equal(Today.AddDays(index--).ToPersianDayOfMonth(), t);
+            Assert.Equal(Today.AddDays(index--).ToPersianDayLabel(), t);
+        }
+
+        Assert.Equal(data.Data.Labels.Length, data.Data.TooltipLabels.Length);
+
+        var tooltip_index = 0;
+        foreach (var t in data.Data.TooltipLabels)
+        {
+            Assert.Equal(Today.AddDays(tooltip_index--).ToPersianDayMonth(), t);
         }
 
         foreach (var t in data.Data.Collections)
