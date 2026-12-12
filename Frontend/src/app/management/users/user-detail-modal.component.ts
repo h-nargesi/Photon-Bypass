@@ -242,6 +242,18 @@ export class UserDetailModalComponent {
     );
   }
 
+  /// The CoreUI display state of one profile field (the register pattern,
+  /// Docs/43 D7): `false` paints is-invalid on the input — the CSS that
+  /// actually reveals the `<c-form-feedback>` — `true` paints is-valid on
+  /// a touched valid non-empty field, undefined stays neutral.
+  fieldValid(name: string): boolean | undefined {
+    const control = this.form.get(name);
+    if (!control) return undefined;
+    if (control.invalid && (this.submitted || control.touched)) return false;
+    if (control.touched && control.valid && !!control.value) return true;
+    return undefined;
+  }
+
   /// Blur of the mobile field: the Persian/pasted shape becomes the wire
   /// shape before save is ever pressed (Docs/43 D1).
   normalizeMobile(): void {

@@ -160,12 +160,12 @@
     <button cButtonClose (click)="create_visible = false"></button>
   </c-modal-header>
   <c-modal-body>
-    <form cForm [formGroup]="create_form" [validated]="create_submitted" (ngSubmit)="submitCreate()">
+    <form cForm [formGroup]="create_form" [validated]="create_submitted" (ngSubmit)="submitCreate()" novalidate>
       <c-input-group class="mb-3 ltr has-validation">
         <span cInputGroupText>
           <svg [cIcon]="icons.cilUser"></svg>
         </span>
-        <input cFormControl type="text" formControlName="username"
+        <input cFormControl type="text" formControlName="username" [valid]="fieldValid('username')"
           [placeholder]="'management.users.fields.username' | translate" />
         <c-form-feedback [valid]="false" *ngIf="isInvalid('username')">
           {{ "global.validations.invalid" | translate : ["management.users.fields.username"] }}
@@ -176,7 +176,7 @@
         <span cInputGroupText>
           <svg [cIcon]="icons.cilLockLocked"></svg>
         </span>
-        <input cFormControl type="password" formControlName="password"
+        <input cFormControl type="password" formControlName="password" [valid]="fieldValid('password')"
           [placeholder]="'management.users.fields.password' | translate" />
         <c-form-feedback [valid]="false" *ngIf="isInvalid('password')">
           {{ "register.messages.password-requirement" | translate }}
@@ -185,7 +185,7 @@
 
       <c-input-group class="mb-3 ltr has-validation">
         <span cInputGroupText>&#64;</span>
-        <input cFormControl type="email" formControlName="email"
+        <input cFormControl type="email" formControlName="email" [valid]="fieldValid('email')"
           [placeholder]="'management.users.fields.email' | translate" />
         <c-form-feedback [valid]="false" *ngIf="isInvalid('email')">
           {{ emailFeedback }}
@@ -198,7 +198,7 @@
         <span cInputGroupText>
           <svg [cIcon]="icons.cilPhone"></svg>
         </span>
-        <input cFormControl type="text" formControlName="mobile"
+        <input cFormControl type="text" formControlName="mobile" [valid]="fieldValid('mobile')"
           [placeholder]="'management.users.fields.mobile' | translate" (blur)="normalizeMobile()" />
         <c-form-feedback [valid]="false" *ngIf="isInvalid('mobile')">
           {{ "global.validations.mobile" | translate }}

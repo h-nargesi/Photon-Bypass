@@ -260,6 +260,11 @@ describe('UserDetailModalComponent (IDEAS 5 D7 — the user card)', () => {
     expect(component.canSave).toBeFalse();
     expect(element().textContent).toContain('شماره موبایل');
     http.expectNone(req => req.method === 'POST');
+
+    // Docs/43 D7: the message is actually displayed — the input carries
+    // is-invalid (the CSS precondition), not just the hidden element
+    const mobile_input = element().querySelector('input[formcontrolname="mobile"]');
+    expect(mobile_input?.classList).toContain('is-invalid');
   });
 
   it('fixing the stored mobile enables save and posts the edit (Docs/43 D3)', async () => {

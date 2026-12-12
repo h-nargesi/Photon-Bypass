@@ -346,6 +346,36 @@ describe('UsersComponent (Docs/20 phase 6)', () => {
     );
     expect(component.create_submitted).toBeTrue();
     expect(fixture.nativeElement.textContent).toContain('شماره موبایل');
+
+    // Docs/43 D7: the message is actually displayed — the input carries
+    // is-invalid (the CSS precondition), not just the hidden element
+    const mobile_input = fixture.nativeElement.querySelector(
+      'input[formcontrolname="mobile"]',
+    );
+    expect(mobile_input?.classList).toContain('is-invalid');
+  });
+
+  it('the pair rule paints the email field when both contact fields are empty (Docs/43 D7)', async () => {
+    await primeUser(false);
+    fixture.detectChanges();
+    flushList();
+
+    component.openCreate();
+    component.create_form.controls['username'].setValue('newuser');
+    component.create_form.controls['password'].setValue('Passw0rd1');
+    component.submitCreate();
+    fixture.detectChanges();
+
+    // email and mobile are both empty: the emailOrMobile error sits on the
+    // email control — the field must show it, the input must paint red
+    http.expectNone(
+      req => req.method === 'POST' && req.url === '/api/user/create',
+    );
+    const email_input = fixture.nativeElement.querySelector(
+      'input[formcontrolname="email"]',
+    );
+    expect(email_input?.classList).toContain('is-invalid');
+    expect(fixture.nativeElement.textContent).toContain('ایمیل یا موبایل');
   });
 
   it('a Persian-digit mobile is normalized on submit and posts (Docs/43 D1)', async () => {

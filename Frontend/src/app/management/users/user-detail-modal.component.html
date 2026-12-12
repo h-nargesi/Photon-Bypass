@@ -18,14 +18,14 @@
           </c-callout>
         }
 
-        <form cForm [formGroup]="form" [validated]="submitted" (ngSubmit)="save()">
+        <form cForm [formGroup]="form" [validated]="submitted" (ngSubmit)="save()" novalidate>
           <div class="row g-3">
             <div class="col-md-6">
               <label class="form-label" for="detailFirstname">
                 {{ "management.users.fields.firstname" | translate }}
               </label>
               <input cFormControl id="detailFirstname" type="text" formControlName="firstname"
-                [readonly]="readonly" [maxlength]="15" />
+                [valid]="fieldValid('firstname')" [readonly]="readonly" [maxlength]="15" />
               @if (isInvalid('firstname')) {
                 <c-form-feedback [valid]="false">
                   {{ "global.validations.invalid" | translate : ["management.users.fields.firstname"] }}
@@ -38,7 +38,7 @@
                 {{ "management.users.fields.lastname" | translate }}
               </label>
               <input cFormControl id="detailLastname" type="text" formControlName="lastname"
-                [readonly]="readonly" [maxlength]="15" />
+                [valid]="fieldValid('lastname')" [readonly]="readonly" [maxlength]="15" />
               @if (isInvalid('lastname')) {
                 <c-form-feedback [valid]="false">
                   {{ "global.validations.invalid" | translate : ["management.users.fields.lastname"] }}
@@ -54,7 +54,7 @@
                 }
               </label>
               <input cFormControl id="detailEmail" type="email" class="ltr" formControlName="email"
-                [readonly]="readonly" />
+                [valid]="fieldValid('email')" [readonly]="readonly" />
               @if (isInvalid('email')) {
                 <c-form-feedback [valid]="false">
                   {{ emailFeedback }}
@@ -70,7 +70,7 @@
                 }
               </label>
               <input cFormControl id="detailMobile" type="text" class="ltr" formControlName="mobile"
-                [readonly]="readonly" [maxlength]="16" (blur)="normalizeMobile()" />
+                [valid]="fieldValid('mobile')" [readonly]="readonly" [maxlength]="16" (blur)="normalizeMobile()" />
               @if (isInvalid('mobile')) {
                 <c-form-feedback [valid]="false">
                   {{ "global.validations.mobile" | translate }}
