@@ -58,7 +58,7 @@
 | GET | `/api/vpn/send-cert-email` | `?accountId` | `VpnController.SendCertEmail` | Y | ایمیل کانفیگ/گواهی به مالک اکانت. |
 | GET | `/api/vpn/config-info` | `?accountId` | `VpnController.ConfigInfo` | Y | kind دیتاپلین + لینک vless زنده (فقط x-ui). |
 | GET | `/api/vpn/download` | `?accountId` | `VpnController.DownloadConfig` | Y | دانلود واحد کانفیگ (endpoint جداگانه‌ی `download-cert` حذف شد): x-ui → `{username}.txt` با ساختار عنوان/مقدار دوخطی (قاعده‌ی RTL/LTR) + URLهای برندینگ؛ OpenVPN → `{username}.zip` شامل `config.ovpn` (عین گواهی) + `connection-info.txt`. مقادیر استاتیک از `BrandingOptions` می‌آیند. |
-| GET | `/api/vpn/traffic-data` | `?accountId` | `VpnController.TrafficData` | Y | داده‌های ترافیک (نمودار). |
+| GET | `/api/vpn/traffic-data` | `?accountId` | `VpnController.TrafficData` | Y | داده‌های ترافیک (نمودار ۳۱ روزه): `labels` = عدد روز شمسی (`D2`) که روی روزِ یکمِ هر ماه با نام ماه برج جایگزین می‌شود؛ `tooltipLabels` هم‌اندیس با `labels`، تاریخ کاملِ بدون سال («07 آذر») برای تولتیپ نمودار. |
 | GET | `/api/connection/current-con-state` | `?target` | `ConnectionController.GetCurrentConnectionState` | Y | وضعیت اتصال‌های فعال. |
 | POST | `/api/connection/close-con` | body `CloseConnectionRequest` | `ConnectionController.CloseConnection` | Y | بستن کانکشن (`Server` + `SessionId`). |
 | GET | `/api/plan/realms` | — | `PlanController.GetRealms` | Y | realmهای قابل انتخاب خرید: `Id` + `Name` + `Title` + `IsSelectable` — UI فقط `Title` (متن نمایشی، fallback به `Name`) را نشان می‌دهد (Docs/22 D4، Docs/24 D6). |
