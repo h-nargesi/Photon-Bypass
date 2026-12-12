@@ -165,10 +165,9 @@
               <!-- CAPTCHA (adaptive: after a 428, register mode only) -->
               @if (!isEdit && captcha_required) {
                 <div class="mb-4">
-                  <app-captcha-input #captcha prefix="register" />
-                  <c-form-feedback [valid]="false" class="rtl" *ngIf="submitted && captcha.empty">
-                    {{ "global.validations.required" | translate : ["register.captcha.code"] }}
-                  </c-form-feedback>
+                  <!-- Docs/43 D7: the empty-code feedback renders inside
+                    the component, beside its input -->
+                  <app-captcha-input #captcha prefix="register" [submitted]="submitted" />
                 </div>
               }
 

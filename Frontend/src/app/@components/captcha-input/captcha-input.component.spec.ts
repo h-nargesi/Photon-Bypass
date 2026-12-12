@@ -89,6 +89,27 @@ describe('CaptchaInputComponent', () => {
     expect(input?.getAttribute('placeholder')).toBe('security code');
   });
 
+  it('paints the empty code red after a refused submit (Docs/43 D7)', () => {
+    const element: HTMLElement = fixture.nativeElement;
+    const component = fixture.componentInstance;
+
+    fixture.detectChanges();
+    flushCaptcha('cap-1');
+    component.submitted = true;
+    fixture.detectChanges();
+
+    // the input carries is-invalid — the CSS precondition that reveals
+    // the feedback beside it (the old host-level element never showed)
+    const input = element.querySelector('input.captcha-code-input');
+    expect(input?.classList).toContain('is-invalid');
+    expect(element.textContent).toContain('کد امنیتی الزامی است');
+
+    // typing the code clears the red state before the next submit
+    component.code = 'AB2CD';
+    fixture.detectChanges();
+    expect(input?.classList).not.toContain('is-invalid');
+  });
+
   it('a failed image load is shown inline and can be retried', () => {
     const element: HTMLElement = fixture.nativeElement;
 

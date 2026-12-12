@@ -5,6 +5,7 @@ import {
   AlertComponent,
   ButtonDirective,
   FormControlDirective,
+  FormFeedbackComponent,
   SpinnerComponent,
 } from '@coreui/angular';
 import { IconDirective } from '@coreui/icons-angular';
@@ -34,6 +35,7 @@ import {
     FormsModule,
     IconDirective,
     FormControlDirective,
+    FormFeedbackComponent,
     ButtonDirective,
     SpinnerComponent,
     TranslationPipe,
@@ -46,6 +48,16 @@ export class CaptchaInputComponent implements OnInit {
 
   /** i18n prefix of the host page (login, register, …). */
   @Input() prefix = 'login';
+
+  /**
+   * The host form's submitted/validated flag: an empty code paints the
+   * red field and its required message after a refused submit. The
+   * feedback lives here — beside the input itself — because CoreUI's
+   * `.is-invalid ~ .invalid-feedback` CSS only applies to siblings of
+   * the input, never to elements beside this component's host
+   * (Docs/43 D7).
+   */
+  @Input() submitted = false;
 
   code = '';
   image?: string;

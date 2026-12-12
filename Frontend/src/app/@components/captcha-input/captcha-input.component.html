@@ -11,9 +11,18 @@
   <img [src]="image" (click)="refresh()" class="captcha-image" alt="captcha"
     [title]="prefix + '.captcha.refresh' | translate" />
 
-  <input cFormControl type="text" class="captcha-code-input" autocomplete="off" spellcheck="false"
-    [(ngModel)]="code" [ngModelOptions]="{ standalone: true }" maxlength="8"
-    [placeholder]="prefix + '.captcha.holder' | translate" />
+  <!-- Docs/43 D7: the input and its feedback share one wrapper so the
+    sibling CSS (.is-invalid ~ .invalid-feedback) applies -->
+  <div class="captcha-field">
+    <input cFormControl type="text" class="captcha-code-input" autocomplete="off" spellcheck="false"
+      [(ngModel)]="code" [ngModelOptions]="{ standalone: true }" maxlength="8"
+      [valid]="submitted && empty ? false : undefined"
+      [placeholder]="prefix + '.captcha.holder' | translate" />
+
+    <c-form-feedback [valid]="false" class="rtl" *ngIf="submitted && empty">
+      {{ "global.validations.required" | translate : [prefix + ".captcha.code"] }}
+    </c-form-feedback>
+  </div>
 
   <c-spinner size="sm" *ngIf="busy" />
 
