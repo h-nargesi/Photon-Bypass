@@ -32,17 +32,30 @@
 > resets unconditionally when the **username changes** — the keep-edits rule now
 > serves only a refresh of the same row (the list reloading under an open card).
 > Without D6 an edited-but-unsaved draft leaked into the next user's card (the
-> setter skipped the reset for a dirty form). Shared feedback keys:
+> setter skipped the reset for a dirty form). D7 (the 2026-12-12 follow-up — the
+> third report): the D2/D3 feedback **elements existed but never displayed** —
+> CoreUI's `c-form-feedback` host class `invalid-feedback` is `display:none` until a
+> sibling **input** carries `is-invalid`, and `cFormControl` only sets that class
+> from its own `[valid]` input (it never reads the Angular control state), so the
+> two users-area forms — the only reactive forms missing the `[valid]` binding that
+> register/forgot-password/change-password always had — refused a submit (or kept
+> save disabled) with the reason hidden; fixed by the `fieldValid` helper binding
+> `[valid]` on every validated input, and — same root cause — the four auth pages'
+> empty-captcha hint moved inside `CaptchaInputComponent` (a `submitted` input)
+> because its old element sat beside the component **host**, not the input; specs
+> now pin `is-invalid` presence since `textContent` assertions pass on hidden
+> elements. Shared feedback keys:
 > `global.validations.mobile` / `global.validations.email-or-mobile`. Backend: no
 > change. Implemented 2026-12-11 on the `glow-piper` worktree (D6 in the same
-> day's second session).
+> day's second session); D7 on 2026-12-12.
 
 منبع: `TODO.md` ردیف ۲۹ («ویرایش و ثبت کاربر جدید انجام نمی‌شود! … هیچ درخواستی به بک
 ارسال نمی‌شود» — ثبت ۲۰۲۶-۱۲-۱۱) + ردیف ۵۹ (اعتبارسنجی فرمت‌ها هنگام ورود در ثبت‌نام) +
-گزارش دوم همان روز (نشت ویرایش ذخیره‌نشده به کارت کاربر دیگر بعد از بستن/بازکردن — D6).
-تحلیل ریشه و پلن: plan
+گزارش دوم همان روز (نشت ویرایش ذخیره‌نشده به کارت کاربر دیگر بعد از بستن/بازکردن — D6) +
+گزارش سوم (۲۰۲۶-۱۲-۱۲: «رفع شده بود … این خطا در مدال کاربر جدید هم هست» — D7). تحلیل ریشه و
+پلن: plan
 `.kilo/plans/1796985268802-user-form-validation-silent-refusal.md`. پیاده‌سازی:
-۲۰۲۶-۱۲-۱۱.
+۲۰۲۶-۱۲-۱۱ (D7: ۲۰۲۶-۱۲-۱۲).
 
 ## ۱. زمینه — چرا
 
@@ -134,6 +147,39 @@ the name field marks the form dirty and enables the save button» (مسیر وا
 value-accessor، نه `setValue` مستقیم — همان چیزی که گزارش «دکمه فعال نمی‌شود» را
 پوشش می‌دهد: با دادهٔ تماسِ سالم دکمه فعال می‌شود؛ اگر فعال نشد، فرم invalid است و
 feedback قرمزِ D3 دلیلش را نشان می‌دهد).
+
+### D7 — المان بود، نمایش نبود: بستن `[valid]` روی input (کامیت‌های ۲۰۲۶-۱۲-۱۲) ✅
+
+گزارش سوم (۲۰۲۶-۱۲-۱۲): «یک خطا رفع شده بود در مورد اینکه دکمه ذخیره در مدال ویرایش
+کاربر کار نمی‌کنه؛ این خطا در مدال کاربر جدید هم هست.» ریشه در **CSS کور‌یو** است، نه در
+فرم: کلاس هاستِ `c-form-feedback` یعنی `invalid-feedback` و به‌طور پیش‌فرض
+`display:none` — فقط `.is-invalid ~ .invalid-feedback` (یا `.was-validated
+:invalid ~ .invalid-feedback`) آن را block می‌کند. دایرکتیو `cFormControl` کلاس
+`is-invalid` را **فقط** از input خودش (`[valid]="false"`) می‌گیرد و هرگز وضعیتِ
+کنترلِ Angular را نمی‌خواند؛ `:invalid` بومی هم فقط با اتریبیوت‌های بومی
+(`required`/`pattern`/`type="email"`) زده می‌شود که فرم‌های reactive ندارند. پس الگوی
+کارکردِ این اپ — که register/forgot-password/change-password از همان اول داشتند —
+بستنِ `[valid]` روی input از وضعیت کنترل است؛ دو فرمِ ناحیهٔ users این بایند را
+نداشتند و همهٔ feedbackهایشان (D2 و D3ِ روز قبل) در DOM بودند ولی در مرورگر دیده
+نمی‌شدند — specs روز قبل `textContent` را assertion می‌کردند که برای عنصرِ
+`display:none` هم پاس می‌شود؛ از این پس specs **پیش‌شرط نمایش** را پین می‌کنند: input
+باید کلاس `is-invalid` داشته باشد.
+
+- **مودال ساخت + کارت ویرایش**: هلپر `fieldValid(name)` (الگوی register) روی هر فیلد
+  اعتبارسنجی‌شده بایند می‌شود — `false` → `is-invalid` (پیام نمایش می‌یابد + قاب قرمز)،
+  `true` → `is-valid` روی فیلد touched و valid و غیرخالی، `undefined` → خنثی. `novalidate`
+  روی هر دو form (سابقهٔ register): Enter در فیلد email اعتبارسنجی خودمان را اجرا می‌کند،
+  نه حبابِ انگلیسی مرورگر. specs: ردِ موبایلِ غیرمطبوع در create (D2 + پین is-invalid)،
+  جفتِ خالیِ ایمیل/موبایل (spec جدید: ایمیل is-invalid می‌شود و «ایمیل یا موبایل» را
+  نشان می‌دهد)، و موبایلِ غیرمطبوعِ ذخیره‌شده در کارتِ باز (D3 — حالا واقعاً مرئی).
+- **کپچا (همان ریشه، کامیت دوم)**: hint «کد الزامی است» در هر ۴ صفحهٔ auth خواهرِ
+  **هاستِ** `app-captcha-input` بود، نه خواهرِ خودِ input → هرگز نمایش نمی‌یافت (در login
+  همان مسیر `return` بی‌صدای واقعی هم داشت — `login.component.ts:120`).
+  `CaptchaInputComponent` inputی `submitted` گرفت و feedback خودش را در wrapper
+  `captcha-field` کنار input رندر می‌کند (`[valid]` → قرمز + پیام `required` با
+  کلیدهای همان prefix). ۴ صفحهٔ میزبان feedback بیرونیِ نامرئی را حذف و پرچم را پاس
+  دادند (`[submitted]="submitted"`؛ login: `isValidated`)؛ قرارداد `#captcha`/`empty`/
+  `headers()` و گاردهای submit دست‌نخورده.
 
 ## ۳. پیامدها
 

@@ -380,7 +380,7 @@ probeها اندازه می‌گیرند و ثبت می‌کنند (`PROBE-A/B/C
 | فرانت: فرم new-account ازطرف (گیت actor، prepend هدف، payloadهای `target` روی suggest/plans/estimate/new-account، ناوبری به نمای payer)، hint بی‌پیشوندی، فریز (ادمین باز / مدیر بسته)، عبور پیشوند از مودال انتخاب target | Docs/44 D1/D2/D4/D5 | `renewal.component.spec.ts` (چهار spec تازه + هلپر `openOnBehalfFirstPurchase`؛ ۲۸ spec سبز)، `user-selector-modal.component.spec.ts` (ادمین: `accountPrefix` ردیف → `setExternalTarget`) | ✅ | specs قدیمی self/on-behalf بدون تغییر سبز ماندند |
 | اجرای local ۲۰۲۶-۱۲-۰۹ | — | — | ✅ | unit بک‌اند فیلتر کلاس‌ها: ۱۴۶/۱۴۶ سبز؛ فرانت ۳۲/۳۲ (renewal + user-selector-modal) + `yarn check-theme` سبز؛ tier VM اجرا نشد (بدون VM روی این هاست) |
 
-### Docs/43 (اعتبارسنجی مشترک موبایل/ایمیل + رفع ردِ بی‌صدای ثبت/ویرایش — ۲۰۲۶-۱۲-۱۱)
+### Docs/43 (اعتبارسنجی مشترک موبایل/ایمیل + رفع ردِ بی‌صدای ثبت/ویرایش — ۲۰۲۶-۱۲-۱۱، D7: ۲۰۲۶-۱۲-۱۲)
 
 | تصمیم | مرجع | تست‌ها | وضعیت | یادداشت |
 |---|---|---|---|---|
@@ -391,6 +391,9 @@ probeها اندازه می‌گیرند و ثبت می‌کنند (`PROBE-A/B/C
 | فرانت ثبت‌نام: الگوی سخت + نرمال‌سازی + پیام اختصاصی pattern + ایمیل شرطی (ثبت‌نام فقط-موبایلی روی wire ممکن) | Docs/43 D1/D4 | `register.component.spec.ts` (پوشش از مسیرهای فرم edit/register موجود + حالت submit فقط-موبایلی) | ✅ | مسیر `Register` بک از قبل امن بود (ایمیل خوش‌آمد مشروط) |
 | سخت‌سازی پرچم busy: هر subscribe ناحیه users شکل object با `error` گرفت که پرچم را reset می‌کند | Docs/43 D5 | `users.component.spec.ts` («a pipeline error re-enables the create button (busy reset)» — throwError از سرویس) | ✅ | خطاهای HTTP از قبل در-bandند؛ این گارت خطای زنجیرهٔ message-handler است |
 | چرخهٔ حیات کارت (۲۰۲۶-۱۲-۱۱ جلسهٔ دوم): بستن = دورانداختن پیش‌نویس (setter ورودی `visible` → `discard` به پروفایل ذخیره) و تعویض username = ریست بی‌قیدوشرط؛ قاعدهٔ نگه‌داشتن ویرایش فقط برای رفرش همان ردیف زیر کارتِ باز | Docs/43 D6 | `user-detail-modal.component.spec.ts` («typing in the name field marks the form dirty and enables the save button» — مسیر DOM/value-accessor، «closing the card discards the unsaved edits — a draft never survives a close/reopen»، «switching to another user under an open card resets to that user's profile») | ✅ | ریشه: setter فقط با فرم pristine ریست می‌کرد — پیش‌نویس کاربر A در کارت B ظاهر می‌شد |
+| نمایشِ واقعی feedback (۲۰۲۶-۱۲-۱۲، گزارش سوم): المان‌های D2/D3 در DOM بودند ولی `c-form-feedback` تا وقتی inputِ خواهر `is-invalid` نگیرد `display:none` است — و `cFormControl` فقط از input خودش (`[valid]`) آن را می‌گیرد؛ هر دو فرم users با هلپر `fieldValid` (الگوی register) بایند شدند + `novalidate` | Docs/43 D7 | `users.component.spec.ts` (D2 spec پینِ `is-invalid` روی input موبایل گرفت + spec جدید «the pair rule paints the email field when both contact fields are empty»)، `user-detail-modal.component.spec.ts` (D3 spec پینِ `is-invalid` روی input موبایلِ باز) | ✅ | specs قبلی `textContent` را assertion می‌کردند — برای عنصرِ مخفی هم پاس می‌شد؛ از این پس **پیش‌شرط نمایش** پین می‌شود |
+| کپچا (همان ریشه): hint خالی‌بودن کد داخل `CaptchaInputComponent` (input `submitted`، feedback در wrapper کنار input با `[valid]`)؛ ۴ صفحهٔ auth feedback بیرونیِ نامرئی را حذف و پرچم را پاس دادند (login: `isValidated`) | Docs/43 D7 | `captcha-input.component.spec.ts` («paints the empty code red after a refused submit» — `is-invalid` + پیام `required`، تایپ کد پاکش می‌کند) | ✅ | قرارداد `#captcha`/`empty`/`headers()` و specs میزبان (login/register/change-password/forgot-password: ۳۹/۳۹) دست‌نخورده سبز ماندند |
+| اجرای local ۲۰۲۶-۱۲-۱۲ (D7) | — | — | ✅ | فرانتند کامل: ۴۱۶/۴۱۶ سبز (۴ تست تازه/گسترش‌یافته) + `yarn build` پاک + `yarn check-theme` پاک. بک‌اند/DB بدون تغییر. بازبینی بصری dev-run (قرمزِ فیلدها در مرورگر واقعی) به مالک. |
 
 ### دیپلوی (Docs/19)
 
