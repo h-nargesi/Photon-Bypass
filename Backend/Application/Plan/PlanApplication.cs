@@ -37,6 +37,7 @@ class PlanApplication(
     Lazy<IServerManagementService> server_mng_srv,
     Lazy<IBillingApplication> billing_app,
     Lazy<ISelfServiceGuard> self_service_guard,
+    Lazy<IXuiTrafficRebaseline> xui_traffic_rebalance,
     Lazy<IJobContext> job_context,
     Lazy<IEmailService> email_srv,
     IGroupThreshold group_threshold,
@@ -73,6 +74,7 @@ class PlanApplication(
     private Lazy<IAccountRadiusSyncService> AccountRadiusSrv { get; } = account_radius_srv;
     private Lazy<IServerManagementService> ServerMngSrv { get; } = server_mng_srv;
     private Lazy<IBillingApplication> BillingApp { get; } = billing_app;
+    private Lazy<IXuiTrafficRebaseline> XuiTrafficRebalance { get; } = xui_traffic_rebalance;
     private Lazy<ISelfServiceGuard> SelfServiceGuard { get; } = self_service_guard;
     private Lazy<IJobContext> JobContext { get; } = job_context;
     private Lazy<IEmailService> EmailSrv { get; } = email_srv;
@@ -436,6 +438,29 @@ class PlanApplication(
         return ApiResult<List<RenewalReportRow>>.Success(rows);
     }
 
+    public async Task<ApiResult<List<XuiTrafficRebaselineRow>>> RebaselineTraffic(bool dry_run = true, bool align = false)
+    {
+        var actor = await SelfServiceGuard.Value.ResolveActor();
+
+        if (actor.Type != PanelUserType.Admin)
+        {
+            throw new UserException("بازسازی تاریخچه‌ی مصرف فقط برای ادمین است!",
+                $"Traffic re-baseline refused for {actor.Username}", 403);
+        }
+
+        Log.Information("[user: {0}] traffic re-baseline started: (dry-run={1}, align={2})",
+            JobContext.Value.Username, dry_run, align);
+
+        var rows = await XuiTrafficRebalance.Value.Run(dry_run, align);
+
+        Log.Information("[user: {0}] traffic re-baseline finished: (accounts={1}, inserts={2}, alignments={3})",
+            JobContext.Value.Username, rows.Count,
+            rows.Count(row => row.Action.Contains("legacy-inserted")),
+            rows.Count(row => row.Action.StartsWith("aligned") && !row.Action.Contains("dry-run")));
+
+        return ApiResult<List<XuiTrafficRebaselineRow>>.Success(rows);
+    }
+
     public async Task<ApiResult<RenewalResult>> SettlePurchase(int payer_user_id, int? payment_id, string action, int invoice_code)
     {
         var purchase = PurchaseActionParser.Parse(action);
@@ -641,6 +666,14 @@ class PlanApplication(
 
         var current_state = await PlanRepo.Value.GetPlanState(account.Id);
 
+        // Docs/46 D1: the traffic-remaining input of the stacking comes from the
+        // per-data-plane decision source (IPlanUsageReader — the renewal columns
+        // for x-ui after the settlement's fresh sync), never from the view alone:
+        // a migrated renewal can carry a seeded TrafficUsed the view's TrafficData
+        // sum has never seen. The view stays the fallback for data planes whose
+        // truth is the view (User Manager / RadiusDesk).
+        var usage = await PlanUsageReader.Value.GetUsage(account.Id);
+
         // Docs/39 D5, defensive: the issue-time refusal keeps a pending
         // activation out of the invoice; this guard covers one that slipped past
         EnsureNotPendingActivation(account, current_state);
@@ -677,8 +710,9 @@ class PlanApplication(
             // D16 (Docs/17): stacked plan state — both values are computed once,
             // right here, and stored on the renewal; the x-ui push and the usage
             // reader only read them. Expiry stacks on the still-running plan, the
-            // traffic quota on the cumulative remaining (view TrafficLeft of the
-            // current band); NULL means "no limit" on either axis.
+            // traffic quota on the cumulative remaining — read from the decision
+            // source (Docs/46 D1), the view only as the non-x-ui fallback; NULL
+            // means "no limit" on either axis.
             // Docs/39 D1: a first-auth plan stacks the activation deadline
             // instead — the real expiry is corrected once from the router's
             // end-time after the first authentication.
@@ -687,7 +721,7 @@ class PlanApplication(
                 : renew.TimeLimitInDays.HasValue
                     ? LaterOf(DateTime.Now, current_state.ExpirationDate).AddDays(renew.TimeLimitInDays.Value)
                     : null;
-            renew.CumulativeTrafficLeft = StackRemainingTraffic(current_state, renew.TrafficLimit);
+            renew.CumulativeTrafficLeft = StackRemainingTraffic(current_state, usage?.TrafficLeft, renew.TrafficLimit);
         }
         else
         {
@@ -1005,8 +1039,7 @@ class PlanApplication(
     /// plane without the ability and an account that is fresh enough both let the
     /// caller proceed; a busy realm and a failed read become user-facing errors.
     /// </summary>
-    private async Task EnsureFreshTraffic(VpnAccountEntity account, string caller,
-        string busy_message, string failure_message)
+    private async Task EnsureFreshTraffic(VpnAccountEntity account, string caller, string busy_message, string failure_message)
     {
         TrafficRefreshOutcome outcome;
 
@@ -1311,14 +1344,16 @@ class PlanApplication(
     }
 
     /// <summary>
-    /// D16 (Docs/17): the traffic quota carried into the new renewal — the
-    /// cumulative remaining of the current band (view TrafficLeft; a NULL on a
-    /// limited band means "no usage recorded yet", i.e. the full quota) plus
-    /// this renewal's share, clamped at zero for overdrawn plans. A NULL
-    /// previous remaining means an unlimited current plan, so the stack is
-    /// unlimited; an account with no plan at all starts from its own share.
+    /// D16 (Docs/17), amended by Docs/46 D1: the traffic quota carried into the
+    /// new renewal — the cumulative remaining of the current plan, read from the
+    /// decision source (<paramref name="usage_remaining"/> — the renewal columns
+    /// for x-ui, the view for the other data planes; a NULL there on a limited
+    /// band means "no usage recorded yet", i.e. the full quota) plus this
+    /// renewal's share, clamped at zero for overdrawn plans. A NULL previous
+    /// remaining means an unlimited current plan, so the stack is unlimited; an
+    /// account with no plan at all starts from its own share.
     /// </summary>
-    private static long? StackRemainingTraffic(PlanStateEntity? current_state, long? new_share)
+    private static long? StackRemainingTraffic(PlanStateEntity? current_state, long? usage_remaining, long? new_share)
     {
         if (current_state == null)
         {
@@ -1332,7 +1367,7 @@ class PlanApplication(
             return new_share;
         }
 
-        var remaining = current_state.TrafficLeft ?? current_state.TrafficLimit;
+        var remaining = usage_remaining ?? current_state.TrafficLeft ?? current_state.TrafficLimit;
 
         return remaining.HasValue ? Math.Max(0, remaining.Value) + new_share : null;
     }
