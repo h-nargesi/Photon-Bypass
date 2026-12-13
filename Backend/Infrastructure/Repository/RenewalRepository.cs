@@ -45,6 +45,19 @@ class RenewalRepository(LocalDbContext context) : EditableRepository<RenewalEnti
         return result.ToDictionary(renewal => renewal.VpnAccountId);
     }
 
+    public async Task<List<RenewalEntity>> GetByAccountIds(IEnumerable<int> account_ids)
+    {
+        var id_list = account_ids.ToList();
+
+        if (id_list.Count == 0) return [];
+
+        var result = await FindAsync(statement => statement
+            .Where($"{nameof(RenewalEntity.VpnAccountId)} in @account_ids")
+            .WithParameters(new { account_ids = id_list }));
+
+        return result.OrderBy(renewal => renewal.Id).ToList();
+    }
+
     public async Task<List<PurchaseDebitRow>> GetPurchasesByDebitStatus(int user_id, BalanceStatus debit_status)
     {
         var sql = $"""

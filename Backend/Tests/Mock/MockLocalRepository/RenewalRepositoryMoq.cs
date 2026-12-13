@@ -65,6 +65,19 @@ internal class RenewalRepositoryMoq : Mock<IRenewalRepository>, IUnitLevelServic
                 return Task.FromResult(result);
             });
 
+        Setup(repository => repository.GetByAccountIds(It.IsAny<IEnumerable<int>>()))
+            .Returns<IEnumerable<int>>(account_ids =>
+            {
+                var mask = account_ids.ToHashSet();
+
+                var result = Data.Where(r => mask.Contains(r.VpnAccountId))
+                    .OrderBy(r => r.Id)
+                    .Select(Clone)
+                    .ToList();
+
+                return Task.FromResult(result);
+            });
+
         Setup(repository => repository.Save(It.IsAny<RenewalEntity>()))
             .Returns<RenewalEntity>(renewal =>
             {

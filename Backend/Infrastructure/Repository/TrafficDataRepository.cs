@@ -109,4 +109,24 @@ where ranked.RowNumber = 1";
 
         return result.ToDictionary(row => row.VpnAccountId, row => row.NasId);
     }
+
+    public async Task<Dictionary<int, long>> GetTrafficSums(IEnumerable<int> account_ids, string session_suffix_exclusion)
+    {
+        var id_list = account_ids.ToList();
+
+        if (id_list.Count == 0) return [];
+
+        var sql = $@"
+select {nameof(TrafficDataEntity.VpnAccountId)} as VpnAccountId
+    , sum(cast({nameof(TrafficDataEntity.DataIn)} as bigint) + cast({nameof(TrafficDataEntity.DataOut)} as bigint)) as TotalBytes
+from {TableName}
+where {nameof(TrafficDataEntity.VpnAccountId)} in @account_ids
+  and {nameof(TrafficDataEntity.SessionId)} not like @exclusion
+group by {nameof(TrafficDataEntity.VpnAccountId)}";
+
+        var result = await QueryAsync<(int VpnAccountId, long TotalBytes)>(sql,
+            new { account_ids = id_list, exclusion = "%" + session_suffix_exclusion });
+
+        return result.ToDictionary(row => row.VpnAccountId, row => row.TotalBytes);
+    }
 }

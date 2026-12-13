@@ -1,6 +1,7 @@
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
+using PhotonBypass.Domain.Plan;
 using PhotonBypass.Domain.Servers;
 using PhotonBypass.Domain.Servers.Types;
 using PhotonBypass.Domain.Vpn;
@@ -38,6 +39,8 @@ public static class ServiceFactory
         builder.Services.AddSingleton<XuiHttpClientProvider>();
         builder.Services.AddSingleton<IXuiHttpClientProvider>(provider => provider.GetRequiredService<XuiHttpClientProvider>());
         builder.Services.AddLazyTransient<IXuiTrafficSync, XuiTrafficSync>();
+        // Docs/46 D2: the one-time migration-cohort traffic re-baseline (admin endpoint)
+        builder.Services.AddLazyTransient<IXuiTrafficRebaseline, XuiTrafficRebaseline>();
         builder.Services.AddLazyTransient<IVpnLinkService, VlessLinkService>();
 
         // Docs/25 D9: the service step of the connection test

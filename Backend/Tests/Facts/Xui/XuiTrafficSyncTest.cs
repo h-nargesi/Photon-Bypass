@@ -191,4 +191,32 @@ public class XuiTrafficSyncTest : UnitLevelServiceInitializer
         traffic_moq.Data.Count.Should().Be(before_rows);
         renewal_moq.Data.Single(r => r.VpnAccountId == 3 && r.Id == 1).TrafficUsed.Should().Be(500);
     }
+
+    [Fact]
+    public void FindTrafficDivergences_ReportsOnlyAccountsBehindTheirRenewalColumns()
+    {
+        // Docs/46 D4: the sum the caller passes already excludes the re-baseline
+        // legacy rows — a hole between it and TrafficUsed is the migration-class
+        // divergence the alarm of Docs/17 D14 finally executes on
+        var renewal_dictionary = new Dictionary<int, RenewalEntity>
+        {
+            [1] = new RenewalEntity { Id = 11, TrafficUsed = 1000 },
+            [2] = new RenewalEntity { Id = 12, TrafficUsed = 500 },
+            [3] = new RenewalEntity { Id = 13, TrafficUsed = 800 },
+        };
+
+        var traffic_sums = new Dictionary<int, long>
+        {
+            // matches — no alarm
+            [1] = 1000,
+            // 300 bytes of seeded usage invisible to the TrafficData sum
+            [2] = 200,
+            // an account without a renewal entry is not the alarm's business
+            [4] = 50,
+        };
+
+        var divergences = XuiTrafficSync.FindTrafficDivergences(renewal_dictionary, traffic_sums);
+
+        divergences.Should().ContainSingle().Which.Should().Be((2, renewal_dictionary[2], 200L));
+    }
 }
