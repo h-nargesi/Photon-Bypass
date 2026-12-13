@@ -83,7 +83,10 @@ public class AccountRadiusSyncXuiService(
             // Key by the UUID currently live in the panel: statistics are keyed
             // by email, so the update preserves up/down counters even when the
             // UUID drifts from the database (Docs/17 D13 UUID-rotation branch).
-            await Api.Value.UpdateClient(radius, client.Uuid, XuiEncoding.BuildClient(account.Username, uuid, renewal));
+            // Docs/46 D5: the live client's subscription fields travel with the
+            // update — x-ui replaces the stored client with the payload's
+            // object, so the built client echoes them or they are wiped.
+            await Api.Value.UpdateClient(radius, client.Uuid, XuiEncoding.BuildClient(account.Username, uuid, renewal, client));
         }
 
         await Api.Value.ResetClientTraffic(radius, account.Username);
