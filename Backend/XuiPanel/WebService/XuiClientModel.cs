@@ -30,6 +30,28 @@ public class XuiClientModel
 
     [JsonPropertyName("limitIp")]
     public int LimitIp { get; set; }
+
+    /// <summary>
+    /// Docs/46 D5: the subscription link id. x-ui's updateClient replaces the
+    /// stored settings client with the payload's raw client object — a field
+    /// the payload does not carry is wiped, and the statistics row survives
+    /// keyed by email — so this model must round-trip every field the panel
+    /// ever writes back. Callers that push a freshly built client echo the
+    /// live values (XuiEncoding.BuildClient); a null stays null on the
+    /// read-only paths that never send this model.
+    /// </summary>
+    [JsonPropertyName("subId")]
+    public string? SubId { get; set; }
+
+    [JsonPropertyName("tgId")]
+    public string? TgId { get; set; }
+
+    [JsonPropertyName("flow")]
+    public string? Flow { get; set; }
+
+    /// <summary>x-ui's periodic traffic reset in days (0 = never — the only value this panel writes).</summary>
+    [JsonPropertyName("reset")]
+    public int? Reset { get; set; }
 }
 
 public class XuiClientTrafficModel

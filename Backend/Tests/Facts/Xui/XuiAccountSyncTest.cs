@@ -197,6 +197,125 @@ public class XuiAccountSyncTest : UnitLevelServiceInitializer
     }
 
     [Fact]
+    public async Task SyncUserAndActive_ExistingClient_EchoesTheLiveSubscriptionFields()
+    {
+        // Docs/46 D5: x-ui replaces the stored client with the payload's raw
+        // object — the update must echo the live subId/tgId/flow or they are
+        // wiped (the sweep's disable already wiped 26+27 live clients)
+        using var scope = App.Services.CreateScope();
+
+        var api_moq = scope.ServiceProvider.GetRequiredService<XuiApiMoq>();
+
+        api_moq.AddClient("User3", "old-live-uuid", 400, 600);
+
+        var seeded = api_moq.Clients.Single();
+        seeded.SubId = "8vqm1yozda71rnho";
+        seeded.TgId = "12345";
+        seeded.Flow = "xtls-rprx-vision";
+
+        var account = new VpnAccountEntity
+        {
+            Id = 3,
+            RealmId = Server.RealmId,
+            Username = "User3",
+            VpnPassword = "4c1f3b2a-1111-2222-3333-444455556666",
+        };
+
+        var renewal = new RenewalEntity
+        {
+            Id = 12,
+            VpnAccountId = 3,
+            SimultaneousUser = 2,
+            TrafficLimit = 25 * StaticValues.BytesInGigLong,
+            TimeLimitInDays = 30,
+            CumulativeTrafficLeft = 45 * StaticValues.BytesInGigLong,
+            ExpirationDate = DateTime.Now.AddDays(96),
+        };
+
+        var service = scope.ServiceProvider.GetRequiredKeyedService<IInfraAccountRadiusSyncService>(RadiusType.Xui);
+
+        await service.SyncUserAndActive(Server, account, renewal);
+
+        var pushed = api_moq.Clients.Single();
+        pushed.SubId.Should().Be("8vqm1yozda71rnho");
+        pushed.TgId.Should().Be("12345");
+        pushed.Flow.Should().Be("xtls-rprx-vision");
+    }
+
+    [Fact]
+    public async Task SyncUserAndActive_WipedClient_HealedWithAGeneratedSubId()
+    {
+        // Docs/46 D5: a client whose subId a previous push wiped (or a fresh
+        // add) receives a generated one of x-ui's shape: 16 lowercase alphanumerics
+        using var scope = App.Services.CreateScope();
+
+        var api_moq = scope.ServiceProvider.GetRequiredService<XuiApiMoq>();
+
+        api_moq.AddClient("User3", "old-live-uuid", 0, 0);
+        api_moq.Clients.Single().SubId = null;
+
+        var account = new VpnAccountEntity
+        {
+            Id = 3,
+            RealmId = Server.RealmId,
+            Username = "User3",
+            VpnPassword = "4c1f3b2a-1111-2222-3333-444455556666",
+        };
+
+        var renewal = new RenewalEntity
+        {
+            Id = 12,
+            VpnAccountId = 3,
+            SimultaneousUser = 2,
+            TrafficLimit = 25 * StaticValues.BytesInGigLong,
+            TimeLimitInDays = 30,
+            CumulativeTrafficLeft = 45 * StaticValues.BytesInGigLong,
+            ExpirationDate = DateTime.Now.AddDays(96),
+        };
+
+        var service = scope.ServiceProvider.GetRequiredKeyedService<IInfraAccountRadiusSyncService>(RadiusType.Xui);
+
+        await service.SyncUserAndActive(Server, account, renewal);
+
+        var pushed = api_moq.Clients.Single();
+        pushed.SubId.Should().NotBeNullOrWhiteSpace();
+        pushed.SubId.Should().MatchRegex("^[a-z0-9]{16}$");
+    }
+
+    [Fact]
+    public async Task SyncUserAndActive_NewClient_ReceivesAGeneratedSubId()
+    {
+        using var scope = App.Services.CreateScope();
+
+        var api_moq = scope.ServiceProvider.GetRequiredService<XuiApiMoq>();
+
+        var account = new VpnAccountEntity
+        {
+            Id = 3,
+            RealmId = Server.RealmId,
+            Username = "User3",
+            VpnPassword = null!,
+        };
+
+        var renewal = new RenewalEntity
+        {
+            Id = 11,
+            VpnAccountId = 3,
+            SimultaneousUser = 1,
+            TrafficLimit = 25 * StaticValues.BytesInGigLong,
+            TimeLimitInDays = null,
+        };
+
+        var service = scope.ServiceProvider.GetRequiredKeyedService<IInfraAccountRadiusSyncService>(RadiusType.Xui);
+
+        await service.SyncUserAndActive(Server, account, renewal);
+
+        var added = api_moq.Clients.Single();
+        added.SubId.Should().NotBeNullOrWhiteSpace();
+        added.SubId.Should().MatchRegex("^[a-z0-9]{16}$");
+    }
+
+    [Fact]
     public async Task RemoveUsers_RemovesOnlyRequestedClients()
     {
         using var scope = App.Services.CreateScope();

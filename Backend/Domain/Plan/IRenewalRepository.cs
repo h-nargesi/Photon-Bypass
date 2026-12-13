@@ -11,6 +11,13 @@ public interface IRenewalRepository : IEditableRepository<RenewalEntity>
     Task<Dictionary<int, RenewalEntity>> GetLatestByAccountIds(IEnumerable<int> account_ids);
 
     /// <summary>
+    /// Every renewal of the accounts, oldest first per account. The
+    /// re-baseline command (Docs/46 D2) sums their limits into the view's band
+    /// end; nothing on the hot path may use it.
+    /// </summary>
+    Task<List<RenewalEntity>> GetByAccountIds(IEnumerable<int> account_ids);
+
+    /// <summary>
     /// Every plan purchase of a payer whose debit row carries
     /// <paramref name="debit_status"/>, newest-first by the debit row id
     /// (Docs/15 review phase, D2 — the cascade walks them in this order).

@@ -18,4 +18,10 @@ public interface ITrafficDataRepository : IEditableRepository<TrafficDataEntity>
     Task<Dictionary<int, DateTime?>> LastUpdateTime();
 
     Task<Dictionary<int, int>> GetLastNasId(IEnumerable<int> account_ids, string session_prefix);
+
+    /// <summary>SUM(DataIn + DataOut) per account, including all rows.</summary>
+    Task<Dictionary<int, long>> GetTrafficSums(IEnumerable<int> account_ids);
+
+    /// <summary>SUM(DataIn + DataOut) per account, excluding rows ending in the given marker.</summary>
+    Task<Dictionary<int, long>> GetTrafficSums(IEnumerable<int> account_ids, string session_suffix_exclusion);
 }

@@ -191,4 +191,33 @@ public class XuiTrafficSyncTest : UnitLevelServiceInitializer
         traffic_moq.Data.Count.Should().Be(before_rows);
         renewal_moq.Data.Single(r => r.VpnAccountId == 3 && r.Id == 1).TrafficUsed.Should().Be(500);
     }
+
+    [Fact]
+    public void FindTrafficDivergences_ReportsOverCountsAndIgnoresMissingSeedHistory()
+    {
+        // Docs/46 D4: absent legacy rows can leave the TrafficData sum below
+        // the seeded renewal value; only an over-count is actionable.
+        var renewal_dictionary = new Dictionary<int, RenewalEntity>
+        {
+            [1] = new RenewalEntity { Id = 11, TrafficUsed = 1000 },
+            [2] = new RenewalEntity { Id = 12, TrafficUsed = 500 },
+            [3] = new RenewalEntity { Id = 13, TrafficUsed = 800 },
+        };
+
+        var traffic_sums = new Dictionary<int, long>
+        {
+            // matches — no alarm
+            [1] = 1000,
+            // under-count explained by the missing migration baseline
+            [2] = 200,
+            // genuine over-count
+            [3] = 900,
+            // an account without a renewal entry is not the alarm's business
+            [4] = 50,
+        };
+
+        var divergences = XuiTrafficSync.FindTrafficDivergences(renewal_dictionary, traffic_sums);
+
+        divergences.Should().ContainSingle().Which.Should().Be((3, renewal_dictionary[3], 900L));
+    }
 }

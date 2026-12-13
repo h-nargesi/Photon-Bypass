@@ -97,6 +97,31 @@ internal class TrafficDataRepositoryMoq : Mock<ITrafficDataRepository>, IUnitLev
                 return Task.FromResult(result);
             });
 
+        Setup(x => x.GetTrafficSums(It.IsAny<IEnumerable<int>>()))
+            .Returns<IEnumerable<int>>(account_ids =>
+            {
+                var mask = account_ids.ToHashSet();
+                var result = data_list
+                    .Where(traffic => mask.Contains(traffic.VpnAccountId))
+                    .GroupBy(traffic => traffic.VpnAccountId)
+                    .ToDictionary(group => group.Key, group => group.Sum(traffic => traffic.TotalData));
+                return Task.FromResult(result);
+            });
+
+        Setup(x => x.GetTrafficSums(It.IsAny<IEnumerable<int>>(), It.IsAny<string>()))
+            .Returns<IEnumerable<int>, string>((account_ids, session_suffix_exclusion) =>
+            {
+                var mask = account_ids.ToHashSet();
+
+                var result = data_list
+                    .Where(traffic => mask.Contains(traffic.VpnAccountId) &&
+                                      !traffic.SessionId.EndsWith(session_suffix_exclusion, StringComparison.Ordinal))
+                    .GroupBy(traffic => traffic.VpnAccountId)
+                    .ToDictionary(group => group.Key, group => group.Sum(traffic => traffic.TotalData));
+
+                return Task.FromResult(result);
+            });
+
         Setup(x => x.FetchOpen())
             .Returns(() =>
             {

@@ -1,3 +1,4 @@
+using System.Security.Cryptography;
 using PhotonBypass.Domain.Plan.Entity;
 using PhotonBypass.Xui.WebService;
 
@@ -15,7 +16,14 @@ namespace PhotonBypass.Xui.Application;
 /// </summary>
 public static class XuiEncoding
 {
-    public static XuiClientModel BuildClient(string email, string uuid, RenewalEntity renewal)
+    /// <summary>
+    /// Docs/46 D5: the updateClient call replaces the stored client with the
+    /// payload's object, so the built client must carry the live subscription
+    /// fields — an update echoes them from <paramref name="live_client"/>, a
+    /// fresh client gets a generated subId of x-ui's shape (16 lowercase
+    /// alphanumeric characters), healing one a previous push wiped.
+    /// </summary>
+    public static XuiClientModel BuildClient(string email, string uuid, RenewalEntity renewal, XuiClientModel? live_client = null)
     {
         return new XuiClientModel
         {
@@ -29,6 +37,10 @@ public static class XuiEncoding
             TotalTrafficBytes = renewal.CumulativeTrafficLeft ?? renewal.TrafficLimit ?? 0,
             ExpiryTime = ToExpiryTime(renewal),
             LimitIp = renewal.SimultaneousUser ?? 0,
+            SubId = string.IsNullOrWhiteSpace(live_client?.SubId) ? GenerateSubId() : live_client!.SubId,
+            TgId = live_client?.TgId,
+            Flow = live_client?.Flow,
+            Reset = live_client?.Reset,
         };
     }
 
@@ -41,4 +53,20 @@ public static class XuiEncoding
 
         return expiry.HasValue ? new DateTimeOffset(expiry.Value).ToUnixTimeMilliseconds() : 0;
     }
+
+    /// <summary>x-ui generates 16 lowercase alphanumeric subIds; this panel generates the same shape.</summary>
+    private static string GenerateSubId()
+    {
+        const string alphabet = "abcdefghijklmnopqrstuvwxyz0123456789";
+        var chars = new char[SubIdLength];
+
+        for (var i = 0; i < chars.Length; i++)
+        {
+            chars[i] = alphabet[RandomNumberGenerator.GetInt32(alphabet.Length)];
+        }
+
+        return new string(chars);
+    }
+
+    private const int SubIdLength = 16;
 }

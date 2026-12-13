@@ -1,5 +1,6 @@
 ﻿using PhotonBypass.Application.Account.Model;
 using PhotonBypass.Application.Model;
+using PhotonBypass.Application.Plan;
 using PhotonBypass.Domain;
 using PhotonBypass.Domain.Account;
 using PhotonBypass.Domain.Account.Business;
@@ -19,7 +20,8 @@ class AccountApplication(
     Lazy<IWalletRepository> wallet_repo,
     Lazy<ITelegramLinkRepository> telegram_link_repo,
     Lazy<ISelfServiceGuard> self_service_guard,
-    Lazy<IJobContext> job_context)
+    Lazy<IJobContext> job_context,
+    Lazy<IPlanUsageReader> plan_usage_reader)
     : IAccountApplication
 {
     /// <summary>Lifetime of a Telegram link code (D2: one-time, short-lived).</summary>
@@ -35,6 +37,7 @@ class AccountApplication(
     private Lazy<ITelegramLinkRepository> TelegramLinkRepo { get; } = telegram_link_repo;
     private Lazy<ISelfServiceGuard> SelfServiceGuard { get; } = self_service_guard;
     private Lazy<IJobContext> JobContext { get; } = job_context;
+    private Lazy<IPlanUsageReader> PlanUsageReader { get; } = plan_usage_reader;
 
     public async Task<PanelUserEntity> GetActiveUser(string username)
     {
@@ -347,6 +350,7 @@ class AccountApplication(
     private async Task<IList<UserVpnAccountModel>> LoadVpnAccounts(string panel_username)
     {
         var rows = await VpnAccountRepo.Value.GetAccountsOverview([panel_username]);
+        await PlanUsageOverlay.Apply(rows, PlanUsageReader.Value);
 
         return rows.Select(UserVpnAccountModel.Of).ToList();
     }

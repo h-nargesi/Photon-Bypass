@@ -224,6 +224,22 @@ public class XuiTrafficSync(
             await RenewalRepo.Value.Save(changed_renewals);
 
             await RenewalRepo.Value.DbContext.CommitAsync();
+
+            // Docs/46 D4: only an over-count is alarming. A lower sum can be
+            // the migrated usage baseline when no legacy row is retained.
+            if (only == null)
+            {
+                var traffic_sums = await TrafficDataRepo.Value.GetTrafficSums(stats_by_account.Keys);
+
+                foreach (var (account_id, divergent_renewal, traffic_data_sum)
+                         in FindTrafficDivergences(renewal_dictionary, traffic_sums))
+                {
+                    Log.Error("XUI-TRAFFIC-DIVERGENCE: TrafficData exceeds the renewal's " +
+                              "TrafficUsed column (Docs/46 D4): (server={0}, account-id={1}, renewal-id={2}, " +
+                              "traffic-used={3}, traffic-data-sum={4})",
+                        server.Name, account_id, divergent_renewal.Id, divergent_renewal.TrafficUsed, traffic_data_sum);
+                }
+            }
         }
         catch
         {
@@ -253,5 +269,25 @@ public class XuiTrafficSync(
         return history
             .GroupBy(row => row.StartSession.Date)
             .ToDictionary(group => group.Key, group => group.Sum(row => row.TotalData));
+    }
+
+    /// <summary>
+    /// Docs/46 D4: reports over-counts only. A lower TrafficData sum is expected
+    /// for migrated accounts when their seeded baseline has no legacy row.
+    /// </summary>
+    internal static List<(int AccountId, RenewalEntity Renewal, long TrafficDataSum)> FindTrafficDivergences(
+        Dictionary<int, RenewalEntity> renewal_dictionary, Dictionary<int, long> traffic_sums)
+    {
+        var divergences = new List<(int AccountId, RenewalEntity Renewal, long TrafficDataSum)>();
+
+        foreach (var sum in traffic_sums)
+        {
+            if (renewal_dictionary.GetValueOrDefault(sum.Key) is not { } renewal) continue;
+            if (sum.Value <= renewal.TrafficUsed) continue;
+
+            divergences.Add((sum.Key, renewal, sum.Value));
+        }
+
+        return divergences;
     }
 }

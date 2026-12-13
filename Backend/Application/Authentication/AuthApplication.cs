@@ -3,6 +3,7 @@ using Microsoft.Extensions.Options;
 using PhotonBypass.Application.Account;
 using PhotonBypass.Application.Account.Model;
 using PhotonBypass.Application.Management.Model;
+using PhotonBypass.Application.Plan;
 using PhotonBypass.Domain.Account;
 using PhotonBypass.Domain.Account.Business;
 using PhotonBypass.Domain.Account.Entity;
@@ -27,7 +28,8 @@ class AuthApplication(
     IMemoryCache reset_limit_cache,
     IOptions<ManagementOptions> options,
     IOptions<SocialMediaOptions> social_options,
-    IUserGroupAssignment group_assignment)
+    IUserGroupAssignment group_assignment,
+    Lazy<IPlanUsageReader> plan_usage_reader)
     : IAuthApplication
 {
     /// <summary>Reset-code requests allowed per identifier inside the window.</summary>
@@ -53,6 +55,7 @@ class AuthApplication(
     private IMemoryCache ResetLimitCache { get; } = reset_limit_cache;
     private IOptions<ManagementOptions> Options { get; } = options;
     private IOptions<SocialMediaOptions> SocialOptions { get; } = social_options;
+    private Lazy<IPlanUsageReader> PlanUsageReader { get; } = plan_usage_reader;
 
     public async Task<ApiResult<UserModel>> CheckUserPassword(string username, string password)
     {
@@ -118,6 +121,7 @@ class AuthApplication(
         // plus the derived «اتمام پلن» flag — Deactivated accounts stay
         // listed so a revival renewal can pick them.
         var vpn_accounts = await VpnAccountRepo.Value.GetAccountsOverview([account.Username]);
+        await PlanUsageOverlay.Apply(vpn_accounts, PlanUsageReader.Value);
         var accounts = vpn_accounts.Select(UserVpnAccountModel.Of).ToList();
 
         Log.Information("[user: {0}] User logged in (vpn-accounts: {1})", account.Username, accounts.Count);

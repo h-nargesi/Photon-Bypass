@@ -26,6 +26,24 @@ public class PlanController(
         return SafeApiResult(await application.Renewals(username, sort));
     }
 
+    /// <summary>
+    /// Docs/46 D2: the one-time re-baseline of the x-ui traffic history behind
+    /// the migration cohort — admin-only, dry-run by default. <c>align</c>
+    /// additionally re-pins the stacked quota to what x-ui enforces today
+    /// (Docs/46 D3, the over-granted migration purchases) — run the dry-run
+    /// first and read its report before passing it.
+    /// </summary>
+    [Authorize(Policy = ServiceFactory.AdminPolicy)]
+    [HttpPost("rebaseline-traffic")]
+    public async Task<ApiResult> RebaselineTraffic([FromQuery] bool dryRun = true, [FromQuery] bool align = false)
+    {
+        await LoadJobContextAsync();
+
+        var result = await application.RebaselineTraffic(dryRun, align);
+
+        return SafeApiResult(result);
+    }
+
     /// <summary>Selectable realms for the purchase flow (Docs/22 D4).</summary>
     [HttpGet("realms")]
     public async Task<ApiResult> GetRealms()

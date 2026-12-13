@@ -116,6 +116,10 @@ internal class XuiApiMoq : Mock<IXuiApi>, IUnitLevelService
             TotalTrafficBytes = client.TotalTrafficBytes,
             ExpiryTime = client.ExpiryTime,
             LimitIp = client.LimitIp,
+            SubId = client.SubId,
+            TgId = client.TgId,
+            Flow = client.Flow,
+            Reset = client.Reset,
         };
     }
 

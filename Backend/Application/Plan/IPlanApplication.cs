@@ -73,4 +73,12 @@ public interface IPlanApplication
 
     /// <summary>Renewal report for administrators: newest first, at most 200 rows.</summary>
     Task<ApiResult<List<RenewalReportRow>>> Renewals(string? username, string? sort);
+
+    /// <summary>
+    /// Docs/46 D2: the one-time re-baseline of the x-ui traffic history behind
+    /// the migration cohort — admin-only, <paramref name="dry_run"/> on by
+    /// default; <paramref name="align"/> additionally re-pins the stacked quota
+    /// to what x-ui enforces (Docs/46 D3, the over-granted purchases).
+    /// </summary>
+    Task<ApiResult<List<XuiTrafficRebaselineRow>>> RebaselineTraffic(bool dry_run = true, bool align = false);
 }

@@ -89,6 +89,7 @@
 | Base, set, clear or gate a new VPN username's prefix (the namespace root, the AllowNewAccount sales freeze, set-prefix, the settlement's no-base rule, the renewal form's suffix field) | [42-account-prefix](42-account-prefix.md) |
 | Sync one account's usage on demand (the fresh stacking input of a settlement, the dashboard refresh button, the data-plane ability rule that keeps the server kind hidden, the per-realm token shared with the worker) | [43-on-demand-traffic-sync](43-on-demand-traffic-sync.md) |
 | Buy a first account on behalf of another user (the renewal form's on-behalf new-account mode, its actor-gated UI, the target's prefix on the targetArea wire, the target-aware suggestion, the payer semantics) | [44-onbehalf-first-purchase](44-onbehalf-first-purchase.md) |
+| Fix the migration cohort's traffic history (the stacking input from the decision source, the re-baseline command and its per-cohort formulas, the divergence alarm, the subId round-trip on x-ui client writes) | [46-migration-traffic-rebaseline](46-migration-traffic-rebaseline.md) |
 
 ## Related legacy docs
 

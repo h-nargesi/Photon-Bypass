@@ -7,6 +7,7 @@ using PhotonBypass.Domain.Account;
 using PhotonBypass.Domain.Account.Entity;
 using PhotonBypass.Domain.Account.Model;
 using PhotonBypass.Domain.Plan.Entity;
+using PhotonBypass.Domain.Servers.Types;
 using PhotonBypass.Test.Initializer;
 using PhotonBypass.Test.Mock.MockLocalRepository;
 using PhotonBypass.Tools;
@@ -119,6 +120,41 @@ public class RenewalStackingTest : UnitLevelServiceInitializer
         renewal.CumulativeTrafficLeft.Should().Be(25 * Gig);
     }
 
+    [Fact]
+    public async Task MigratedXuiRenewal_StacksFromTheRenewalColumnsNotTheView()
+    {
+        // Docs/46 D1: a migrated renewal carries a seeded TrafficUsed that the
+        // view's TrafficData sum has never seen — the stacking must read the
+        // decision source (the renewal columns for x-ui), so only the real
+        // remaining travels into the new plan, not the view's full quota
+        var renewal = await BuyPlan(
+            CurrentPlan(trafficLeft: 25 * Gig, trafficLimit: 25 * Gig, expiration: DateTime.Now.AddDays(10)),
+            arrange: scope =>
+            {
+                // realm 1's radius server becomes an x-ui server: the usage
+                // reader resolves the renewal columns instead of the view
+                var server = scope.ServiceProvider.GetRequiredService<ServerRepositoryMoq>().Data[1];
+                server.Features = (server.Features & ~ServerFeature.UserManager) | ServerFeature.Xui;
+
+                // the seeded usage (5 of 25 GB) and a fresh anchor, so the
+                // settlement's usage sync short-circuits without a remote read
+                scope.ServiceProvider.GetRequiredService<RenewalRepositoryMoq>().Data.Add(new RenewalEntity
+                {
+                    Id = 900,
+                    VpnAccountId = 2,
+                    TrafficLimit = 25 * Gig,
+                    CumulativeTrafficLeft = 25 * Gig,
+                    TrafficUsed = 5 * Gig,
+                    LastSeenCounter = 5 * Gig,
+                    LastPollTime = DateTime.Now,
+                    ExpirationDate = DateTime.Now.AddDays(10),
+                });
+            });
+
+        // (25 - 5) + 25 — the real remaining, not the view's 25 GB
+        renewal.CumulativeTrafficLeft.Should().Be(45 * Gig);
+    }
+
     private static PlanStateEntity CurrentPlan(
         long? trafficLeft, long? trafficLimit, DateTime? expiration,
         short? timeLimitInDays = 120, int? realm_id = null, DateTime? last_connect = null)
@@ -138,7 +174,7 @@ public class RenewalStackingTest : UnitLevelServiceInitializer
         };
     }
 
-    private async Task<RenewalEntity> BuyPlan(PlanStateEntity current_plan, int? migrated_realm = null)
+    private async Task<RenewalEntity> BuyPlan(PlanStateEntity current_plan, Action<IServiceScope>? arrange = null, int? migrated_realm = null)
     {
         using var scope = App.Services.CreateScope();
         var job_context = scope.ServiceProvider.GetRequiredService<IJobContext>();
@@ -164,6 +200,8 @@ public class RenewalStackingTest : UnitLevelServiceInitializer
         scope.ServiceProvider.GetRequiredService<PlanStateRepositoryMoq>()
             .Setup(repository => repository.GetPlanState(2))
             .ReturnsAsync(current_plan);
+
+        arrange?.Invoke(scope);
 
         var action = migrated_realm.HasValue
             ? $"User2t|2u|120d|25g|{migrated_realm.Value}r"
