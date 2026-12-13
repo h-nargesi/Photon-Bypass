@@ -19,11 +19,9 @@ public interface ITrafficDataRepository : IEditableRepository<TrafficDataEntity>
 
     Task<Dictionary<int, int>> GetLastNasId(IEnumerable<int> account_ids, string session_prefix);
 
-    /// <summary>
-    /// SUM(DataIn + DataOut) per account, excluding the rows whose SessionId
-    /// ends with <paramref name="session_suffix_exclusion"/> (the re-baseline
-    /// legacy marker — Docs/46 D2/D4: the sum without it stays equal to the
-    /// renewal's TrafficUsed column, which the legacy rows deliberately offset).
-    /// </summary>
+    /// <summary>SUM(DataIn + DataOut) per account, including all rows.</summary>
+    Task<Dictionary<int, long>> GetTrafficSums(IEnumerable<int> account_ids);
+
+    /// <summary>SUM(DataIn + DataOut) per account, excluding rows ending in the given marker.</summary>
     Task<Dictionary<int, long>> GetTrafficSums(IEnumerable<int> account_ids, string session_suffix_exclusion);
 }

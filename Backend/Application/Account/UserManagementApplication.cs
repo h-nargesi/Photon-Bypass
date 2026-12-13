@@ -1,5 +1,6 @@
 using PhotonBypass.Application.Account.Model;
 using PhotonBypass.Application.Model;
+using PhotonBypass.Application.Plan;
 using PhotonBypass.Domain;
 using PhotonBypass.Domain.Account;
 using PhotonBypass.Domain.Account.Business;
@@ -28,7 +29,8 @@ class UserManagementApplication(
     Lazy<IAccessService> access,
     Lazy<IAccountRadiusSyncService> account_radius_srv,
     Lazy<IJobContext> job_context,
-    IUserGroupAssignment group_assignment) : IUserManagementApplication
+    IUserGroupAssignment group_assignment,
+    Lazy<IPlanUsageReader> plan_usage_reader) : IUserManagementApplication
 {
     private const int ListPageSize = 20;
 
@@ -57,6 +59,7 @@ class UserManagementApplication(
     private Lazy<IAccountRadiusSyncService> AccountRadiusSrv { get; } = account_radius_srv;
 
     private Lazy<IJobContext> JobContext { get; } = job_context;
+    private Lazy<IPlanUsageReader> PlanUsageReader { get; } = plan_usage_reader;
 
     private IUserGroupAssignment GroupAssignment { get; } = group_assignment;
 
@@ -82,6 +85,7 @@ class UserManagementApplication(
         // Docs/22 §3.6: the VPN accounts nest under their user rows — one
         // paged query, never per-row
         var accounts = await VpnAccountRepo.Value.GetAccountsOverview(rows.Select(row => row.Username));
+        await PlanUsageOverlay.Apply(accounts, PlanUsageReader.Value);
 
         // IDEAS 5 D2: balances are admin-only (Docs/20 §3 — a manager never
         // sees a wallet); one grouped read for the page, never per-row, and

@@ -22,6 +22,11 @@ class PlanUsageReader(
 
         if (plan == null) return null;
 
+        return await GetUsage(plan);
+    }
+
+    public async Task<PlanUsageSnapshot> GetUsage(PlanStateEntity plan)
+    {
         var renewal = await LoadXuiRenewal(plan);
 
         return BuildSnapshot(plan, renewal);
@@ -30,9 +35,10 @@ class PlanUsageReader(
     public async Task<Dictionary<int, PlanUsageSnapshot>> GetUsage(IEnumerable<int> account_ids)
     {
         var id_list = account_ids.Distinct().ToList();
+        var account_id_set = id_list.ToHashSet();
 
         var plan_dictionary = (await PlanStateRepo.Value.GetAll())
-            .Where(plan => id_list.Contains(plan.Id))
+            .Where(plan => account_id_set.Contains(plan.Id))
             .ToDictionary(plan => plan.Id);
 
         if (plan_dictionary.Count == 0) return [];
@@ -73,33 +79,37 @@ class PlanUsageReader(
 
     private static PlanUsageSnapshot BuildSnapshot(PlanStateEntity plan, RenewalEntity? renewal)
     {
-        if (renewal is { LastPollTime: not null })
+        if (renewal == null)
         {
-            return new PlanUsageSnapshot
-            {
-                AccountId = plan.Id,
-                TrafficUsed = renewal.TrafficUsed,
-                // D16: TrafficLeft is the stacked remaining (CumulativeTrafficLeft
-                // minus what the counter has consumed since the reset). A renewal
-                // whose own limit is set while the stacked column is NULL predates
-                // D16 and keeps reading the view instead.
-                TrafficLeft = HasStackedTrafficLeft(renewal)
-                    ? renewal.CumulativeTrafficLeft - renewal.TrafficUsed
-                    : plan.TrafficLeft,
-                LastActiveTime = renewal.LastActiveTime,
-                ExpirationDate = HasStackedExpiry(renewal)
-                    ? renewal.ExpirationDate
-                    : plan.ExpirationDate,
-            };
+            return FromView(plan);
         }
 
-        if (renewal != null)
+        // Migrated renewals may carry authoritative usage before the first
+        // collector poll. LastSeenCounter also identifies seeded unlimited plans.
+        var has_renewal_traffic = renewal.LastPollTime.HasValue ||
+                                  renewal.LastSeenCounter.HasValue ||
+                                  renewal.CumulativeTrafficLeft.HasValue;
+        var has_renewal_expiry = renewal.LastPollTime.HasValue || HasStackedExpiry(renewal);
+
+        if (!has_renewal_traffic && !has_renewal_expiry)
         {
             Log.Debug("PlanUsageReader: x-ui renewal has never been polled; falling back to the view: " +
                       "(account-id={0}, renewal-id={1})", plan.Id, renewal.Id);
         }
 
-        return FromView(plan);
+        return new PlanUsageSnapshot
+        {
+            AccountId = plan.Id,
+            TrafficUsed = has_renewal_traffic ? renewal.TrafficUsed : plan.TrafficUsed,
+            // A pre-D16 finite renewal still falls back to the view.
+            TrafficLeft = has_renewal_traffic && HasStackedTrafficLeft(renewal)
+                ? renewal.CumulativeTrafficLeft - renewal.TrafficUsed
+                : plan.TrafficLeft,
+            LastActiveTime = renewal.LastActiveTime ?? plan.LastConnectTime,
+            ExpirationDate = has_renewal_expiry && HasStackedExpiry(renewal)
+                ? renewal.ExpirationDate
+                : plan.ExpirationDate,
+        };
     }
 
     private static bool HasStackedTrafficLeft(RenewalEntity renewal)

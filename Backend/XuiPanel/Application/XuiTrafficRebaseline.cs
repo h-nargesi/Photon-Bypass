@@ -1,3 +1,4 @@
+using System.Numerics;
 using PhotonBypass.Domain.Plan;
 using PhotonBypass.Domain.Plan.Entity;
 using PhotonBypass.Domain.Servers;
@@ -12,7 +13,7 @@ namespace PhotonBypass.Xui.Application;
 /// <summary>
 /// Docs/46 D2: the x-ui implementation of the migration-cohort traffic
 /// re-baseline. Per account it reads the latest renewal's decision columns,
-/// the TrafficData sum the view sees (legacy rows excluded) and the quota the
+/// the non-legacy TrafficData sum and the quota the
 /// x-ui client enforces today, computes the deficit and writes it as ONE
 /// synthetic legacy row (Docs/17 D8: no fabricated daily history) dated one
 /// day before the renewal's purchase, so the view's band math, the renewal
@@ -61,6 +62,7 @@ public class XuiTrafficRebaseline(
             {
                 Log.Error(error, "XuiTrafficRebaseline failed: (realm-id={0}, server-id={1}, server={2})",
                     server.RealmId, server.Id, server.Name);
+                throw;
             }
         }
 
@@ -94,8 +96,8 @@ public class XuiTrafficRebaseline(
             .GroupBy(stat => stat.Email, StringComparer.Ordinal)
             .ToDictionary(group => group.Key, group => group.First());
 
-        // the TrafficData sum the view sees; legacy rows stay excluded so the
-        // sum keeps equaling the renewal's TrafficUsed column (Docs/46 D4)
+        // Exclude existing legacy rows when calculating a missing baseline.
+        // The collector's reconciliation alarm separately sums all rows.
         var traffic_sums = await TrafficDataRepo.Value.GetTrafficSums(latest_by_account.Keys, LegacyMarker);
 
         var legacy_session_ids = latest_by_account
@@ -171,6 +173,11 @@ public class XuiTrafficRebaseline(
             ? range_end - xui_quota + renewal.TrafficUsed - traffic_data_sum
             : renewal.TrafficUsed - traffic_data_sum;
 
+        if (align && deficit < 0)
+        {
+            return row with { Action = "skipped:negative-deficit", DeficitBytes = deficit };
+        }
+
         var insert_legacy = !has_legacy_row && deficit > 0;
 
         if (!insert_legacy && !align_quota)
@@ -178,7 +185,7 @@ public class XuiTrafficRebaseline(
             return row with
             {
                 Action = has_legacy_row ? "skipped:already-rebaselined" : "skipped:no-deficit",
-                DeficitBytes = Math.Max(0, deficit),
+                DeficitBytes = deficit,
             };
         }
 
@@ -281,7 +288,7 @@ public class XuiTrafficRebaseline(
 
         if (ratio_total <= 0) return (total, 0);
 
-        var data_out = total * stats!.Up / ratio_total;
+        var data_out = (long)((BigInteger)total * stats!.Up / ratio_total);
 
         return (total - data_out, data_out);
     }

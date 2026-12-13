@@ -141,6 +141,15 @@ class PlanApplication(
     {
         var state = await PlanRepo.Value.GetPlanState(account_id);
 
+        if (state != null)
+        {
+            var usage = await PlanUsageReader.Value.GetUsage(state);
+            state.TrafficUsed = usage.TrafficUsed;
+            state.TrafficLeft = usage.TrafficLeft;
+            state.LastConnectTime = usage.LastActiveTime;
+            state.ExpirationDate = usage.ExpirationDate;
+        }
+
         Log.Information(
             "[user: {0}] session state: (account:{1}, user-count:{2}, data-left:{3}, total-data:{4}, time-left:{5}-{6})",
             JobContext.Value.Username, account_id, state?.SimultaneousUser,

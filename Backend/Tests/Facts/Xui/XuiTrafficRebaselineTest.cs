@@ -226,4 +226,70 @@ public class XuiTrafficRebaselineTest : UnitLevelServiceInitializer
         report.Should().ContainSingle().Which.Action.Should().Be("skipped:no-x-ui-client");
         traffic_moq.Data.Should().NotContain(row => row.VpnAccountId == 4);
     }
+
+    [Fact]
+    public async Task Align_WithNegativeDeficit_SkipsWithoutChangingQuota()
+    {
+        using var scope = App.Services.CreateScope();
+        UseXuiServer(scope);
+
+        var api_moq = scope.ServiceProvider.GetRequiredService<XuiApiMoq>();
+        var renewal_moq = scope.ServiceProvider.GetRequiredService<RenewalRepositoryMoq>();
+        var traffic_moq = scope.ServiceProvider.GetRequiredService<TrafficDataRepositoryMoq>();
+        api_moq.AddClient("User4", "uuid-4", 0, 0);
+        api_moq.Clients.Single().TotalTrafficBytes = 10;
+
+        var renewal = renewal_moq.Data.Single(r => r.Id == 2);
+        renewal.TrafficLimit = 10;
+        renewal.CumulativeTrafficLeft = 20;
+        renewal.TrafficUsed = 0;
+        await traffic_moq.Object.Save(
+        [
+            new TrafficDataEntity
+            {
+                VpnAccountId = 4,
+                NasId = XuiServer.Id,
+                SessionId = "xui:4:2:today",
+                StartSession = DateTime.Today,
+                DataIn = 20,
+            },
+        ]);
+
+        var report = await scope.ServiceProvider.GetRequiredService<IXuiTrafficRebaseline>()
+            .Run(dry_run: false, align: true);
+
+        report.Should().ContainSingle().Which.Action.Should().Be("skipped:negative-deficit");
+        renewal_moq.Data.Single(r => r.Id == 2).CumulativeTrafficLeft.Should().Be(20);
+        traffic_moq.Data.Should().ContainSingle(row => row.VpnAccountId == 4);
+    }
+
+    [Fact]
+    public async Task LargeLegacyDeficit_SplitsWithoutLongMultiplicationOverflow()
+    {
+        using var scope = App.Services.CreateScope();
+        UseXuiServer(scope);
+
+        var api_moq = scope.ServiceProvider.GetRequiredService<XuiApiMoq>();
+        var renewal_moq = scope.ServiceProvider.GetRequiredService<RenewalRepositoryMoq>();
+        var traffic_moq = scope.ServiceProvider.GetRequiredService<TrafficDataRepositoryMoq>();
+        var quarter_max = long.MaxValue / 4;
+        api_moq.AddClient("User4", "uuid-4", quarter_max, quarter_max);
+        api_moq.Clients.Single().TotalTrafficBytes = 1;
+
+        var renewal = renewal_moq.Data.Single(r => r.Id == 2);
+        renewal.TrafficLimit = long.MaxValue;
+        renewal.CumulativeTrafficLeft = long.MaxValue;
+        renewal.TrafficUsed = long.MaxValue / 2;
+        renewal.LastSeenCounter = renewal.TrafficUsed;
+
+        var report = await scope.ServiceProvider.GetRequiredService<IXuiTrafficRebaseline>()
+            .Run(dry_run: false, align: false);
+
+        report.Should().ContainSingle().Which.Action.Should().Be("legacy-inserted");
+
+        var legacy = traffic_moq.Data.Single(row => row.VpnAccountId == 4);
+        legacy.TotalData.Should().Be(renewal.TrafficUsed);
+        legacy.DataIn.Should().BeGreaterThan(0);
+        legacy.DataOut.Should().BeGreaterThan(0);
+    }
 }

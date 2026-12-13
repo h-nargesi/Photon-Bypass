@@ -69,6 +69,7 @@ class VpnApplication(
         // Docs/31 D1: one overview read behind the shared mapper — every
         // status, including Deactivated, plus the derived «اتمام پلن» flag
         var rows = await VpnAccountRepo.Value.GetAccountsOverview([owner.Username]);
+        await PlanUsageOverlay.Apply(rows, PlanUsageReader.Value);
 
         var result = rows.Select(UserVpnAccountModel.Of).ToList();
 

@@ -193,11 +193,10 @@ public class XuiTrafficSyncTest : UnitLevelServiceInitializer
     }
 
     [Fact]
-    public void FindTrafficDivergences_ReportsOnlyAccountsBehindTheirRenewalColumns()
+    public void FindTrafficDivergences_ReportsOverCountsAndIgnoresMissingSeedHistory()
     {
-        // Docs/46 D4: the sum the caller passes already excludes the re-baseline
-        // legacy rows — a hole between it and TrafficUsed is the migration-class
-        // divergence the alarm of Docs/17 D14 finally executes on
+        // Docs/46 D4: absent legacy rows can leave the TrafficData sum below
+        // the seeded renewal value; only an over-count is actionable.
         var renewal_dictionary = new Dictionary<int, RenewalEntity>
         {
             [1] = new RenewalEntity { Id = 11, TrafficUsed = 1000 },
@@ -209,14 +208,16 @@ public class XuiTrafficSyncTest : UnitLevelServiceInitializer
         {
             // matches — no alarm
             [1] = 1000,
-            // 300 bytes of seeded usage invisible to the TrafficData sum
+            // under-count explained by the missing migration baseline
             [2] = 200,
+            // genuine over-count
+            [3] = 900,
             // an account without a renewal entry is not the alarm's business
             [4] = 50,
         };
 
         var divergences = XuiTrafficSync.FindTrafficDivergences(renewal_dictionary, traffic_sums);
 
-        divergences.Should().ContainSingle().Which.Should().Be((2, renewal_dictionary[2], 200L));
+        divergences.Should().ContainSingle().Which.Should().Be((3, renewal_dictionary[3], 900L));
     }
 }

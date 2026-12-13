@@ -1,6 +1,7 @@
 using FluentAssertions;
 using Moq;
 using PhotonBypass.Application.Plan;
+using PhotonBypass.Domain.Account.Model;
 using PhotonBypass.Domain.Plan.Entity;
 using PhotonBypass.Domain.Servers.Entity;
 using PhotonBypass.Domain.Servers.Types;
@@ -150,6 +151,88 @@ public class PlanUsageReaderTest : UnitLevelServiceInitializer
         usage.TrafficLeft.Should().Be(222);
         usage.LastActiveTime.Should().Be(plan.LastConnectTime);
         usage.ExpirationDate.Should().Be(plan.ExpirationDate);
+    }
+
+    [Fact]
+    public async Task MigratedXuiRenewal_UsesSeededColumnsBeforeFirstPoll()
+    {
+        using var scope = App.Services.CreateScope();
+        UseXuiServer(scope);
+
+        var renewal_moq = scope.ServiceProvider.GetRequiredService<RenewalRepositoryMoq>();
+        var plan_moq = scope.ServiceProvider.GetRequiredService<PlanStateRepositoryMoq>();
+        var traffic_used = 5 * StaticValues.BytesInGigLong;
+        var expiration = DateTime.Now.AddDays(20);
+
+        renewal_moq.Data.RemoveAll(renewal => renewal.VpnAccountId == 3);
+        renewal_moq.Data.Add(new RenewalEntity
+        {
+            Id = 901,
+            VpnAccountId = 3,
+            TrafficLimit = 25 * StaticValues.BytesInGigLong,
+            TimeLimitInDays = 30,
+            CumulativeTrafficLeft = 25 * StaticValues.BytesInGigLong,
+            TrafficUsed = traffic_used,
+            LastSeenCounter = traffic_used,
+            LastPollTime = null,
+            ExpirationDate = expiration,
+        });
+
+        var plan = plan_moq.Data[3];
+        plan.TrafficUsed = 0;
+        plan.TrafficLeft = 25 * StaticValues.BytesInGigLong;
+        plan.ExpirationDate = DateTime.Now.AddDays(30);
+
+        var reader = scope.ServiceProvider.GetRequiredService<IPlanUsageReader>();
+        var usage = await reader.GetUsage(3);
+        var account = new UserAccountOverviewModel
+        {
+            AccountId = 3,
+            HasPlan = true,
+            TrafficUsed = 0,
+            TrafficLeft = plan.TrafficLeft,
+            ExpirationDate = plan.ExpirationDate,
+        };
+        await PlanUsageOverlay.Apply([account], reader);
+
+        usage.Should().NotBeNull();
+        usage!.TrafficUsed.Should().Be(traffic_used);
+        usage.TrafficLeft.Should().Be(20 * StaticValues.BytesInGigLong);
+        usage.ExpirationDate.Should().Be(expiration);
+        account.TrafficUsed.Should().Be(traffic_used);
+        account.TrafficLeft.Should().Be(20 * StaticValues.BytesInGigLong);
+        account.ExpirationDate.Should().Be(expiration);
+    }
+
+    [Fact]
+    public async Task MigratedUnlimitedXuiRenewal_UsesSeededTrafficBeforeFirstPoll()
+    {
+        using var scope = App.Services.CreateScope();
+        UseXuiServer(scope);
+
+        var renewal_moq = scope.ServiceProvider.GetRequiredService<RenewalRepositoryMoq>();
+        var plan_moq = scope.ServiceProvider.GetRequiredService<PlanStateRepositoryMoq>();
+        var traffic_used = 5 * StaticValues.BytesInGigLong;
+
+        renewal_moq.Data.RemoveAll(renewal => renewal.VpnAccountId == 3);
+        renewal_moq.Data.Add(new RenewalEntity
+        {
+            Id = 901,
+            VpnAccountId = 3,
+            TrafficLimit = null,
+            TimeLimitInDays = null,
+            TrafficUsed = traffic_used,
+            LastSeenCounter = traffic_used,
+            LastPollTime = null,
+        });
+
+        plan_moq.Data[3].TrafficUsed = 0;
+        plan_moq.Data[3].TrafficLeft = null;
+
+        var usage = await scope.ServiceProvider.GetRequiredService<IPlanUsageReader>().GetUsage(3);
+
+        usage!.TrafficUsed.Should().Be(traffic_used);
+        usage.TrafficLeft.Should().BeNull();
     }
 
     [Fact]

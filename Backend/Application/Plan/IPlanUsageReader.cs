@@ -1,3 +1,5 @@
+using PhotonBypass.Domain.Plan.Entity;
+
 namespace PhotonBypass.Application.Plan;
 
 public sealed record PlanUsageSnapshot
@@ -16,6 +18,8 @@ public sealed record PlanUsageSnapshot
 public interface IPlanUsageReader
 {
     Task<PlanUsageSnapshot?> GetUsage(int account_id);
+
+    Task<PlanUsageSnapshot> GetUsage(PlanStateEntity plan);
 
     Task<Dictionary<int, PlanUsageSnapshot>> GetUsage(IEnumerable<int> account_ids);
 }

@@ -163,6 +163,70 @@ public class PlanApplicationTest : UnitLevelServiceInitializer
     }
 
     [Fact]
+    public async Task GetPlanState_MigratedXuiRenewal_UsesSeededUsageBeforeFirstPoll()
+    {
+        using var scope = App.Services.CreateScope();
+        var plan_app = scope.ServiceProvider.GetRequiredService<IPlanApplication>();
+        var plan_state = scope.ServiceProvider.GetRequiredService<PlanStateRepositoryMoq>().Data[3];
+        var renewal_repo = scope.ServiceProvider.GetRequiredService<RenewalRepositoryMoq>();
+        var server_repo = scope.ServiceProvider.GetRequiredService<ServerRepositoryMoq>();
+        var traffic_limit = 25 * StaticValues.BytesInGigLong;
+        var traffic_used = 5 * StaticValues.BytesInGigLong;
+        var expiration = DateTime.Now.AddDays(20);
+
+        server_repo.Setup(repository => repository.GetAllActiveRadius())
+            .ReturnsAsync([
+                new ServerEntity
+                {
+                    Id = 50,
+                    IsActive = true,
+                    RealmId = 3,
+                    Name = "XuiServer",
+                    Features = ServerFeature.Xui | ServerFeature.V2ray,
+                },
+            ]);
+        server_repo.Setup(repository => repository.GetActiveRadiusInRealmOrAll(It.IsAny<int?>()))
+            .Returns<int?>(realm_id => Task.FromResult<List<ServerEntity>>(
+                realm_id == 3
+                    ? [
+                        new ServerEntity
+                        {
+                            Id = 50,
+                            IsActive = true,
+                            RealmId = 3,
+                            Name = "XuiServer",
+                            Features = ServerFeature.Xui | ServerFeature.V2ray,
+                        },
+                    ]
+                    : []));
+
+        renewal_repo.Data.RemoveAll(renewal => renewal.VpnAccountId == 3);
+        renewal_repo.Data.Add(new RenewalEntity
+        {
+            Id = 901,
+            VpnAccountId = 3,
+            TrafficLimit = traffic_limit,
+            TimeLimitInDays = 30,
+            CumulativeTrafficLeft = traffic_limit,
+            TrafficUsed = traffic_used,
+            LastSeenCounter = traffic_used,
+            LastPollTime = null,
+            ExpirationDate = expiration,
+        });
+
+        plan_state.TrafficLimit = traffic_limit;
+        plan_state.TimeLimitInDays = 30;
+        plan_state.TrafficLeft = traffic_limit;
+        plan_state.TrafficUsed = 0;
+        plan_state.ExpirationDate = DateTime.Now.AddDays(-5);
+
+        var result = await plan_app.GetPlanState(3);
+
+        result.Data!.RemainsTrafficPercent.Should().Be(80);
+        result.Data.RemainsTimePercent.Should().BeInRange(66, 67);
+    }
+
+    [Fact]
     public async Task GetPlanInfo_UnknownAccount()
     {
         using var scope = App.Services.CreateScope();
