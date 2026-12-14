@@ -48,6 +48,16 @@
 | 37 | [Docs/37-combined-bandwidth-burst.md](37-combined-bandwidth-burst.md) | پهنای‌باند ترکیبی (ایده ۱۰، D1–D10): محور burst فقط در محاسبه‌گر، snapshot فاکتور + ستون Renewal + viewها، limitation ترکیبی User Manager (threshold=پایه/time=20s)، قفل write پیکربندی، حذف چک‌های ۲۵/GB و هاردکد 2M، گارد refresh پیش-burst، seedهای Simorgh 4/8. |
 | 38 | [Docs/38-coreui-ui-unification.md](38-coreui-ui-unification.md) | یکپارچه‌سازی تم CoreUI (TODO:16 بسته ۲۰۲۶-۱۲-۰۶، D1–D9): فازهای ۱–۹ الگوهای فیلد، callout، سوییچ، رنگ، پوستهٔ جدول و گارد `yarn check-theme` را بستند. فاز ۱۱ (نان‌ریزه و `c-progress` ظرفیت) اجرا نشد. |
 | 39 | [Docs/39-first-auth-activation-deadline.md](39-first-auth-activation-deadline.md) | تمدید با اولین اتصال (ایده ۷، D1–D12): تفسیر «مهلت فعال‌سازی» (تسویهْ deadline را به‌عنوان ExpirationDate اولیه می‌نویسد؛ job ساعتی یک‌بار از end-time روتر تصحیح می‌کند — اصلاح D16 با نویسندهٔ دوم)، پرچم پلن + مهلت روی quote snapshot، پروفایل دوقلوی `-fa`، رد تمدید روی pending (D5)، اجرای مهلت توسط sweep موجود بدون کد جدید، گیت‌های نمایش pending («شروع نشده») و سه رد x-ui. |
+| 40 | [Docs/40-user-picker.md](40-user-picker.md) | انتخاب‌گر کاربر سمت سرور برای فرم‌های مدیریت. |
+| 40 | [Docs/40-user-type-ladder.md](40-user-type-ladder.md) | نردبان نوع کاربر پنل و ماتریس پرداخت‌کننده‌ی on-behalf. |
+| 42 | [Docs/42-account-prefix.md](42-account-prefix.md) | پیشوند نام کاربری VPN و گیت ساخت اکانت جدید. |
+| 43 | [Docs/43-form-validation-feedback.md](43-form-validation-feedback.md) | اعتبارسنجی مشترک موبایل/ایمیل و نمایش feedback فرم. |
+| 43 | [Docs/43-history-admin-all-records.md](43-history-admin-all-records.md) | تاریخچه‌ی همه‌ی کاربران برای ادمین و جست‌وجوی صفحه‌بندی‌شده. |
+| 43 | [Docs/43-on-demand-traffic-sync.md](43-on-demand-traffic-sync.md) | همگام‌سازی درخواستی مصرف و قواعد تازه‌خوانی در تسویه. |
+| 44 | [Docs/44-onbehalf-first-purchase.md](44-onbehalf-first-purchase.md) | خرید اول برای target دیگر و قواعد actor/payer. |
+| 45 | [Docs/45-renewal-payment-scenarios.md](45-renewal-payment-scenarios.md) | مشخصات محصولی تمدید خودکار/اعتباری، پیش‌پرداخت بدهی، رسید و Gift، آستانه‌ی شخصی، رد و Blocked؛ تصمیم‌های قطعی و موارد باز. |
+| 46 | [Docs/46-migration-traffic-rebaseline.md](46-migration-traffic-rebaseline.md) | اصلاح baseline ترافیک گروه مهاجرت و مسیرهای مصرف. |
+| 47 | [Docs/47-renewal-payment-technical-design.md](47-renewal-payment-technical-design.md) | طراحی فنی مکمل Docs/45: محاسبه و ثبت مبلغ رسید، گذار فاکتور، تسویه‌ی پیش‌پرداخت، آبشار و sweepِ سازنده‌ی Blocked؛ API، تست‌ها و ریسک‌های فنی باز. |
 
 ## Read this file when…
 
@@ -89,7 +99,9 @@
 | Base, set, clear or gate a new VPN username's prefix (the namespace root, the AllowNewAccount sales freeze, set-prefix, the settlement's no-base rule, the renewal form's suffix field) | [42-account-prefix](42-account-prefix.md) |
 | Sync one account's usage on demand (the fresh stacking input of a settlement, the dashboard refresh button, the data-plane ability rule that keeps the server kind hidden, the per-realm token shared with the worker) | [43-on-demand-traffic-sync](43-on-demand-traffic-sync.md) |
 | Buy a first account on behalf of another user (the renewal form's on-behalf new-account mode, its actor-gated UI, the target's prefix on the targetArea wire, the target-aware suggestion, the payer semantics) | [44-onbehalf-first-purchase](44-onbehalf-first-purchase.md) |
+| Decide the product behavior for threshold-based renewals, customer receipts, admin approval/rejection, and account availability below the floor | [45-renewal-payment-scenarios](45-renewal-payment-scenarios.md) |
 | Fix the migration cohort's traffic history (the stacking input from the decision source, the re-baseline command and its per-cohort formulas, the divergence alarm, the subId round-trip on x-ui client writes) | [46-migration-traffic-rebaseline](46-migration-traffic-rebaseline.md) |
+| Implement the technical design for the renewal/payment scenarios (wallet accounting, receipt transitions, settlement, cascade, sweep, API and tests) | [47-renewal-payment-technical-design](47-renewal-payment-technical-design.md) |
 
 ## Related legacy docs
 
