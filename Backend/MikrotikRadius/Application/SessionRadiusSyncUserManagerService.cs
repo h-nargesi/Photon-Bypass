@@ -137,24 +137,31 @@ public class SessionRadiusSyncUserManagerService(
 
         foreach (var query in query_list)
         {
-            // Docs/39 D7: one exact profile row — by user and the deterministic
-            // profile name, never a date filter (the API date literal selects
-            // nothing on 7.20.6, Docs/27 F5)
+            // Docs/39 D13: match the exact assignment for this renewal. Legacy
+            // untagged rows are accepted only when the user/profile pair is unique.
             var profile_name = UserManagerHelper.ProfileNameOf(query.Days, query.TrafficBytes, query.Rate, query.Burst, first_auth: true);
 
             var rows = connection.LoadList<UserProfileModel>(
                 TikParam.Equal<UserProfileModel>(nameof(UserProfileModel.Username), query.Username),
-                TikParam.Equal<UserProfileModel>(nameof(UserProfileModel.Profile), profile_name));
+                TikParam.Equal<UserProfileModel>(nameof(UserProfileModel.Profile), profile_name)).ToList();
 
-            // the waiting row answers the literal not-yet-running (Docs/39 §probe):
-            // EndTime is the raw string and only a parsed date means the
-            // activation happened
-            var end_time = rows.Select(row => row.EndTimeAsDate()).FirstOrDefault(date => date.HasValue);
+            var renewal_comment = UserManagerHelper.FirstAuthRenewalComment(query.RenewalId);
+            var tagged_rows = rows.Where(row => row.Comment == renewal_comment).ToArray();
+            var assignment = tagged_rows.Length == 1
+                ? tagged_rows[0]
+                : tagged_rows.Length == 0 && rows.Count == 1 && string.IsNullOrEmpty(rows[0].Comment)
+                    ? rows[0]
+                    : null;
+
+            // A waiting profile answers not-yet-running; only a parsed end-time
+            // on the renewal's own assignment can correct the panel deadline.
+            var end_time = assignment?.EndTimeAsDate();
 
             if (end_time.HasValue)
             {
                 result.Add(new FirstAuthEndTimesBinding
                 {
+                    RenewalId = query.RenewalId,
                     Username = query.Username,
                     EndTime = end_time.Value,
                 });

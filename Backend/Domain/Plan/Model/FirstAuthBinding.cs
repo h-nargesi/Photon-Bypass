@@ -2,12 +2,13 @@ namespace PhotonBypass.Domain.Plan.Model;
 
 /// <summary>
 /// One pending first-auth activation the hourly job asks the router about
-/// (Docs/39 D7): the account's username plus the axis values that name its
-/// User Manager profile twin — the adapter resolves the exact
-/// <c>user-profile</c> row from them, never from a date filter.
+/// (Docs/39 D13): the renewal identity, username, and axis values that name its
+/// User Manager profile twin.
 /// </summary>
 public class FirstAuthQuery
 {
+    public int RenewalId { get; set; }
+
     public string Username { get; set; } = null!;
 
     public short? Days { get; set; }
@@ -26,6 +27,8 @@ public class FirstAuthQuery
 /// </summary>
 public class FirstAuthEndTimesBinding
 {
+    public int RenewalId { get; set; }
+
     public string Username { get; set; } = null!;
 
     /// <summary>The router-computed expiry: first authentication + validity.</summary>

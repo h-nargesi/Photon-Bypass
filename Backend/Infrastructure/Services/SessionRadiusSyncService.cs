@@ -142,11 +142,11 @@ public class SessionRadiusSyncService(
                 : sync.Value.GetFirstAuthEndTimes(radius, query_list);
         });
 
-        // one row per username: the same profile twin resolves on every server of
+        // one row per renewal: the same assignment resolves on every server of
         // the realm, so the newest observed end-time is the router's answer
         return [.. observed_list
             .SelectMany(bindings => bindings)
-            .GroupBy(binding => binding.Username)
+            .GroupBy(binding => binding.RenewalId)
             .Select(group => group.OrderByDescending(binding => binding.EndTime).First())];
     }
 

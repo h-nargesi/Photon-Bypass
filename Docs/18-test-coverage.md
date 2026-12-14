@@ -249,6 +249,12 @@ cd Frontend && yarn test --watch=false --browsers=FirefoxHeadless --code-coverag
 | پوستهٔ جدول‌های wrapper‌دار (D3، فاز ۸): `c-card-header` یکسان (عنوان `h3` + کنترل موجود + spinner لود)، حذف `mat-elevation-z8` از هر نه جدول، paginator داخل wrapper، no-rows با `[colSpan]` طول ستون‌ها. قلمرو spinner ندارد. فیلتر متنی history از Material به input-group هدر | Docs/38 D3 | `users.component.spec.ts` (هدر + spinner در پرواز + صفر elevation)، `servers.component.spec.ts` (دو هدر، spinner فقط کارت سرور)، `wallet.component.spec.ts` (spinner هدر تاریخچه، صفر input-group)، `receipts.component.spec.ts` (select در هدر، کال‌اوت در body)، `history.component.spec.ts` (سه input-group در هدر، paginator در body، form-field فیلتر نیست) | ✅ | سلکتور منوی ⋮ در فاز ۱۰ با wrapper `div.d-inline-flex` هم‌خوان شد (`td.actions-cell > .d-inline-flex > button`) |
 | نگاشت `ResultStatus`→رنگ CoreUI یک‌بار در `MessageService.getStatusCode` (D7، فاز ۹): شش عبور `getColor` حذف شد و قالب هشدار `statusColor` را می‌خواند؛ نگاشت `EventType` تاریخچه جدا ماند | Docs/38 D7 | `message-service.spec.ts` («maps every ResultStatus onto one CoreUI color» — info/success/warning و سه سطح خطا → danger) | ✅ | گارد hex/`bg-light-` اسکریپت `yarn check-theme` است، نه spec |
 
+### Docs/39 (اصلاح read-back فعال‌سازی first-auth — ۲۰۲۶-۱۲-۱۴)
+
+| نیازمندی | مرجع | تست‌ها | وضعیت | یادداشت |
+|---|---|---|---|---|
+| تاریخ‌های first-auth از assignment دقیق روتر (`comment=photon-renewal:{Renewal.Id}`)؛ fallback به کمینه‌ی session بعد از خرید، شامل صفر ترافیک؛ رد session پیش از خرید و end-time قدیمی؛ حفظ انقضای گذشته‌ی معتبر؛ ثبت هم‌زمان و یک‌باره‌ی `ActivationDate`/`ExpirationDate` | Docs/39 D7/D13 | `FirstAuthActivationSyncTest` (روتر هم‌نام با end-time قدیمی در برابر assignment جاری؛ fallback قدیمی‌ترین session post-purchase با صفر ترافیک، reconnect دیرتر و session پیش از خرید؛ عدم تغییر مهلت بدون session؛ idempotency؛ انقضای گذشته‌ی معتبر)، `AccountRadiusTest.SyncUserAndActive_FirstAuthRenewal_SendsTheFaTwinAndLogsTheProfileRow` (comment روی assignment)، **DB واقعی** `RenewalRepositoryTest.GetFirstTrafficSessionStarts_UsesTheEarliestPostPurchaseSession` | ✅ | Job پس از `UpdateTrafficData`؛ legacy بدون comment فقط در صورت یکتایی user/profile |
+
 ### Docs/40 (انتخاب کاربر با جستجو)
 
 | تصمیم | مرجع | تست‌ها | وضعیت | یادداشت |

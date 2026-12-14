@@ -51,6 +51,109 @@ public class RenewalRepositoryTest : OutSourceLevelServiceInitializer
     }
 
     [Fact]
+    public async Task GetFirstTrafficSessionStarts_UsesTheEarliestPostPurchaseSession()
+    {
+        using var scope = App.Services.CreateScope();
+        await scope.Register<LocalDatabaseInitializer>(TestPackage, this);
+
+        var user_repo = scope.ServiceProvider.GetRequiredService<IPanelUserRepository>();
+        var realm_repo = scope.ServiceProvider.GetRequiredService<IRealmRepository>();
+        var server_repo = scope.ServiceProvider.GetRequiredService<IServerRepository>();
+        var vpn_repo = scope.ServiceProvider.GetRequiredService<IVpnAccountRepository>();
+        var wallet_repo = scope.ServiceProvider.GetRequiredService<IWalletRepository>();
+        var renewal_repo = scope.ServiceProvider.GetRequiredService<IRenewalRepository>();
+        var traffic_repo = scope.ServiceProvider.GetRequiredService<ITrafficDataRepository>();
+
+        var user = new PanelUserEntity
+        {
+            Username = "FirstSessionOwner",
+            Password = PasswordHasher.Hash("password"),
+        };
+        await user_repo.Save(user);
+
+        var realm = new RealmEntity { Name = "FirstSessRealm" };
+        await realm_repo.Save(realm);
+
+        var server = new ServerEntity
+        {
+            RealmId = realm.Id,
+            IpAddress = "10.10.10.10",
+            Name = "FirstSessionNas",
+            DomainName = "firstsessionnas",
+            CapacityBytes = 1_073_741_824,
+        };
+        await server_repo.Save(server);
+
+        var account = new VpnAccountEntity
+        {
+            UserId = user.Id,
+            RealmId = realm.Id,
+            Username = "FirstSessionVpn",
+            VpnPassword = "vpn",
+        };
+        await vpn_repo.Save(account);
+
+        var debit = new WalletEntity
+        {
+            UserId = user.Id,
+            Amount = 100,
+            Direction = BalanceDirection.Debit,
+            Status = BalanceStatus.Completed,
+            Description = "FirstSessionDebit",
+        };
+        await wallet_repo.Save(debit);
+
+        var created = DateTime.Now.AddDays(-50);
+        var first_session = created.AddDays(1);
+        var renewal = new RenewalEntity
+        {
+            VpnAccountId = account.Id,
+            WalletDebit = debit.Id,
+            TimeLimitInDays = 30,
+            FirstAuth = true,
+            Created = created,
+        };
+        await renewal_repo.Save(renewal);
+
+        await traffic_repo.Save(
+        [
+            new TrafficDataEntity
+            {
+                VpnAccountId = account.Id,
+                NasId = server.Id,
+                SessionId = "fa-before-purchase",
+                StartSession = created.AddMinutes(-1),
+                DataIn = 1,
+                DataOut = 1,
+            },
+            new TrafficDataEntity
+            {
+                VpnAccountId = account.Id,
+                NasId = server.Id,
+                SessionId = "fa-first-zero-traffic",
+                StartSession = first_session,
+                DataIn = 0,
+                DataOut = 0,
+            },
+            new TrafficDataEntity
+            {
+                VpnAccountId = account.Id,
+                NasId = server.Id,
+                SessionId = "fa-later-reconnect",
+                StartSession = created.AddDays(20),
+                DataIn = 1,
+                DataOut = 1,
+            },
+        ]);
+
+        var starts = await renewal_repo.GetFirstTrafficSessionStarts([renewal.Id, 999_999]);
+
+        starts.Should().ContainSingle().And.ContainKey(renewal.Id);
+        starts[renewal.Id].Should().BeCloseTo(first_session, TimeSpan.FromMilliseconds(10));
+        (await renewal_repo.GetFirstTrafficSessionStarts([])).Should().BeEmpty();
+    }
+
+    [Fact]
     public async Task GetLatestByAccountIds_BurstRate_RoundTrips()
     {
         using var scope = App.Services.CreateScope();
