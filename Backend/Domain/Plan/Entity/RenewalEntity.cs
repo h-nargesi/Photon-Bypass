@@ -53,7 +53,7 @@ public class RenewalEntity : IRenewalEntity, IBaseEntity
     /// </summary>
     public bool FirstAuth { get; set; }
 
-    /// <summary>Stamped when the router's end-time is first observed (Docs/39 D7); NULL = activation pending.</summary>
+    /// <summary>The first observed activation time; NULL = activation pending (Docs/39 D13).</summary>
     public DateTime? ActivationDate { get; set; }
 
     public DateTime Created { get; init; } = DateTime.Now;

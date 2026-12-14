@@ -79,14 +79,19 @@ Created → `Deactivated` + `RemoveUsers`). ثبت رفتار مؤثر:
 
 نویسنده‌ی اول `PlanApplication` (مهلت)، نویسنده‌ی دوم job ساعتی `FirstAuthActivationSync`؛
 فقط وقتی `ActivationDate IS NULL`؛ تراکنش per-batch. **دو منبع به ترتیب اعتبار:**
-1. `end-time` ردیف `user-manager/user-profile` روتر (محاسبه‌ی خود روتر؛ دقیق) —
+1. `end-time` ردیف دقیق `user-manager/user-profile` روتر (Docs/39 D13) —
    `ActivationDate = end_time − TimeLimitInDays`، `ExpirationDate = end_time`.
-2. **Fallback پنل-محور**: `PlanState.LastConnectTime` (فقط اگر ≥ `Renewal.Created` —
-   اکانتِ احیاشده نشست‌های قدیمی دارد) → `ActivationDate = LastConnectTime`،
-   `ExpirationDate = ActivationDate + TimeLimitInDays`. دلیل: probe روی 7.20.6 (§probe)
-   نشان داد پروفایل fa هرگز از `waiting` خارج نمی‌شود — منبع ۱ هرگز پاسخ نمی‌دهد.
-منبع دوم از `started` نشست‌ها جدا مستقیماً خوانده نمی‌شود — همان LastConnectTime از view؛
-از دقت ساعتی job برخوردار است (همان بازه‌ی منبع ۱).
+2. **Fallback داده‌ی ترافیک**: کمینه‌ی `TrafficData.StartSession` برای همان اکانت با
+   `StartSession >= Renewal.Created` → `ActivationDate = StartSession`،
+   `ExpirationDate = ActivationDate + TimeLimitInDays`.
+
+`PlanState.LastConnectTime` منبع فعال‌سازی نیست: بیشینه‌ی sessionهای دارای ترافیک مثبت
+است و reconnect می‌تواند انقضا را جابه‌جا کند یا session صفر-ترافیک را از دید بیندازد.
+زمان اجرای poll نیز استفاده نمی‌شود؛ session شروع‌شده حتی با ترافیک صفر در
+`TrafficData` ذخیره می‌شود. هیچ session واجدشرطی یعنی renewal همچنان pending و مهلت اولیه
+بدون تغییر می‌ماند. یک `ExpirationDate` گذشته اگر از اولین session معتبر به‌دست آمده باشد
+می‌تواند صحیح باشد؛ timestamp روتر فقط وقتی پذیرفته می‌شود که فعال‌سازی مستنتج از آن
+قبل از زمان ایجاد renewal نباشد.
 
 ### D8 — گیت‌های نمایش/هشدار هنگام pending ✅
 
@@ -139,6 +144,22 @@ quote با `StartsOnFirstAuth && Days == null` → `UserException` (fa بدون 
 `GetPlanTitle` (روی `IRenewalEntity`) پسوند «(شروع با اولین اتصال)» — فاکتور/History/
 توضیح debit کیف پول خوانا می‌شود.
 
+### D13 — هویت assignment و مبدأ دقیق fallback ✅ (۲۰۲۶-۱۲-۱۴)
+
+هر انتساب fa در User Manager، `comment = photon-renewal:{Renewal.Id}` می‌گیرد و
+بازخوانی روتر نتیجه را با همین شناسه به renewal وصل می‌کند؛ ردیف‌های قدیمیِ بدون comment
+فقط وقتی پذیرفته می‌شوند که برای username/profile دقیقاً یک ردیف candidate وجود داشته
+باشد. انتخاب «اولین end-time قابل‌خواندن» از میان چند ردیف هم‌نام ممنوع است.
+
+اگر روتر هنوز `not-yet-running` برگرداند یا ردیف دقیق/تاریخ قابل‌اتکا نداشته باشد،
+fallback از یک aggregate روی `TrafficData`، کمینه‌ی `StartSession` پس از `Renewal.Created`
+را برای renewalهای pending می‌گیرد. بنابراین reconnect و sessionهای پیش از خرید نمی‌توانند
+تاریخ شروع را جلو/عقب ببرند؛ session با ترافیک صفر هم قابل‌استفاده است. اگر تاریخ انقضای
+روتر، پس از کسر مدت پلن، فعال‌سازی‌ای پیش از زمان خرید نتیجه دهد، آن پاسخ کنار گذاشته و
+fallback بررسی می‌شود؛ تاریخ انقضای گذشته به‌خودی‌خود رد نمی‌شود. تست‌ها انتخاب بین دو
+ردیف روتر هم‌نام، اولین session صفر-ترافیک، reconnect دیرتر، session قبل از خرید، و انقضای
+گذشته اما معتبر را پوشش می‌دهند.
+
 ## ۳. زنجیره‌ی ستون‌ها
 
 ```
@@ -155,9 +176,12 @@ PricingPlan(StartsOnFirstAuth, ActivationDeadlineDays)
 
 `IRenewalRepository.GetPendingFirstAuth()` (آخرین renewal هر اکانت: fa و pending، join
 VpnAccount برای Status=Active و RealmId) → گروه per realm → `SessionRadiusSrv` متد جدید →
-آداپتور UM ردیف‌های user-profile را با فیلتر `user` می‌خواند (فقط ردیف‌های دارای
-end-time) → تراکنش: stamp `ActivationDate`/`ExpirationDate`. وصل به `JobInterval` بعد از
-`UpdateTrafficData`، داخل try/catch جدا.
+آداپتور UM با `user`+`profile` و شناسه‌ی renewal در `comment` ردیف دقیق را می‌خواند؛
+ردیف یکتای legacy بدون comment هم پذیرفته می‌شود. اگر `end-time` معتبر به‌دست نیاید،
+`GetFirstTrafficSessionStarts` کمینه‌ی `StartSession` ذخیره‌شده پس از `Renewal.Created` را
+در یک query گروهی می‌خواند. سپس renewal فقط اگر هنوز همان renewal آخر و
+`ActivationDate IS NULL` باشد، در تراکنش با هر دو تاریخ stamp می‌شود. ترتیب در
+`JobInterval` بعد از `UpdateTrafficData` است.
 
 ## ۵. خارج از دامنه
 

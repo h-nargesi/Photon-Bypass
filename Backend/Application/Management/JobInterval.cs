@@ -33,8 +33,8 @@ public class JobInterval(IServiceProvider service_provider) : IJob
             Log.Error(error, "UpdateTrafficData failed; the rest of JobInterval continues.");
         }
 
-        // Docs/39 D7: the first-auth activation read-back corrects the pending
-        // renewals whose router profile started; a failure never stops the hour
+        // Docs/39 D13: correct first-auth renewals from the exact router
+        // assignment or the earliest persisted traffic session.
         using (var scope_activation = service_provider.CreateScope())
         {
             var activation_sync = scope_activation.ServiceProvider.GetRequiredService<IFirstAuthActivationSync>();

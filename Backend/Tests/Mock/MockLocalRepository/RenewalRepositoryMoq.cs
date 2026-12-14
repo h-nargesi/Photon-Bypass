@@ -13,13 +13,14 @@ internal class RenewalRepositoryMoq : Mock<IRenewalRepository>, IUnitLevelServic
 {
     public readonly List<RenewalEntity> Data;
 
-    public RenewalRepositoryMoq(TransactionalMockDbContext db_context, WalletRepositoryMoq wallet_repo, VpnAccountRepositoryMoq vpn_account_repo)
-        : this(db_context, wallet_repo, vpn_account_repo, FilePath)
+    public RenewalRepositoryMoq(TransactionalMockDbContext db_context, WalletRepositoryMoq wallet_repo,
+        VpnAccountRepositoryMoq vpn_account_repo, TrafficDataRepositoryMoq traffic_data_repo)
+        : this(db_context, wallet_repo, vpn_account_repo, traffic_data_repo, FilePath)
     {
     }
 
     protected RenewalRepositoryMoq(TransactionalMockDbContext db_context, WalletRepositoryMoq waller_repo,
-        VpnAccountRepositoryMoq vpn_account_repo, string file_path)
+        VpnAccountRepositoryMoq vpn_account_repo, TrafficDataRepositoryMoq traffic_data_repo, string file_path)
     {
         var raw_text = File.ReadAllText(file_path)
             .PrepareAllDateTimes();
@@ -61,6 +62,23 @@ internal class RenewalRepositoryMoq : Mock<IRenewalRepository>, IUnitLevelServic
                 var result = Data.Where(r => mask.Contains(r.VpnAccountId))
                     .GroupBy(r => r.VpnAccountId)
                     .ToDictionary(group => group.Key, group => Clone(group.MaxBy(r => r.Id)!));
+
+                return Task.FromResult(result);
+            });
+
+        Setup(repository => repository.GetFirstTrafficSessionStarts(It.IsAny<IEnumerable<int>>()))
+            .Returns<IEnumerable<int>>(renewal_ids =>
+            {
+                var ids = renewal_ids.ToHashSet();
+                var result = Data
+                    .Where(renewal => ids.Contains(renewal.Id) && renewal.FirstAuth && renewal.ActivationDate == null)
+                    .Join(traffic_data_repo.Data,
+                        renewal => renewal.VpnAccountId,
+                        traffic => traffic.VpnAccountId,
+                        (renewal, traffic) => new { renewal.Id, renewal.Created, traffic.StartSession })
+                    .Where(row => row.StartSession >= row.Created)
+                    .GroupBy(row => row.Id)
+                    .ToDictionary(group => group.Key, group => group.Min(row => row.StartSession));
 
                 return Task.FromResult(result);
             });

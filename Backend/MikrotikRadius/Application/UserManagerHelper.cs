@@ -166,14 +166,17 @@ public static class UserManagerHelper
         return connection.LoadList<UserModel>(username_filter).FirstOrDefault();
     }
 
-    public static void AssignUserProfile(this ITikConnection connection, string username, string profile_name)
+    public static void AssignUserProfile(this ITikConnection connection, string username, string profile_name, string? comment = null)
     {
         connection.Save(new UserProfileModel
         {
             Username = username,
             Profile = profile_name,
+            Comment = comment,
         });
     }
+
+    public static string FirstAuthRenewalComment(int renewal_id) => $"photon-renewal:{renewal_id}";
 
     /// <summary>
     /// D3 (Docs/37): <c>profile[-tr{GB}G][-ex{days}d][-sp[{burst}M]{rate}M]-(fa|as)</c>.

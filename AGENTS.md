@@ -175,6 +175,8 @@ Every change — analysis, design, and code — must meet a fully professional s
 
 ## Conventions for safe edits
 
+> **First-auth activation correction (2026-12-14):** this rule supersedes older summaries below that name `PlanState.LastConnectTime` as the fallback. Use the exact User Manager `user-profile` assignment tagged `photon-renewal:{Renewal.Id}` when its end-time belongs to this renewal; otherwise use the minimum persisted `TrafficData.StartSession >= Renewal.Created`, including zero-traffic sessions. Never use the latest session or poll time. Stamp `ActivationDate` and `ExpirationDate` once together; a past expiry is valid when the first session truly occurred sufficiently long ago. See [Docs/39](Docs/39-first-auth-activation-deadline.md) D13.
+
 | If you want to… | Do this |
 |---|---|
 | Register a new service | Add it to the matching project's `ServiceFactory.cs`. Use `AddLazy*` from `Shared/Tools/LazyDependencyInjections.cs`. |
@@ -229,6 +231,8 @@ fallback. The x-ui push of the stacked quota **together with** the counter reset
 
 ## Index
 
+**First-auth update (2026-12-14):** Docs/39 D13 corrects activation read-back to correlate router assignments by renewal ID and to fall back to the earliest recorded post-purchase traffic session; this supersedes the older LastConnectTime summaries in this file.
+
 Full reading order and per-file purpose is in [Docs/00-index.md](Docs/00-index.md). Quick map:
 
 - [Docs/01-overview.md](Docs/01-overview.md) — product overview, external resources, phases
@@ -280,6 +284,8 @@ Full reading order and per-file purpose is in [Docs/00-index.md](Docs/00-index.m
 ---
 
 ## Known gaps / starting points
+
+**First-auth activation follow-up (2026-12-14):** the reported expiry correction is implemented in Docs/39 D13. The fallback is the earliest persisted post-purchase session, not `PlanState.LastConnectTime`; the router end-time is accepted only from the matching renewal assignment.
 
 The platform is functional for the customer-facing flow (auth, account, plan renewal + card-to-card receipt billing, dual-Radius + x-ui sync, background jobs, email notifications, the Telegram social channel — runtime-selected, see [Docs/21-social-media-telegram-channel.md](Docs/21-social-media-telegram-channel.md), dynamic pricing, main frontend pages, and the role-based management panel on the single Portal host — see [Docs/20-admin-panel-roles.md](Docs/20-admin-panel-roles.md), and the panel-user/VPN-account split with multi-account purchase — see [Docs/22-panel-user-vpn-split.md](Docs/22-panel-user-vpn-split.md)). Incomplete areas:
 

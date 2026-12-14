@@ -10,8 +10,9 @@ using PhotonBypass.Test.Mock.MockServerBridge;
 namespace PhotonBypass.Test.Facts.Application;
 
 /// <summary>
-/// The hourly first-auth activation read-back (Docs/39 D7): the router's
-/// user-profile end-time corrects a pending renewal once, and only once.
+/// The hourly first-auth activation read-back (Docs/39 D13): an exact router
+/// end-time wins; otherwise the earliest post-purchase traffic session starts
+/// the plan, once and only once.
 /// </summary>
 public class FirstAuthActivationSyncTest : UnitLevelServiceInitializer
 {
@@ -30,7 +31,7 @@ public class FirstAuthActivationSyncTest : UnitLevelServiceInitializer
         var sync = scope.ServiceProvider.GetRequiredService<IFirstAuthActivationSync>();
         var renewal_repo = scope.ServiceProvider.GetRequiredService<RenewalRepositoryMoq>();
 
-        SeedPendingRenewal(renewal_repo);
+        SeedPendingRenewal(renewal_repo, created: DateTime.Now.Date.AddDays(-21));
 
         await sync.Run();
 
@@ -39,7 +40,7 @@ public class FirstAuthActivationSyncTest : UnitLevelServiceInitializer
         // the fixture row (user User99, profile-…-fa) carries end-time = today+10d:
         // the deadline the settlement wrote is replaced by the router's answer
         renewal.ExpirationDate.Should().Be(DateTime.Now.Date.AddDays(10));
-        renewal.ActivationDate.Should().Be(DateTime.Now.Date.AddDays(10).AddDays(-30));
+        renewal.ActivationDate.Should().Be(DateTime.Now.Date.AddDays(-20));
     }
 
     [Fact]
@@ -77,24 +78,53 @@ public class FirstAuthActivationSyncTest : UnitLevelServiceInitializer
     }
 
     /// <summary>
-    /// Docs/39 D7-fallback: on RouterOS versions where the profile never leaves
-    /// waiting (the end-time read-back answers nothing — probed on 7.20.6), the
-    /// panel's own session data stamps the activation.
+    /// Docs/39 D13-fallback: on RouterOS versions where the profile never leaves
+    /// waiting, the earliest persisted session after purchase stamps activation.
     /// </summary>
     [Fact]
-    public async Task Run_Fallback_ConnectionAfterThePurchase_StampsFromPlanState()
+    public async Task Run_Fallback_UsesTheEarliestPostPurchaseSession_IncludingZeroTrafficRows()
     {
         using var scope = App.Services.CreateScope();
         var sync = scope.ServiceProvider.GetRequiredService<IFirstAuthActivationSync>();
         var renewal_repo = scope.ServiceProvider.GetRequiredService<RenewalRepositoryMoq>();
-        var plan_state_repo = scope.ServiceProvider.GetRequiredService<PlanStateRepositoryMoq>();
+        var traffic_repo = scope.ServiceProvider.GetRequiredService<TrafficDataRepositoryMoq>();
 
         // User2 has no user-profile row in the router fixture: the end-time
         // read-back answers nothing — exactly the 7.20.6 shape
-        var connected_at = DateTime.Now.AddMinutes(5);
-        plan_state_repo.Data[2].LastConnectTime = connected_at;
+        var created = DateTime.Now.AddDays(-50);
+        var connected_at = created.AddDays(1);
+        await traffic_repo.Object.Save(
+        [
+            new TrafficDataEntity
+            {
+                VpnAccountId = 2,
+                NasId = 1,
+                SessionId = "first-zero-traffic",
+                StartSession = connected_at,
+                DataIn = 0,
+                DataOut = 0,
+            },
+            new TrafficDataEntity
+            {
+                VpnAccountId = 2,
+                NasId = 1,
+                SessionId = "later-reconnect",
+                StartSession = created.AddDays(20),
+                DataIn = 1,
+                DataOut = 1,
+            },
+            new TrafficDataEntity
+            {
+                VpnAccountId = 2,
+                NasId = 1,
+                SessionId = "old-session",
+                StartSession = created.AddDays(-1),
+                DataIn = 5,
+                DataOut = 5,
+            },
+        ]);
 
-        SeedPendingRenewal(renewal_repo, account_id: 2, id: 9002);
+        SeedPendingRenewal(renewal_repo, account_id: 2, id: 9002, created: created);
 
         await sync.Run();
 
@@ -102,21 +132,32 @@ public class FirstAuthActivationSyncTest : UnitLevelServiceInitializer
 
         renewal.ActivationDate.Should().Be(connected_at);
         renewal.ExpirationDate.Should().Be(connected_at.AddDays(30));
+        renewal.ExpirationDate.Should().BeBefore(DateTime.Now,
+            "an activation can be observed late even though the persisted first session is authoritative");
     }
 
     [Fact]
-    public async Task Run_Fallback_AnOldSessionOfARevivedAccount_IsNotTheActivation()
+    public async Task Run_Fallback_LeavesThePendingDeadlineWhenThereIsNoPostPurchaseSession()
     {
         using var scope = App.Services.CreateScope();
         var sync = scope.ServiceProvider.GetRequiredService<IFirstAuthActivationSync>();
         var renewal_repo = scope.ServiceProvider.GetRequiredService<RenewalRepositoryMoq>();
-        var plan_state_repo = scope.ServiceProvider.GetRequiredService<PlanStateRepositoryMoq>();
+        var traffic_repo = scope.ServiceProvider.GetRequiredService<TrafficDataRepositoryMoq>();
+        var created = DateTime.Now;
+        await traffic_repo.Object.Save(
+        [
+            new TrafficDataEntity
+            {
+                VpnAccountId = 2,
+                NasId = 1,
+                SessionId = "old-session",
+                StartSession = created.AddDays(-40),
+                DataIn = 5,
+                DataOut = 5,
+            },
+        ]);
 
-        // a revival renewal (Docs/31 D3) on an account whose sessions predate
-        // the purchase: the old connection is not the activation
-        plan_state_repo.Data[2].LastConnectTime = DateTime.Now.AddDays(-40);
-
-        SeedPendingRenewal(renewal_repo, account_id: 2, id: 9003);
+        SeedPendingRenewal(renewal_repo, account_id: 2, id: 9003, created: created);
 
         await sync.Run();
 
@@ -132,10 +173,6 @@ public class FirstAuthActivationSyncTest : UnitLevelServiceInitializer
         using var scope = App.Services.CreateScope();
         var sync = scope.ServiceProvider.GetRequiredService<IFirstAuthActivationSync>();
         var renewal_repo = scope.ServiceProvider.GetRequiredService<RenewalRepositoryMoq>();
-        var plan_state_repo = scope.ServiceProvider.GetRequiredService<PlanStateRepositoryMoq>();
-
-        plan_state_repo.Data[2].LastConnectTime = null;
-
         SeedPendingRenewal(renewal_repo, account_id: 2, id: 9004);
 
         await sync.Run();
@@ -147,7 +184,7 @@ public class FirstAuthActivationSyncTest : UnitLevelServiceInitializer
     }
 
     private static void SeedPendingRenewal(RenewalRepositoryMoq renewal_repo, DateTime? activation_date = null,
-        DateTime? expiration_date = null, int account_id = AccountId, int id = RenewalId)
+        DateTime? expiration_date = null, int account_id = AccountId, int id = RenewalId, DateTime? created = null)
     {
         renewal_repo.Data.Add(new RenewalEntity
         {
@@ -158,6 +195,7 @@ public class FirstAuthActivationSyncTest : UnitLevelServiceInitializer
             TrafficLimit = Traffic25G,
             FirstAuth = true,
             ActivationDate = activation_date,
+            Created = created ?? DateTime.Now,
             // Docs/39 D1: what the settlement wrote before the activation
             ExpirationDate = expiration_date ?? DateTime.Now.Date.AddDays(14),
         });

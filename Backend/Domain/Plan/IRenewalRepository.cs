@@ -11,6 +11,12 @@ public interface IRenewalRepository : IEditableRepository<RenewalEntity>
     Task<Dictionary<int, RenewalEntity>> GetLatestByAccountIds(IEnumerable<int> account_ids);
 
     /// <summary>
+    /// The earliest recorded traffic session for each first-auth renewal,
+    /// starting no earlier than that renewal's creation time.
+    /// </summary>
+    Task<Dictionary<int, DateTime>> GetFirstTrafficSessionStarts(IEnumerable<int> renewal_ids);
+
+    /// <summary>
     /// Every renewal of the accounts, oldest first per account. The
     /// re-baseline command (Docs/46 D2) sums their limits into the view's band
     /// end; nothing on the hot path may use it.

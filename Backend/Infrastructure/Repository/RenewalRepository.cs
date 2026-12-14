@@ -4,6 +4,7 @@ using PhotonBypass.Domain.Plan;
 using PhotonBypass.Domain.Plan.Entity;
 using PhotonBypass.Infra.Database;
 using PhotonBypass.Infra.Repository.DbContext;
+using PhotonBypass.Tools;
 
 namespace PhotonBypass.Infra.Repository;
 
@@ -43,6 +44,31 @@ class RenewalRepository(LocalDbContext context) : EditableRepository<RenewalEnti
         var result = await QueryAsync<RenewalEntity>(sql, new { account_ids = id_list });
 
         return result.ToDictionary(renewal => renewal.VpnAccountId);
+    }
+
+    public async Task<Dictionary<int, DateTime>> GetFirstTrafficSessionStarts(IEnumerable<int> renewal_ids)
+    {
+        var id_list = renewal_ids.Distinct().ToArray();
+
+        if (id_list.Length == 0) return [];
+
+        var traffic_table = EntityExtensions.GetTableName<TrafficDataEntity>();
+        var sql = $"""
+                   SELECT renewal.{nameof(RenewalEntity.Id)} AS RenewalId
+                          , MIN(traffic.{nameof(TrafficDataEntity.StartSession)}) AS StartSession
+                   FROM {TableName} renewal
+                   JOIN {traffic_table} traffic
+                     ON traffic.{nameof(TrafficDataEntity.VpnAccountId)} = renewal.{nameof(RenewalEntity.VpnAccountId)}
+                    AND traffic.{nameof(TrafficDataEntity.StartSession)} >= renewal.{nameof(RenewalEntity.Created)}
+                   WHERE renewal.{nameof(RenewalEntity.Id)} IN @renewal_ids
+                     AND renewal.{nameof(RenewalEntity.FirstAuth)} = 1
+                     AND renewal.{nameof(RenewalEntity.ActivationDate)} IS NULL
+                   GROUP BY renewal.{nameof(RenewalEntity.Id)}
+                   """;
+
+        var rows = await QueryAsync<(int RenewalId, DateTime StartSession)>(sql, new { renewal_ids = id_list });
+
+        return rows.ToDictionary(row => row.RenewalId, row => row.StartSession);
     }
 
     public async Task<List<RenewalEntity>> GetByAccountIds(IEnumerable<int> account_ids)
