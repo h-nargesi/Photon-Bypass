@@ -146,8 +146,8 @@ quote با `StartsOnFirstAuth && Days == null` → `UserException` (fa بدون 
 
 ### D13 — هویت assignment و مبدأ دقیق fallback ✅ (۲۰۲۶-۱۲-۱۴)
 
-هر انتساب fa در User Manager، `comment = photon-renewal:{Renewal.Id}` می‌گیرد و
-بازخوانی روتر نتیجه را با همین شناسه به renewal وصل می‌کند؛ ردیف‌های قدیمیِ بدون comment
+در ساخت انتساب `user-profile` هیچ `comment` ارسال نمی‌شود؛ `VM04` این پارامتر را نمی‌پذیرد.
+برچسب‌های قبلی `photon-renewal:{Renewal.Id}` همچنان برای تشخیص تمدید خوانده می‌شوند. ردیف‌های بدون comment
 فقط وقتی پذیرفته می‌شوند که برای username/profile دقیقاً یک ردیف candidate وجود داشته
 باشد. انتخاب «اولین end-time قابل‌خواندن» از میان چند ردیف هم‌نام ممنوع است.
 

@@ -166,13 +166,12 @@ public static class UserManagerHelper
         return connection.LoadList<UserModel>(username_filter).FirstOrDefault();
     }
 
-    public static void AssignUserProfile(this ITikConnection connection, string username, string profile_name, string? comment = null)
+    public static void AssignUserProfile(this ITikConnection connection, string username, string profile_name)
     {
         connection.Save(new UserProfileModel
         {
             Username = username,
             Profile = profile_name,
-            Comment = comment,
         });
     }
 

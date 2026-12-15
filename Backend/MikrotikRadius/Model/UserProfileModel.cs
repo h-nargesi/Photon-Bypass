@@ -36,7 +36,7 @@ public class UserProfileModel
     public string? State { get; set; }
 
     [JsonPropertyName("comment")]
-    [TikProperty("comment")]
+    [TikProperty("comment", IsReadOnly = true)]
     public string? Comment { get; set; }
 
     /// <summary>

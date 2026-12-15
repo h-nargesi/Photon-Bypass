@@ -141,7 +141,7 @@ public class AccountRadiusTest : UnitLevelServiceInitializer
         var user_profile_add = executed.Single(entry => entry.Command == "/user-manager/user-profile/add");
         user_profile_add.Parameters.Should().Contain(p => p.Name == "user" && p.Value == "User3");
         user_profile_add.Parameters.Should().Contain(p => p.Name == "profile" && p.Value == "profile-tr25G-ex120d-fa");
-        user_profile_add.Parameters.Should().Contain(p => p.Name == "comment" && p.Value == "photon-renewal:9001");
+        user_profile_add.Parameters.Should().NotContain(p => p.Name == "comment");
 
         // the diagnostic log line the live check reads: same profile name,
         // the intended starts-when, and whether the row was created or adopted

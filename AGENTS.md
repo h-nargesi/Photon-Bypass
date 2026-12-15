@@ -175,7 +175,7 @@ Every change — analysis, design, and code — must meet a fully professional s
 
 ## Conventions for safe edits
 
-> **First-auth activation correction (2026-12-14):** this rule supersedes older summaries below that name `PlanState.LastConnectTime` as the fallback. Use the exact User Manager `user-profile` assignment tagged `photon-renewal:{Renewal.Id}` when its end-time belongs to this renewal; otherwise use the minimum persisted `TrafficData.StartSession >= Renewal.Created`, including zero-traffic sessions. Never use the latest session or poll time. Stamp `ActivationDate` and `ExpirationDate` once together; a past expiry is valid when the first session truly occurred sufficiently long ago. See [Docs/39](Docs/39-first-auth-activation-deadline.md) D13.
+> **First-auth activation correction (2026-12-14):** this rule supersedes older summaries below that name `PlanState.LastConnectTime` as the fallback. Never send `comment` on User Manager `user-profile/add`. On read, accept a sole untagged username/profile match or the exact legacy assignment tagged `photon-renewal:{Renewal.Id}` when its end-time belongs to this renewal; otherwise use the minimum persisted `TrafficData.StartSession >= Renewal.Created`, including zero-traffic sessions. Never use the latest session or poll time. Stamp `ActivationDate` and `ExpirationDate` once together; a past expiry is valid when the first session truly occurred sufficiently long ago. See [Docs/39](Docs/39-first-auth-activation-deadline.md) D13.
 
 | If you want to… | Do this |
 |---|---|
