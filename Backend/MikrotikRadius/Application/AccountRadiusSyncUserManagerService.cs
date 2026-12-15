@@ -173,8 +173,7 @@ public class AccountRadiusSyncUserManagerService(ITik4NetHandler handler, Resour
         connection.CheckUser(account, renewal.SimultaneousUser ?? 0);
 
         // assign user to profile
-        connection.AssignUserProfile(account.Username, profile_name,
-            renewal.FirstAuth ? UserManagerHelper.FirstAuthRenewalComment(renewal.Id) : null);
+        connection.AssignUserProfile(account.Username, profile_name);
     }
 
     public async Task<string> ChangeVpnPassword(ServerEntity radius, string username, string password)
