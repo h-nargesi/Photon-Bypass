@@ -40,7 +40,7 @@
 
 **تصمیم (۲۰۲۶-۱۰-۱۸)**: پیاده‌سازی تا فاز پشتیبانی OpenVPN به تعویق افتاد. تا آن زمان کل مسیر گواهی پشت گیت T3 (`SupportsOvpnCert` = بیت `ServerFeature.Ovpn` + Mikrotik) بسته است — تا وقتی هیچ سروری آن بیت را نداشته باشد، این متد فراخوانی نمی‌شود (ممیزی: `Database/Ops/audit-server-ovpn-feature.sql`). هشدار: فعال‌سازی اشتباهی بیت روی realm چند-NAS → `NotImplementedException` (خطای ۵۰۰ خام). این متد فقط برای realmهای ۲+ NAS میکروتیک لازم است؛ realm تک-NAS بدون آن کار می‌کند.
 
-**نقطه‌ی شروع**: همان فایل + `MikrotikDirectService.GetOVpnCertificate` (که گواهی را می‌سازد) به‌عنوان الگو برای SSH/`ProcessService`. همراه با `Architecture/TODO.md:64` (throttle گواهی) و `:61` (مدیریت گواهی‌های قدیمی) در همان فاز انجام شود.
+**نقطه‌ی شروع**: همان فایل + `MikrotikDirectService.GetOVpnCertificate` (که گواهی را می‌سازد) به‌عنوان الگو برای SSH/`ProcessService`. همراه با `Archive/TODO.md:64` (throttle گواهی) و `:61` (مدیریت گواهی‌های قدیمی) در همان فاز انجام شود.
 
 ### کانال ارتباطی پنل با سرورها — تانل SSH با کلید: پیاده‌سازی شد (۲۰۲۶-۱۱-۲۶)
 
@@ -66,9 +66,9 @@
 
 بسته شد ۲۰۲۶-۱۲-۰۵ ([Docs/37](37-combined-bandwidth-burst.md)): محور `BandwidthBurst` فقط در محاسبه‌گر زندگی می‌کند (`PlanQuote` required + قواعد `EnsureValid`)، جفت پایه/burst روی snapshot فاکتور (`QuoteBandwidthBurst`)، ستون `Renewal.RateLimitBurstInMeg`، هر دو view و خواندهای overview می‌رود؛ آداپتور User Manager محدودیت `limit-speed-{burst}Mb-{base}Mb` (بدون burst: `limit-speed-{base}Mb`) با threshold=پایه/time=20s می‌سازد و بخش پیکربندی `SyncUserAndActive` پشت قفل per-server (`user-manager-config:{id}`) اجرا می‌شود. دو باگ آداپتور هم در همین تغییر اصلاح شد: چک‌های «مضرب ۲۵»/«GB صحیح» حذف (نام‌ها از ۲۰۲۶-۱۲-۰۸ گیگابایت صحیح با برچسب محور هستند — Docs/37 D3) و هاردکد 2M_rate با مقدار واقعی جایگزین شد. seedهای Simorgh (repo جدا `panel-data`): ماهانه 4/8، بقیه بدون burst — هم‌پنجره با انتشار.
 
-## Mapping to `Architecture/TODO.md`
+## Mapping to `Archive/TODO.md`
 
-`Architecture/TODO.md` با `[+]` (انجام‌شده) و `[ ]` (باقی‌مانده) نشانه‌گذاری شده. خلاصه‌ی وضعیت فعلی:
+`Archive/TODO.md` با `[+]` (انجام‌شده) و `[ ]` (باقی‌مانده) نشانه‌گذاری شده. خلاصه‌ی وضعیت فعلی:
 
 | آیتم | وضعیت فعلی | نقطه‌ی شروع |
 |---|---|---|

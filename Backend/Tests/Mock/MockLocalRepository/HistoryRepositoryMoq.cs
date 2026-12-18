@@ -14,7 +14,7 @@ internal class HistoryRepositoryMoq : Mock<IHistoryRepository>, IUnitLevelServic
         Setup(x => x.GetHistory(It.IsAny<int>(), It.IsAny<DateTime?>(), It.IsAny<DateTime?>()))
             .Returns<int, DateTime?, DateTime?>((user_id, from, to) =>
             {
-                // mirrors the SQL: newest first (Docs/43 D5)
+                // mirrors the SQL: newest first (Docs/48 D5)
                 IEnumerable<HistoryEntity> result = Data
                     .Where(h => h.Target == user_id)
                     .OrderByDescending(h => h.Id);
@@ -32,7 +32,7 @@ internal class HistoryRepositoryMoq : Mock<IHistoryRepository>, IUnitLevelServic
                 return Task.FromResult(result.ToList());
             });
 
-        // mirror of the SQL semantics (Docs/43 D4/D5): newest first, server
+        // mirror of the SQL semantics (Docs/48 D4/D5): newest first, server
         // paging, LIKE over the row text — the username search stays covered
         // by the real-database HistoryRepositoryTest only
         Setup(x => x.GetAllHistory(It.IsAny<DateTime?>(), It.IsAny<DateTime?>(), It.IsAny<string?>(), It.IsAny<int>(), It.IsAny<int>()))

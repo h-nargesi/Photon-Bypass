@@ -165,7 +165,7 @@ export class RegisterComponent implements OnInit {
 
   submit() {
     // a Persian-digit or pasted mobile is normalized before the guard so a
-    // valid number is never silently refused (Docs/43 D1)
+    // valid number is never silently refused (Docs/49 D1)
     MobileValidators.normalizeControl(this.form.controls['mobile']);
     if (!this.onValidate()) return;
 
@@ -307,7 +307,7 @@ export class RegisterComponent implements OnInit {
   }
 
   /// Blur of the mobile field: the Persian/pasted shape becomes the wire
-  /// shape before submit is ever pressed (Docs/43 D1).
+  /// shape before submit is ever pressed (Docs/49 D1).
   normalizeMobile(): void {
     MobileValidators.normalizeControl(this.form.controls['mobile']);
   }
@@ -324,7 +324,7 @@ export class RegisterComponent implements OnInit {
         ],
       ],
       // email is no longer unconditionally required — the group validator
-      // mirrors the backend rule «ایمیل یا موبایل» (Docs/43 D4)
+      // mirrors the backend rule «ایمیل یا موبایل» (Docs/49 D4)
       email: ['', [Validators.email]],
       mobile: [
         '',

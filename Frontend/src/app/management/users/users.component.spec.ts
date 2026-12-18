@@ -325,9 +325,9 @@ describe('UsersComponent (Docs/20 phase 6)', () => {
     );
   });
 
-  // --- Docs/43: the silent-refusal fix of TODO.md:29 ---
+  // --- Docs/49: the silent-refusal fix of TODO.md:29 ---
 
-  it('a non-conforming mobile refuses the submit with visible feedback and never posts (Docs/43 D2)', async () => {
+  it('a non-conforming mobile refuses the submit with visible feedback and never posts (Docs/49 D2)', async () => {
     await primeUser(false);
     fixture.detectChanges();
     flushList();
@@ -347,7 +347,7 @@ describe('UsersComponent (Docs/20 phase 6)', () => {
     expect(component.create_submitted).toBeTrue();
     expect(fixture.nativeElement.textContent).toContain('شماره موبایل');
 
-    // Docs/43 D7: the message is actually displayed — the input carries
+    // Docs/49 D7: the message is actually displayed — the input carries
     // is-invalid (the CSS precondition), not just the hidden element
     const mobile_input = fixture.nativeElement.querySelector(
       'input[formcontrolname="mobile"]',
@@ -355,7 +355,7 @@ describe('UsersComponent (Docs/20 phase 6)', () => {
     expect(mobile_input?.classList).toContain('is-invalid');
   });
 
-  it('the pair rule paints the email field when both contact fields are empty (Docs/43 D7)', async () => {
+  it('the pair rule paints the email field when both contact fields are empty (Docs/49 D7)', async () => {
     await primeUser(false);
     fixture.detectChanges();
     flushList();
@@ -378,7 +378,7 @@ describe('UsersComponent (Docs/20 phase 6)', () => {
     expect(fixture.nativeElement.textContent).toContain('ایمیل یا موبایل');
   });
 
-  it('a Persian-digit mobile is normalized on submit and posts (Docs/43 D1)', async () => {
+  it('a Persian-digit mobile is normalized on submit and posts (Docs/49 D1)', async () => {
     await primeUser(false);
     fixture.detectChanges();
     flushList();
@@ -402,7 +402,7 @@ describe('UsersComponent (Docs/20 phase 6)', () => {
     flushList();
   });
 
-  it('a mobile-only create (no email) posts — the backend pair rule (Docs/43 D4)', async () => {
+  it('a mobile-only create (no email) posts — the backend pair rule (Docs/49 D4)', async () => {
     await primeUser(false);
     fixture.detectChanges();
     flushList();
@@ -427,7 +427,7 @@ describe('UsersComponent (Docs/20 phase 6)', () => {
     flushList();
   });
 
-  it('a pipeline error resets busy — the page stays usable (Docs/43 D5)', async () => {
+  it('a pipeline error resets busy — the page stays usable (Docs/49 D5)', async () => {
     await primeUser(false);
     fixture.detectChanges();
     flushList();

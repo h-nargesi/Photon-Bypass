@@ -111,7 +111,7 @@ public class HistoryRepositoryTest : OutSourceLevelServiceInitializer
 
         var now = new DateTime(10000 * (DateTime.Now.Ticks / 10000));
 
-        // saved oldest-first; the read must answer newest-first (Docs/43 D5)
+        // saved oldest-first; the read must answer newest-first (Docs/48 D5)
         var rows = new[]
         {
             NewHistory(user_id!.Value, "OldRow", now.AddDays(-9)),
@@ -259,7 +259,7 @@ public class HistoryRepositoryTest : OutSourceLevelServiceInitializer
 
         try
         {
-            // server paging, newest first (Docs/43 D5): Id desc, 20 of 27
+            // server paging, newest first (Docs/48 D5): Id desc, 20 of 27
             var (page1, total) = await history_repo.GetAllHistory(null, null, "AllH", 1, 20);
             Assert.Equal(rows.Count, total);
             Assert.Equal(20, page1.Count);
@@ -271,7 +271,7 @@ public class HistoryRepositoryTest : OutSourceLevelServiceInitializer
             Assert.Equal(7, page2.Count);
             Assert.True(page2[0].Id < page1[^1].Id);
 
-            // the search matches the description and the value columns (Docs/43 D4)
+            // the search matches the description and the value columns (Docs/48 D4)
             Assert.Single((await history_repo.GetAllHistory(null, null, "uniq-desc-token", 1, 20)).Rows);
             Assert.Single((await history_repo.GetAllHistory(null, null, "uniq-value-token", 1, 20)).Rows);
 

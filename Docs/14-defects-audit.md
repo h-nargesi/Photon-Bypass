@@ -1,6 +1,6 @@
 # Docs/14-defects-audit.md — Defect & performance audit (not in TODO)
 
-> **English summary**: Full audit of implementation bugs, correctness issues, security weaknesses, and performance problems that are **not** listed in `Architecture/TODO.md` or `Docs/12-current-state.md`. Every finding was verified against the actual code and carries a `file:line` reference, a severity, and a fix direction. Items are grouped by severity (C=critical, H=high, M=medium, L=low) and mapped to execution phases (P0–P5) at the end. Checkboxes track fix progress. Date: 1405/07 (2026-10).
+> **English summary**: Full audit of implementation bugs, correctness issues, security weaknesses, and performance problems that are **not** listed in `Archive/TODO.md` or `Docs/12-current-state.md`. Every finding was verified against the actual code and carries a `file:line` reference, a severity, and a fix direction. Items are grouped by severity (C=critical, H=high, M=medium, L=low) and mapped to execution phases (P0–P5) at the end. Checkboxes track fix progress. Date: 1405/07 (2026-10).
 >
 > **فارسی**: گزارش کامل ایرادهای پیاده‌سازی، درستی، امنیت و پرفورمنسی که در TODO نیستند. هر مورد با ارجاع `file:line`، شدت و مسیر اصلاح ثبت شده و در انتهای سند به فازهای اجرایی P0–P5 نگاشت شده است. چک‌باکس‌ها برای پیگیری پیشرفت اصلاح هستند.
 
@@ -308,7 +308,7 @@
 
 ## سوالات باز (پیش از شروع فاز مربوطه تعیین شود)
 
-- ~~**P2**: آیا مسیر `payment-request`/redirect درگاه از قبل طراحی شده یا قرارداد API پرداخت از نو تعریف شود؟~~ **حل شد (۱۴۰۵/۰۷)**: درگاه وجود ندارد؛ پرداخت فقط کارت‌به‌کارت با ثبت رسید است. طراحی کامل: [Docs/15-payment-p2.md](15-payment-p2.md) و `Architecture/peyment-P2.md`.
+- ~~**P2**: آیا مسیر `payment-request`/redirect درگاه از قبل طراحی شده یا قرارداد API پرداخت از نو تعریف شود؟~~ **حل شد (۱۴۰۵/۰۷)**: درگاه وجود ندارد؛ پرداخت فقط کارت‌به‌کارت با ثبت رسید است. طراحی کامل: [Docs/15-payment-p2.md](15-payment-p2.md) و `Archive/peyment-P2.md`.
 - ~~**P3**: برای پسورد پرتال (C6) سیاست rollout مهاجرت هش (force-reset در login بعدی یا dual-hash) چیست؟~~ **حل شد (۱۴۰۵/۰۷)**: سیستم هنوز راه‌اندازی نشده — مهاجرت لازم نیست؛ PBKDF2 مستقیماً جایگزین شد و اسکریپت `Account.sql` (ستون + seed) به‌روزرسانی شد.
 
 ## طرح راستی‌آزمایی عمومی (پس از هر فاز)

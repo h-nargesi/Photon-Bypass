@@ -19,7 +19,7 @@
 
 ## Five external resources (پنج منبع خارجی)
 
-طبق `Architecture/analyse.md:303`:
+طبق `Archive/analyse.md:303`:
 
 | Resource | Purpose | Access mode |
 |---|---|---|

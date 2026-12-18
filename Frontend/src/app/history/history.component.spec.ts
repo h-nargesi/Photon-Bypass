@@ -94,7 +94,7 @@ describe('HistoryComponent', () => {
     },
   };
 
-  /// Mounts the component and lets ngOnInit resolve the identity (Docs/43:
+  /// Mounts the component and lets ngOnInit resolve the identity (Docs/48:
   /// the endpoint choice waits for get-user) before the first data request.
   async function mountUser(admin = false) {
     fixture.detectChanges();
@@ -155,7 +155,7 @@ describe('HistoryComponent', () => {
 
     expect(component.dataSource).toBeDefined();
     expect(component.allMode).toBeFalse();
-    // the user mode shows the issuer column, not the per-row target (Docs/43 D3)
+    // the user mode shows the issuer column, not the per-row target (Docs/48 D3)
     expect(component.displayedColumns).not.toContain('target');
     expect(component.displayedColumns).toContain('issuer');
     expect(component.displayedColumns).toContain('description');
@@ -227,7 +227,7 @@ describe('HistoryComponent', () => {
     expect(component.paged?.totalCount).toBe(2);
     expect(component.paged?.items[0].target).toBe('InactiveUser7');
 
-    // Docs/43 D3: the admin table carries the per-row target column too
+    // Docs/48 D3: the admin table carries the per-row target column too
     expect(component.displayedColumns).toContain('target');
     expect(component.displayedColumns).toContain('issuer');
     expect(component.displayedColumns).toContain('description');

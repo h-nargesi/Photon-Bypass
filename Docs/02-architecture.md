@@ -4,7 +4,7 @@
 
 ## Layered DDD (لایه‌بندی)
 
-بسط `Architecture/structure.md`:
+بسط `Archive/structure.md`:
 
 ```mermaid
 flowchart TB

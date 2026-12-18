@@ -12,7 +12,7 @@ public static class UserManagerHelper
     /// <summary>
     /// D6 (Docs/37): the burst window, mirroring the operator's
     /// <c>limit-speed-open-8to4</c> row in
-    /// <c>Architecture/limitation-14050913-example.rsc</c>.
+    /// <c>Archive/limitation-14050913-example.rsc</c>.
     /// </summary>
     private const string BurstTime = "20s";
 

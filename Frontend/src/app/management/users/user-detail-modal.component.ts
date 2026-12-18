@@ -128,9 +128,9 @@ export class UserDetailModalComponent {
         firstname: ['', [Validators.maxLength(15)]],
         lastname: ['', [Validators.maxLength(15)]],
         // email is no longer unconditionally required — the group validator
-        // mirrors the backend rule «ایمیل یا موبایل» (Docs/43 D4)
+        // mirrors the backend rule «ایمیل یا موبایل» (Docs/49 D4)
         email: ['', [Validators.email]],
-        // the strict backend mobile shape (Docs/43 D1); the exact length the
+        // the strict backend mobile shape (Docs/49 D1); the exact length the
         // pattern enforces makes the old min/max bounds redundant
         mobile: ['', [Validators.pattern(MobileValidators.Pattern)]],
       },
@@ -152,7 +152,7 @@ export class UserDetailModalComponent {
     if (this.form.pristine || previous?.username !== row.username) {
       this.submitted = false;
       this.form.reset(this.profileOf(row));
-      // Docs/43 D3: a stored non-conforming value (migrated data) would keep
+      // Docs/49 D3: a stored non-conforming value (migrated data) would keep
       // the save button disabled with no explanation — touching the controls
       // makes the field feedback visible from the moment the card opens.
       // Touched is not dirty: the canSave gate is unchanged.
@@ -243,7 +243,7 @@ export class UserDetailModalComponent {
   }
 
   /// The CoreUI display state of one profile field (the register pattern,
-  /// Docs/43 D7): `false` paints is-invalid on the input — the CSS that
+  /// Docs/49 D7): `false` paints is-invalid on the input — the CSS that
   /// actually reveals the `<c-form-feedback>` — `true` paints is-valid on
   /// a touched valid non-empty field, undefined stays neutral.
   fieldValid(name: string): boolean | undefined {
@@ -255,13 +255,13 @@ export class UserDetailModalComponent {
   }
 
   /// Blur of the mobile field: the Persian/pasted shape becomes the wire
-  /// shape before save is ever pressed (Docs/43 D1).
+  /// shape before save is ever pressed (Docs/49 D1).
   normalizeMobile(): void {
     MobileValidators.normalizeControl(this.form.controls['mobile']);
   }
 
   /// The email feedback text: the pair rule («ایمیل یا موبایل») when both
-  /// fields are empty, the plain invalid message otherwise (Docs/43 D4).
+  /// fields are empty, the plain invalid message otherwise (Docs/49 D4).
   get emailFeedback(): string {
     return this.form.controls['email'].hasError('emailOrMobile')
       ? TranslationService.translate('global.validations.email-or-mobile')
@@ -284,7 +284,7 @@ export class UserDetailModalComponent {
   save(): void {
     this.submitted = true;
     // a Persian-digit or pasted mobile is normalized before the guard so a
-    // valid number is never silently refused (Docs/43 D1)
+    // valid number is never silently refused (Docs/49 D1)
     this.normalizeMobile();
     if (!this.canSave || !this.row) return;
 
@@ -312,7 +312,7 @@ export class UserDetailModalComponent {
         this.form.markAsPristine();
         this.saved.emit();
       },
-      // Docs/43 D5: a pipeline error must never leave `saving` stuck true —
+      // Docs/49 D5: a pipeline error must never leave `saving` stuck true —
       // the save button guards on it
       error: (error: unknown) => {
         console.error(error);

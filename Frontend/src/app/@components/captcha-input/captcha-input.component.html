@@ -11,7 +11,7 @@
   <img [src]="image" (click)="refresh()" class="captcha-image" alt="captcha"
     [title]="prefix + '.captcha.refresh' | translate" />
 
-  <!-- Docs/43 D7: the input and its feedback share one wrapper so the
+  <!-- Docs/49 D7: the input and its feedback share one wrapper so the
     sibling CSS (.is-invalid ~ .invalid-feedback) applies -->
   <div class="captcha-field">
     <input cFormControl type="text" class="captcha-code-input" autocomplete="off" spellcheck="false"

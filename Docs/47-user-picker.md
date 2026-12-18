@@ -1,4 +1,4 @@
-# 40 — انتخاب کاربر با جستجو (user picker): تصمیمات
+# 47 — انتخاب کاربر با جستجو (user picker): تصمیمات
 
 > **English summary**: Decision record for the searchable panel-user picker. CoreUI ships no
 > autocomplete/typeahead component (`cSelect` is a styled native `<select>`), so the picker is
@@ -145,7 +145,7 @@ HttpTestingController + `API_BASE_URL '/api'` + provideNoopAnimations):
 ### D10 — کامیت‌ها ✅
 
 سه کامیت موضوعی: ① کامپوننت مشترک + spec + کلیدها + `_material.scss` + مستندات
-(Docs/40/38§5/18§4/AGENTS.md)؛ ② مصرف‌کننده‌ی کیف پول؛ ③ فیلدهای owner صفحه کاربران.
+(Docs/47/38§5/18§4/AGENTS.md)؛ ② مصرف‌کننده‌ی کیف پول؛ ③ فیلدهای owner صفحه کاربران.
 
 ## ۳. اجرا
 

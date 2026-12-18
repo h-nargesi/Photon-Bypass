@@ -85,7 +85,7 @@ public class AccountController(
     }
 
     /// <summary>
-    /// Admin all-records listing (Docs/43 D1/D2): every user's rows, server
+    /// Admin all-records listing (Docs/48 D1/D2): every user's rows, server
     /// paged, newest first, with an optional text search. The per-target
     /// history endpoint above is untouched for users and on-behalf targets.
     /// </summary>

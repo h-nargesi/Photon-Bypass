@@ -89,7 +89,7 @@ describe('CaptchaInputComponent', () => {
     expect(input?.getAttribute('placeholder')).toBe('security code');
   });
 
-  it('paints the empty code red after a refused submit (Docs/43 D7)', () => {
+  it('paints the empty code red after a refused submit (Docs/49 D7)', () => {
     const element: HTMLElement = fixture.nativeElement;
     const component = fixture.componentInstance;
 

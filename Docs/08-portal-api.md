@@ -52,7 +52,7 @@
 | POST | `/api/account/edit-user` | `?target` + body `EditUserModel` | `AccountController.EditUser` | Y | ویرایش اطلاعات target (نام/نام‌خانوادگی/ایمیل/موبایل؛ حداقل یکی از ایمیل/موبایل؛ تغییر ایمیل/موبایل فلگ تأیید آن را بازنشانی می‌کند؛ target باید فعال باشد؛ تکراری → 409). **IDEAS 5 D8**: ویرایش توسط دیگری (`actor ≠ target`) یک ردیف History روی target می‌نویسد (`Category=Action`, `Title=مدیریت`); مسیر self بدون History. مصرف‌کننده‌ی جدید: کارت کاربر در `/users` (همان endpoint، بدون endpoint جدید). |
 | POST | `/api/account/change-pass` | body `ChangePasswordRequest` | `AccountController.ChangePassword` | Y | تغییر پسورد لاگین (بر اساس کاربر جاری). |
 | GET | `/api/account/history` | `?target` + query `HistoryRequest` | `AccountController.GetHistory` | Y | تاریخچه‌ی target. |
-| GET | `/api/account/history/all` | query `HistoryRequest` + `?page=1` + `?search` | `AccountController.GetAllHistory` | Y | **Admin-only (Docs/43 D1/D2)**: همه‌ی رکوردها، newest-first و صفحه‌بندی سرور (`PagedResult<HistoryModel>`، اندازه ۲۰)؛ search = LIKE روی Title/Description/Value + نام کاربر target؛ هر ردیف `target`/`issuer` خودش را حمل می‌کند؛ ردیف کاربر deactivated شامل است؛ غیر-ادمین → 403. |
+| GET | `/api/account/history/all` | query `HistoryRequest` + `?page=1` + `?search` | `AccountController.GetAllHistory` | Y | **Admin-only (Docs/48 D1/D2)**: همه‌ی رکوردها، newest-first و صفحه‌بندی سرور (`PagedResult<HistoryModel>`، اندازه ۲۰)؛ search = LIKE روی Title/Description/Value + نام کاربر target؛ هر ردیف `target`/`issuer` خودش را حمل می‌کند؛ ردیف کاربر deactivated شامل است؛ غیر-ادمین → 403. |
 | GET | `/api/vpn/accounts` | `?target` | `VpnController.GetAccounts` | Y | لیست اکانت‌های VPN کاربر (یا زیرمجموعه) — سوییچر اکانت (Docs/22 §5)؛ **همهٔ وضعیت‌ها شامل Deactivated — هدفِ تمدیدِ احیا، Docs/31 D1**؛ هر ردیف `realmName` + `realmTitle` + `planExhausted` (وضعیت مشتق «اتمام پلن»، Docs/31 D2) دارد و UI فقط `realmTitle` را نشان می‌دهد (Docs/24 D6). |
 | POST | `/api/vpn/change-ovpn` | body `ChangeOvpnRequest` (`AccountId`) | `VpnController.ChangeOvpnPassword` | Y | تغییر پسورد/چرخش UUID اکانت VPN؛ نیازمند تأیید پسورد اکانت. |
 | GET | `/api/vpn/send-cert-email` | `?accountId` | `VpnController.SendCertEmail` | Y | ایمیل کانفیگ/گواهی به مالک اکانت. |
@@ -142,7 +142,7 @@
 - `EditUserModel` (`Domain/Account/Model/FullUserModel.cs`) — `Firstname`, `Lastname`, `Email`, `Mobile` و …
 - `CreateUserModel` (`Application/Account/Model/`) و مدل‌های `Application/Management/Model/`: `SaveServerModel`، `SetServerConfigModel`، `SetServerSshKeyModel`، `TestServerConnectionModel`، `SaveRealmModel`، مدل‌های گروه کاربر.
 
-## Differences vs `Architecture/analyse.md`
+## Differences vs `Archive/analyse.md`
 
 مستند قدیمی `analyse.md` (نوشته‌شده قبل از پیاده‌سازی نهایی) با پیاده‌سازی فعلی این تفاوت‌ها را دارد:
 

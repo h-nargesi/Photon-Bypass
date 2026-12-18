@@ -43,7 +43,7 @@
                             <td mat-cell *matCellDef="let row"> {{ row.eventTimeTitle }} </td>
                         </ng-container>
 
-                        <!-- Target Column (admin all-records mode: the row's own user, Docs/43 D3) -->
+                        <!-- Target Column (admin all-records mode: the row's own user, Docs/48 D3) -->
                         <ng-container matColumnDef="target">
                             <th mat-header-cell *matHeaderCellDef mat-sort-header>
                                 {{ "history.columns.target" | translate }}
@@ -51,7 +51,7 @@
                             <td mat-cell *matCellDef="let row" class="ltr"> {{ row.target }} </td>
                         </ng-container>
 
-                        <!-- Issuer Column (who performed the event; null = system, Docs/43 D3) -->
+                        <!-- Issuer Column (who performed the event; null = system, Docs/48 D3) -->
                         <ng-container matColumnDef="issuer">
                             <th mat-header-cell *matHeaderCellDef mat-sort-header>
                                 {{ "history.columns.issuer" | translate }}
@@ -75,7 +75,7 @@
                             <td mat-cell *matCellDef="let row"> {{ row.title }} </td>
                         </ng-container>
 
-                        <!-- Description Column (Docs/43 D6) -->
+                        <!-- Description Column (Docs/48 D6) -->
                         <ng-container matColumnDef="description">
                             <th mat-header-cell *matHeaderCellDef mat-sort-header>
                                 {{ "history.columns.description" | translate }}
@@ -105,7 +105,7 @@
                     </table>
 
                     @if (allMode) {
-                        <!-- server paging of the all-records listing (Docs/43 D5) -->
+                        <!-- server paging of the all-records listing (Docs/48 D5) -->
                         <mat-paginator [length]="paged?.totalCount ?? 0" [pageIndex]="page - 1"
                             [pageSize]="paged?.pageSize ?? pageSize" [pageSizeOptions]="[pageSize]"
                             [showFirstLastButtons]="true" (page)="onPage($event)">

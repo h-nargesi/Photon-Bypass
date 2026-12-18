@@ -8,7 +8,7 @@ public interface IHistoryRepository : IEditableRepository<HistoryEntity>
     Task<List<HistoryEntity>> GetHistory(int user_id, DateTime? from, DateTime? to);
 
     /// <summary>
-    /// Admin all-records listing (Docs/43 D1/D5): every user's rows, newest
+    /// Admin all-records listing (Docs/48 D1/D5): every user's rows, newest
     /// first, server-paged like the wallet history. The optional search
     /// matches Title/Description/Value or the target user's username.
     /// </summary>

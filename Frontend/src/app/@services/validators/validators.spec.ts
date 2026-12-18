@@ -67,7 +67,7 @@ describe('PasswordValidators', () => {
   });
 });
 
-describe('MobileValidators (Docs/43)', () => {
+describe('MobileValidators (Docs/49)', () => {
   describe('Pattern — the backend mobile CHECK', () => {
     const pattern = new RegExp(`^(?:${MobileValidators.Pattern})$`);
 

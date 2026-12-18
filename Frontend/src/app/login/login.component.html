@@ -45,7 +45,7 @@
                 <!-- CAPTCHA (adaptive: after a 428) -->
                 @if (captcha_required) {
                   <div class="mb-4">
-                    <!-- Docs/43 D7: the empty-code feedback renders inside
+                    <!-- Docs/49 D7: the empty-code feedback renders inside
                       the component, beside its input -->
                     <app-captcha-input #captcha prefix="login" [submitted]="isValidated" />
                   </div>

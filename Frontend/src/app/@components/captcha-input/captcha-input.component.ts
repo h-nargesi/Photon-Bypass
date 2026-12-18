@@ -55,7 +55,7 @@ export class CaptchaInputComponent implements OnInit {
    * feedback lives here — beside the input itself — because CoreUI's
    * `.is-invalid ~ .invalid-feedback` CSS only applies to siblings of
    * the input, never to elements beside this component's host
-   * (Docs/43 D7).
+   * (Docs/49 D7).
    */
   @Input() submitted = false;
 

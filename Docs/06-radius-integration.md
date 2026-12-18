@@ -4,7 +4,7 @@
 
 ## The problem (مسئله)
 
-طبق `Architecture/analyse.md:308`:
+طبق `Archive/analyse.md:308`:
 - **خواندن** وضعیت کاربر از **دیتابیس ردیوس (rad-db)** انجام می‌شود.
 - **نوشتن** (ثبت/غیرفعال/بستن کانکشن/تغییر پسورد) از طریق **Web API ردیوس (rad-api)** انجام می‌شود.
 
@@ -134,4 +134,4 @@ sequenceDiagram
 ## Current gaps (نیمه‌کاره‌ها)
 
 - `SetOVpnCertificate` در `MikrotikDirectService` فعلاً `NotImplementedException` پرتاب می‌کند (`Docs/12`).
-- خواندن/نوشتن ردیوس برای برخی صفحات هنوز در حال تکمیل است — مرجع صفحه‌به‌صفحه در `Architecture/analyse.md:314-365`.
+- خواندن/نوشتن ردیوس برای برخی صفحات هنوز در حال تکمیل است — مرجع صفحه‌به‌صفحه در `Archive/analyse.md:314-365`.

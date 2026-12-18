@@ -336,7 +336,7 @@ public class SyncUserActiveInactiveRemoveTest : OutSourceLevelServiceInitializer
         };
 
         // base 4 / burst 8: the shape of the operator's limit-speed-open-8to4
-        // row in Architecture/limitation-14050913-example.rsc (Docs/37 D6)
+        // row in Archive/limitation-14050913-example.rsc (Docs/37 D6)
         var renewal = new RenewalEntity
         {
             SimultaneousUser = 1,
