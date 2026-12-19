@@ -1,7 +1,7 @@
 # 49 — اعتبارسنجی موبایل/ایمیل فرم‌ها + رفع ردِ بی‌صدای ثبت/ویرایش کاربر: تصمیمات
 
 > **English summary**: Decision record for the shared mobile/email form validation and the
-> silent-refusal fix of the user create/edit flows (root TODO.md:29). D1: one shared
+> silent-refusal fix of the user create/edit flows (`Archive/todo-done.md` — «ویرایش و ثبت کاربر جدید انجام نمی‌شود»). D1: one shared
 > `MobileValidators` — the client validates the **same strict backend pattern**
 > `^(\+\d{2}|0)\d{10}$` (`AccountBusiness.MobileNumberPattern`) and normalizes
 > Persian (U+06F0..) / Arabic-Indic (U+0660..) digits and pasted separators to ASCII
@@ -49,7 +49,7 @@
 > change. Implemented 2026-12-11 on the `glow-piper` worktree (D6 in the same
 > day's second session); D7 on 2026-12-12.
 
-منبع: `TODO.md` ردیف ۲۹ («ویرایش و ثبت کاربر جدید انجام نمی‌شود! … هیچ درخواستی به بک
+منبع: قلمِ «ویرایش و ثبت کاربر جدید انجام نمی‌شود» در `Archive/todo-done.md` («… هیچ درخواستی به بک
 ارسال نمی‌شود» — ثبت ۲۰۲۶-۱۲-۱۱) + ردیف ۵۹ (اعتبارسنجی فرمت‌ها هنگام ورود در ثبت‌نام) +
 گزارش دوم همان روز (نشت ویرایش ذخیره‌نشده به کارت کاربر دیگر بعد از بستن/بازکردن — D6) +
 گزارش سوم (۲۰۲۶-۱۲-۱۲: «رفع شده بود … این خطا در مدال کاربر جدید هم هست» — D7). تحلیل ریشه و
@@ -94,7 +94,7 @@
 
 input-group موبایل مودال «کاربر جدید» `has-validation` و `<c-form-feedback>` گرفت
 (برابری با username/password/email) و پیام اختصاصی `global.validations.mobile`. حالا
-هر رد شدن، متن قرمزِ خودش را دارد؛ این رگرسیون‌تستِ اصلیِ TODO:29 است
+هر رد شدن، متن قرمزِ خودش را دارد؛ این رگرسیون‌تستِ اصلیِ قلم ثبت/ویرایش کاربر در `Archive/todo-done.md` است
 (`users.component.spec.ts`).
 
 ### D3 — کارت ویرایش: دکمهٔ disabled می‌ماند، feedback از لحظهٔ باز شدن ✅

@@ -123,6 +123,5 @@ resolved, so their land dates precede their numbers.
 ## Related material outside `Docs/`
 
 - `Archive/` — the frozen legacy notes (the former Architecture folder, moved 2026-12-18): the original DDD layer sketch (`structure.md`), the page-by-page external-resource analysis (`analyse.md`), the original backlog (`TODO.md` — frozen; its open items moved to the root `TODO.md`, the completed items of that root file to `Archive/todo-done.md`) and the first P2 payment note (`peyment-P2.md`). Read for provenance only.
-- `Archive/temp-plan/` — two session plans whose decision records are Docs/40 and Docs/42; frozen.
 - `TODO.md`, `IDEAS.md`, `README.md` — the owner's Persian backlog, ideas and original feature list.
 - `Database/LocalDatabase/README.md` — the SQL install set, run order and guarded data migrations.

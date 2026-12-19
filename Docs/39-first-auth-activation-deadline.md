@@ -4,8 +4,9 @@
 > time window starts at the user's **first successful authentication** (`starts-when=first-auth`).
 > The activation-**deadline** interpretation was chosen over an unbounded window: the settlement
 > writes the deadline as the renewal's initial `ExpirationDate` (D1), RouterOS enforces the real
-> window, and the hourly job corrects the date once from the router's `user-profile.end-time`
-> (D7 — a second writer to the D16 column). A never-activated account rides the existing
+> window, and the hourly job corrects the date once (D7 — a second writer to the D16 column;
+> D13 — the matching renewal assignment's `end-time`, else the earliest persisted
+> post-purchase `TrafficData.StartSession`, never `PlanState.LastConnectTime`). A never-activated account rides the existing
 > abandonment lifecycle with **no new enforcement code** (D6). The flag lives on the plan
 > (`PricingPlan.StartsOnFirstAuth` + `ActivationDeadlineDays`) and travels the established
 > quote-snapshot pipeline; the UM profile name gets an `-fa` suffix (D4); x-ui refuses the flag

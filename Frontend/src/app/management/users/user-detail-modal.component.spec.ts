@@ -249,7 +249,7 @@ describe('UserDetailModalComponent (IDEAS 5 D7 — the user card)', () => {
     http.expectNone(req => req.method === 'POST');
   });
 
-  // --- Docs/49: the silent-refusal fix of TODO.md:29 ---
+  // --- Docs/49: the silent-refusal fix of Archive/todo-done.md — «ویرایش و ثبت کاربر جدید انجام نمی‌شود» ---
 
   it('a stored non-conforming mobile shows its feedback on open and keeps save disabled (Docs/49 D3)', () => {
     open(row({ mobile: '+98 912 345' }));

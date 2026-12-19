@@ -1,15 +1,18 @@
 # 43 — همگام‌سازی لحظه‌ای مصرف اکانت: تصمیمات
 
 > **English summary**: Decision record for the on-demand (instant) usage sync of one VPN
-> account, closing `TODO.md` lines 5 and 6–10 (session 2026-12-08). Lines 6–9 are **not a
+> account, closing the completed items in `Archive/todo-done.md` — «بروز رسانی وضعیت اکنتها»
+> and «در زمان تمدید xui هم مقدار حجم اضافه شد و هم مقدار حجم استفاده شده ریست شد»
+> (session 2026-12-08). The stacking item is **not a
 > defect**: the x-ui renewal push of the stacked quota **together with** the client-counter
 > reset is the enforcement protocol (Docs/17 D12/D13/D16) — `(total = R + S, used = 0)` and
 > `(total = T + S, used = U)` encode the same allowance, and the usage is deducted exactly
 > once, in `StackRemainingTraffic`. The real gap is the **staleness of that stacking input**:
-> it is only as fresh as the last successful worker poll. Line 10 is therefore executed as
+> it is only as fresh as the last successful worker poll. The nested "check account state
+> before applying" note is therefore executed as
 > "sync the account's usage right before the remaining is read" — **no behavioral branch**
 > (D1): with a fresh input an exhausted plan clamps to zero + the new share and a plan with
-> a remainder becomes R + S by itself. Line 5 becomes an explicit «به‌روزرسانی مصرف» button
+> a remainder becomes R + S by itself. The refresh item becomes an explicit «به‌روزرسانی مصرف» button
 > in the dashboard's plan card for the selected account only, never an automatic call on
 > page load (D2). Scope is x-ui only; User Manager and RadiusDesk stub the ability (D3) and
 > stay on the hourly sync. Architecture (D4): the ability is declared on the existing keyed
@@ -23,12 +26,12 @@
 > becomes "the `XuiTrafficSync` core with two callers" (D7). The settlement is fail-closed
 > (D8); the dashboard endpoint is `POST /api/plan/refresh-plan-state` (D9).
 
-منبع: `TODO.md` خطوط ۵ و ۶–۱۰ (جلسه ۲۰۲۶-۱۲-۰۸). سند اجرا: plan
+منبع: قلم‌های «بروز رسانی وضعیت اکنتها» و «در زمان تمدید xui هم مقدار حجم اضافه شد…» در `Archive/todo-done.md` (جلسه ۲۰۲۶-۱۲-۰۸). سند اجرا: plan
 `.kilo/plans/1796478090640-on-demand-traffic-sync.md`. پیاده‌سازی: ۲۰۲۶-۱۲-۰۸.
 
 ## ۱. زمینه — چرا
 
-**نظر ثبت‌شده (TODO.md:6):** «در زمان تمدید xui هم مقدار حجم اضافه شد و هم مقدار حجم
+**نظر ثبت‌شده (قلم تمدید xui در `Archive/todo-done.md`):** «در زمان تمدید xui هم مقدار حجم اضافه شد و هم مقدار حجم
 استفاده‌شده ریست شد. باید یکی از این دو انجام شود.»
 
 **نقد:** x-ui سهمیه را فقط با جفت `(total, used)` تجمعیِ خودش می‌سنجد و API برای
@@ -45,7 +48,7 @@
 `StackRemainingTraffic` انجام می‌شود. اگر پیشنهادِ «یکی از این دو» لفظاً اجرا شود
 «پوش بدون ریست» به مشتری ۶۰G کم می‌دهد (کسر مضاعف) و «ریست بدون پوش تجمعی» دقیقاً همان
 دوبخشیدنِ سهمیه‌ی مصرف‌شده است که Docs/17 D16 برای بستنش نوشته شد. هر دو سناریوی
-TODO.md:8–9 همین امروز با حساب انباشت ارضا می‌شوند (`RenewalStackingTest`).
+زیرقلم‌های همان قلم تمدید xui در `Archive/todo-done.md` همین امروز با حساب انباشت ارضا می‌شوند (`RenewalStackingTest`).
 
 **شکاف واقعی:** ورودیِ انباشت فقط تا آخرین poll موفق کارگر تازه است
 (`XuiTrafficOptions.IntervalSeconds`، پیش‌فرض ۳۰۰ ثانیه؛ بی‌کران هنگام شکست کارگر).

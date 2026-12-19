@@ -325,7 +325,7 @@ describe('UsersComponent (Docs/20 phase 6)', () => {
     );
   });
 
-  // --- Docs/49: the silent-refusal fix of TODO.md:29 ---
+  // --- Docs/49: the silent-refusal fix of Archive/todo-done.md — «ویرایش و ثبت کاربر جدید انجام نمی‌شود» ---
 
   it('a non-conforming mobile refuses the submit with visible feedback and never posts (Docs/49 D2)', async () => {
     await primeUser(false);
