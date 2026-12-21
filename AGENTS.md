@@ -296,6 +296,7 @@ Full reading order and per-file purpose is in [Docs/00-index.md](Docs/00-index.m
 - [Docs/47-user-picker.md](Docs/47-user-picker.md) — searchable panel-user picker. Implemented 2026-12-06; open: the visual dev-run check.
 - [Docs/48-history-admin-all-records.md](Docs/48-history-admin-all-records.md) — history page: description column, admin all-records endpoint. Implemented 2026-12-09.
 - [Docs/49-form-validation-feedback.md](Docs/49-form-validation-feedback.md) — shared `MobileValidators` and visible field feedback. Implemented 2026-12-11 (D7 on 2026-12-12).
+- [Docs/50-sequential-renewal.md](Docs/50-sequential-renewal.md) — sequential renewal: one plan model for Radius and x-ui, `PlanState` consumer classification. Spec 2026-12-21; not implemented.
 
 ---
 
@@ -321,5 +322,6 @@ The platform is functional for the customer-facing flow. The operational detail 
 - **CoreUI theme unification** — closed 2026-12-06 (Docs/38). See Docs/12.
 - **First-auth renewal** — implemented 2026-12-05; read-back rule is Docs/39 D13. See Docs/12.
 - **On-demand usage sync** — implemented 2026-12-08 (Docs/43); open: User Manager refresh (`TODO.md`). See Docs/12.
+- **Sequential renewal** — spec 2026-12-21 (Docs/50); not implemented, three current-code defects listed there. See Docs/12.
 
 See [Docs/12-current-state.md](Docs/12-current-state.md) for the full list and where to start for each, and the live `TODO.md` for the open backlog.
