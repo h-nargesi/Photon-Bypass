@@ -1,7 +1,7 @@
 ﻿
 Microsoft Visual Studio Solution File, Format Version 12.00
-# Visual Studio Version 17
-VisualStudioVersion = 17.13.35806.99
+# Visual Studio Version 18
+VisualStudioVersion = 18.14.12515.351 insiders
 MinimumVisualStudioVersion = 10.0.40219.1
 Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "Portal", "Portal\Portal.csproj", "{DE9F87E0-A4C9-4F3C-BD57-08BE895B88D4}"
 EndProject
@@ -38,6 +38,8 @@ EndProject
 Project("{2150E333-8FDC-42A3-9474-1A3956D46DE8}") = "Tools", "Tools", "{07C2787E-EAC7-C090-1BA3-A61EC2A24D84}"
 EndProject
 Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "DeployCli", "Tools\DeployCli\DeployCli.csproj", "{4E28C8AD-4026-427C-BF30-F82213681F59}"
+EndProject
+Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "CalculatorTest", "CalculatorTest\CalculatorTest.csproj", "{B45B2882-29E5-4C53-9A2B-857851D9C9F5}"
 EndProject
 Global
 	GlobalSection(SolutionConfigurationPlatforms) = preSolution
@@ -241,6 +243,18 @@ Global
 		{4E28C8AD-4026-427C-BF30-F82213681F59}.Release|x64.Build.0 = Release|Any CPU
 		{4E28C8AD-4026-427C-BF30-F82213681F59}.Release|x86.ActiveCfg = Release|Any CPU
 		{4E28C8AD-4026-427C-BF30-F82213681F59}.Release|x86.Build.0 = Release|Any CPU
+		{B45B2882-29E5-4C53-9A2B-857851D9C9F5}.Debug|Any CPU.ActiveCfg = Debug|Any CPU
+		{B45B2882-29E5-4C53-9A2B-857851D9C9F5}.Debug|Any CPU.Build.0 = Debug|Any CPU
+		{B45B2882-29E5-4C53-9A2B-857851D9C9F5}.Debug|x64.ActiveCfg = Debug|Any CPU
+		{B45B2882-29E5-4C53-9A2B-857851D9C9F5}.Debug|x64.Build.0 = Debug|Any CPU
+		{B45B2882-29E5-4C53-9A2B-857851D9C9F5}.Debug|x86.ActiveCfg = Debug|Any CPU
+		{B45B2882-29E5-4C53-9A2B-857851D9C9F5}.Debug|x86.Build.0 = Debug|Any CPU
+		{B45B2882-29E5-4C53-9A2B-857851D9C9F5}.Release|Any CPU.ActiveCfg = Release|Any CPU
+		{B45B2882-29E5-4C53-9A2B-857851D9C9F5}.Release|Any CPU.Build.0 = Release|Any CPU
+		{B45B2882-29E5-4C53-9A2B-857851D9C9F5}.Release|x64.ActiveCfg = Release|Any CPU
+		{B45B2882-29E5-4C53-9A2B-857851D9C9F5}.Release|x64.Build.0 = Release|Any CPU
+		{B45B2882-29E5-4C53-9A2B-857851D9C9F5}.Release|x86.ActiveCfg = Release|Any CPU
+		{B45B2882-29E5-4C53-9A2B-857851D9C9F5}.Release|x86.Build.0 = Release|Any CPU
 	EndGlobalSection
 	GlobalSection(SolutionProperties) = preSolution
 		HideSolutionNode = FALSE
@@ -249,6 +263,7 @@ Global
 		{D870F486-61AE-0F73-0E08-9EBD9B3C348D} = {02EA681E-C7D8-13C7-8484-4AC65E1B71E8}
 		{F40310EE-3A2F-A9D7-9813-B53FEFCA9521} = {02EA681E-C7D8-13C7-8484-4AC65E1B71E8}
 		{4E28C8AD-4026-427C-BF30-F82213681F59} = {07C2787E-EAC7-C090-1BA3-A61EC2A24D84}
+		{B45B2882-29E5-4C53-9A2B-857851D9C9F5} = {07C2787E-EAC7-C090-1BA3-A61EC2A24D84}
 	EndGlobalSection
 	GlobalSection(ExtensibilityGlobals) = postSolution
 		SolutionGuid = {656EE940-A1F6-437F-B1D7-FDFC798556C7}
