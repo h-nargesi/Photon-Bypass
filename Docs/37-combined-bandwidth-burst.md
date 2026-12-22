@@ -27,6 +27,8 @@
 - **D6 — ثابت‌های آداپتور.** `burst-threshold = پایه` و `burst-time = 20s`، عین الگوی `limit-speed-open-8to4` در `Archive/limitation-14050913-example.rsc` (تطبیق خروجی واقعی روترِ تست در §۶). قابل‌تنظیم‌کردنشان عمداً بیرون دامنه است.
 - **D7 — ظرفیت روی پایه می‌ماند.** `GetPlanDemand` و `CK`های ظرفیت (Docs/24 D9) پایه را می‌بینند؛ burst گذرا است و پنجره‌ی ۲۰ ثانیه‌ای آن بخشی از تقاضای پایدار نیست.
 - **D8 — ورودی وضعیت.** `PlanCalcInput.StateBandwidthBurst` برای تقارن با `StateBandwidth` اضافه شد و `PlanPurchase` آن را از plan state می‌خواند — محاسبه‌گر پلن بعدی می‌تواند burst جاریِ اکانت را ببیند. ورودی burst از کاربر **وجود ندارد**.
+
+> **Planned amendment by [Docs/50](50-sequential-renewal.md) D6/D12 — not implemented:** the D3 profile name gains a `-u{n}` connection segment with `override-shared-users` on the profile (e.g. `profile-u3-tr50G-ex30d-sp4M-fa`); D8's `StateBandwidthBurst` leaves the calculator input together with the other `State*` inputs.
 - **D9 — مقادیر seed سیمرغ** (repo جدا `panel-data`، ۲۰۲۶-۱۲-۰۴ با مالک): ترافیکی `BandwidthBurst = null`؛ ماهانه `Bandwidth = 4, BandwidthBurst = 8` (الگوی open-8to4، قیمت دست نمی‌خزد)؛ باندی ۸/۱۶ استاتیک بدون burst.
 - **D10 — سند تصمیم:** همین فایل، `Docs/37`. شمارهٔ ۳۶ هنگام merge با develop به سند محورهای فرم تمدید (`Docs/36-renewal-axis-ui`) رسید.
 

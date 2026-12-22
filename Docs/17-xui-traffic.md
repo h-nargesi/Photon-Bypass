@@ -89,6 +89,8 @@ reset در تمدید = بخشی از پروتکل enforcement (D13)، نه به
 
 ### D16 — انباشته واقعی پلن‌ها در x-ui ✅ (تأیید مالک 2026-10-۱۸؛ اصلاح D13/D14)
 
+> **Planned amendment by [Docs/50](50-sequential-renewal.md) D1/D2/D7/D10 — not implemented:** the merged stacking is replaced by sequential grants (a grant ends on its first exhausted axis, the other axis is forfeited) pushed to x-ui as a lookahead run with reducing corrections; item 3 (moving the remainder on a realm switch) becomes obsolete because the re-pick happens only when nothing is left. The merged policy also has an unbounded-expiry defect (Docs/50 §1).
+
 مشکل بند ۳ §۵ (stack شدن renewalها در برابر reset هر بار — سهمیه‌ی مصرف‌شده با هر تمدید دوباره بخشیده می‌شد) برای x-ui بسته شد:
 
 1. **زمان انباشته:** انقضای جدید = `max(الان، انقضای فعلی) + روزهای جدید`؛ تمدید بعد از انقضا → `الان + روزها`. ویو همین معنا را نمایش می‌دهد.

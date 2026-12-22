@@ -1,10 +1,12 @@
 # 50 — Sequential renewal: one plan model for Radius and x-ui
 
-> **خلاصه**: سند تصمیم معماری تمدید ترتیبی برای هر دو نوع سرور (Radius و x-ui)؛ تصمیم‌های مالک، طبقه‌بندی مصرف‌کنندگان `PlanState`، ایرادهای یافت‌شده، پرسش‌های باز و فازبندی. هنوز پیاده نشده است.
+> **خلاصه**: سند تصمیم معماری تمدید ترتیبی برای هر دو نوع سرور (Radius و x-ui)؛ همه‌ی تصمیم‌های مالک (D1 تا D13)، طبقه‌بندی مصرف‌کنندگان `PlanState`، ایرادهای یافت‌شده و فازبندی. پرسش ۹ به جلسه‌ی مالی موکول شده و هنوز چیزی پیاده نشده است.
 
-Status: **Spec — not implemented.** Decisions D1–D3 were taken by the owner on 2026-12-21;
-everything in §6 is open. The design comes from the 2026-12-20 architecture session
-(summarized in the root `planstate.md`).
+Status: **Spec — decisions closed (Q9 deferred to a finance session); not implemented.**
+D1–D3 were taken by the owner on 2026-12-21, D4–D13 on 2026-12-21/22. The design comes from the
+2026-12-20 architecture session (summarized in the root `planstate.md`). Until the code lands,
+`AGENTS.md` and the earlier decision records describe the current behaviour; each record this
+document will amend carries a forward pointer.
 
 ## 1. Context
 
@@ -12,17 +14,17 @@ The two data-plane families model a plan in fundamentally different ways:
 
 | Axis | Radius (User Manager / RadiusDesk) | x-ui |
 |---|---|---|
-| State model | Queue: one profile record per renewal on the server | One current state per client |
-| Stacking | The server queues profiles; the next starts when the previous ends | No queue; the panel must merge |
+| State model | One profile record per renewal on the server | One current state per client |
+| Stacking | Unverified whether the router queues assigned profiles (D8 probe) | No queue; the panel must merge |
 | Usage accounting | Append-only sessions with start/stop | One resettable cumulative counter |
 | History on the server | Kept, can be read back | None; lost unless the panel records it |
 | Manual edits | Drift, reconcilable | Can destroy the usage truth (reset, restore, rebuild) |
-| First-auth start | Native (`starts-when=first-auth`) | Not supported in this project (Docs/39 D9) |
-| Bandwidth / burst | Native (profile limitation) | Weak or absent |
-| Concurrent users | `shared-users` / `Simultaneous-Use` | `limitIp` (approximate) |
+| First-auth start | `starts-when=first-auth`, but it never starts on 7.20.6 (Docs/39 D10) | Refused in this project (Docs/39 D9) |
+| Bandwidth / burst | Native (profile limitation) | Not enforced |
+| Concurrent users | `shared-users`, or per profile with `override-shared-users` | `limitIp` (approximate) |
 
-The core difference: **Radius keeps a queue, x-ui keeps a state.** Today the system applies
-neither policy consistently:
+The core difference: **Radius keeps a record per renewal, x-ui keeps one state.** Today the
+system applies neither policy consistently:
 
 - **The database merges time.** The settlement computes `Renewal.ExpirationDate` as
   `LaterOf(now, current_expiry) + days` (`PlanApplication` settlement, Docs/17 D16).
@@ -31,14 +33,35 @@ neither policy consistently:
   expired renewal stays available.
 - **x-ui merges both axes.** The push is `total = CumulativeTrafficLeft`,
   `expiry = ExpirationDate` (Docs/17 D16).
-- **User Manager is natively sequential, but only partly.** Every renewal is assigned as its
-  own `user-profile` row (`AccountRadiusSyncUserManagerService.SyncUserAndActive` →
-  `AssignUserProfile`), and the router runs them in order. But `shared-users` is a user
-  attribute (`CheckUser(account, renewal.SimultaneousUser)`), so the connection limit of the
-  latest purchase applies immediately, not when its profile starts.
+- **User Manager is per renewal, but only partly.** Every renewal is assigned as its own
+  `user-profile` row (`AccountRadiusSyncUserManagerService.SyncUserAndActive` →
+  `AssignUserProfile`). Whether the router then runs assigned profiles one after another, or
+  starts each one at assignment, has **never been probed** in this project; the only verified
+  fact is that a first-auth profile stays `waiting` / `not-yet-running` on 7.20.6 even after a
+  full session (Docs/39 D10). `shared-users` is a user attribute
+  (`CheckUser(account, renewal.SimultaneousUser)`), so the connection limit of the latest
+  purchase applies immediately, not when its profile starts.
 
 For a combined (time + traffic) plan, the date the panel shows and the date User Manager
 enforces therefore differ, and the same purchase behaves differently on the two families.
+
+### The unbounded-expiry defect of the merged policy
+
+This is a production defect today and one of the motivations for D2. The settlement stacks time
+and traffic independently (`LaterOf(now, expiry) + days` plus `StackRemainingTraffic`), and x-ui
+enforces that sum (Docs/17 D16).
+
+- **Example:** buy 40 GB / 60 d; at day 15, 35 GB is used; buy the same plan again. The new
+  state is 45 GB / 105 d. Repeating it adds about 45 days per cycle, without bound.
+- **The same sequence under D2:** grant 1 ends when its 40 GB runs out (around day 17), and its
+  remaining 43 days are forfeited. Grant 2 starts then and ends by day 77 at the latest. Expiry
+  can never exceed the current grant's start plus the queued grants' days, and D9 caps the queue.
+- **On x-ui (D7):** the lookahead push sends 45 GB with an expiry of day 120; the
+  traffic-boundary correction pulls the expiry back to day 77 at the next poll.
+- **Not only x-ui:** `Renewal.ExpirationDate` is merged in the database for every plane, so the
+  finish warning and the abandonment job read the inflated date as well.
+- **Owner decision (2026-12-22):** no interim fix on the current code. The defect is closed by
+  the sequential implementation (D2, D7).
 
 ## 2. Decisions
 
@@ -47,14 +70,14 @@ enforces therefore differ, and the same purchase behaves differently on the two 
 Every data plane follows one domain policy: each purchase (a **grant**) starts when the
 previous grant ends. Per-grant limits, first-auth and bandwidth stay separate. The merged view
 (sum of remaining) is a projection that can always be derived from the sequential model; the
-reverse is not possible. The policy lives in the domain, never in an adapter.
+reverse is not possible. The policy lives in the domain, never in an adapter. Storage is always
+one row per purchase, each with its own payment record.
 
 ### D2 — A grant ends on its first exhausted axis; the other axis is forfeited
 
 A combined grant ends when either its time or its traffic is exhausted, whichever comes first.
 The remainder of the other axis is forfeited and does **not** carry over to the next grant.
-This matches User Manager's native profile behaviour. An unlimited (NULL) axis never ends a
-grant.
+An unlimited (NULL) axis never ends a grant.
 
 Example: 10 days and 0 GB are left, and a 30-day / 50 GB plan is bought. The current grant has
 already ended by traffic, so the new grant starts now and runs 30 days (the merged policy would
@@ -69,8 +92,131 @@ have given 40 days).
 - The end date of the whole queue is an **upper bound**, not a fixed date: a grant that ends
   early by traffic starts the next one early. It is displayed as such («حداکثر تا …»).
 
-Showing only the merged state would repeat today's problem: the customer cannot tell which
-limits (connections, bandwidth) apply right now.
+### D4 — No fully unlimited grant
+
+A grant with neither a time nor a traffic limit would never end, so nothing queued behind it
+could start. `PriceCalculator.EnsureValid` rejects a quote with
+`Days == null && TrafficBytes == null` («خروجی محاسبه‌گر پلن نامعتبر است»). The admin plan save
+and the calculator tester inherit the check through the same path. Production has no such rows,
+so no data clean-up is needed.
+
+### D5 — Grants are immutable; cancellation with refund
+
+- **Changing a plan** (connections or any other axis) means cancel and buy again. Both the
+  current grant and the queued grants can be cancelled.
+- **Refund amount.** A queued grant is refunded in full. The current grant is refunded for its
+  unused share. Both are based on the amount actually paid (read through `Renewal.WalletDebit`),
+  never on today's price.
+- **Proration basis.** A new plan setting `RefundBasis` chosen by the admin: `Time` (used time /
+  total time), `Traffic` (used traffic / total traffic) or `Max` (the larger of the two used
+  fractions). It is snapshotted on the invoice quote like `StartsOnFirstAuth`, so a later plan
+  edit never changes the refund of an earlier purchase. If the basis axis is unlimited for that
+  grant, the other axis is used.
+- **Destination.** The refund is a wallet credit to **the payer of that grant**, not to the
+  actor who cancels (a manager who paid for a dependent gets the money back). When the payer is
+  in debt the credit goes through `IDebtCascadeService`.
+- **Who can cancel.** Any actor allowed to purchase for the target (the Docs/40 matrix).
+- **Fee.** Cancelling the **current** grant deducts a percent fee held in `ManagementOptions`,
+  default 0. A queued grant is refunded without a fee.
+- **Usage freshness.** The usage is synced on demand right before the proration, fail-closed on
+  `Busy` or a failed read (the Docs/43 settlement pattern). User Manager has no on-demand
+  refresh yet, so its proration reads the periodic data.
+- **Effect on the servers.** Cancelling the current grant starts the next grant immediately, or
+  disables the client when the queue is empty.
+- **Migrated grants** (D11) are not refundable; compensation is a manual admin wallet adjustment.
+- The financial details beyond these rules belong to the finance session (Q9).
+
+### D6 — Per-grant connection count
+
+- **User Manager.** The profile carries the connection count: the name gains a `-u{n}` segment
+  and the profile sets `override-shared-users` (`ProfileModel.OverrideSharedUsers` already
+  exists), e.g. `profile-u3-tr50G-ex30d-sp4M-fa`. This amends the Docs/37 D3 and Docs/39 D4
+  naming. The user-level `shared-users` stops mattering, so queued grants may have different
+  connection counts.
+- **x-ui.** `limitIp` is set in the transition push (D7). Bandwidth is not enforced on x-ui and
+  stays that way.
+
+### D7 — x-ui lookahead push
+
+- **The run.** Consecutive grants with the same `limitIp` are pushed to x-ui as one combined
+  allowance (total traffic and the predicted end of the run). Storage stays per grant (D1).
+- **Corrections.** At each grant boundary inside the run the panel sends a correction that only
+  ever **reduces** the allowance, so the client is never disabled and D2 stays exact:
+  - **Time boundary** (predictable): a minute-level job resets the counter and sets the next
+    grant's traffic share, forfeiting the leftover.
+  - **Traffic boundary** (seen at the next poll): the panel pulls the expiry forward to
+    "now + the next grant's days".
+- **A change of `limitIp`** ends the run: x-ui disables the client at the run's end and the next
+  poll pushes the next grant. A gap of up to `XuiTrafficOptions:IntervalSeconds` (300 s,
+  unchanged) is accepted (Q6).
+
+### D8 — Transitions and the queued first-auth grant
+
+- **Authority.** The timeline engine predicts every transition. An observed start overrides the
+  prediction: the router's `end-time` of the exact assignment row, else the earliest session
+  after the grant reached the head (the Docs/39 D13 sources).
+- **Queued first-auth grant.** When the previous grant **actually** ends (possibly early, by
+  traffic), the first-auth grant reaches the head and waits for its first session; its
+  activation deadline counts from that moment. If the deadline passes unused, the grant becomes
+  `Expired` and the next grant starts; with an empty queue the account enters the Docs/39 D6
+  lifecycle.
+- **Queued ordinary grant.** Starts automatically when the previous grant ends.
+- **Lifted refusal.** The Docs/39 D5 refusal («پلن شما هنوز شروع نشده») is lifted: a purchase
+  on a pending activation is queued behind it.
+- **User Manager push.** The whole queue as separate profiles, **only if a VM probe confirms**
+  that User Manager runs assigned profiles one after another; otherwise the head only. The open
+  risk is grant-to-row identity: VM04 rejects `comment` (Docs/39 D13), so two grants of the same
+  shape produce two indistinguishable rows.
+- **x-ui first-auth.** Stays refused (Docs/39 D9 unchanged).
+
+### D9 — Queue cap
+
+A `ManagementOptions` cap on the number of queued grants per account, default 3.
+
+### D10 — Realm re-pick only when nothing is left
+
+The realm re-pick (Docs/22 D6) is required only when the account is inactive for
+`RealmReassignInactivityDays` **and** has no unconsumed grant (the current grant is spent and
+the queue is empty). A remainder therefore never has to move between realms: the Docs/17 D16
+item 3 transfer becomes obsolete. Operator-driven realm migration (retiring a server) is out of
+scope.
+
+### D11 — Migration
+
+Production has no queued and no fully unlimited plans, but the latest renewal of an account can
+still hold **stacked** values (a renewal bought on day 25 of 30 stores day 60 and the carried
+traffic). One guarded, idempotent SQL block, following the repository convention:
+
+- **Current grant.** Each account's latest renewal becomes its current grant with its stacked
+  limits: the stored `ExpirationDate`, and as traffic quota `CumulativeTrafficLeft` (x-ui) or the
+  view's band end (Radius). Usage is untouched.
+- **Earlier renewals** are marked `Consumed`.
+- **A pending first-auth renewal** stays pending with its deadline.
+- **Counter anchor.** `LastSeenCounter` / `LastPollTime` are copied to `DataPlaneBinding` in the
+  anchor phase.
+- **User Manager profiles** are not re-pushed; the `-u{n}` names appear at the next transition.
+- **Refund.** Migrated grants are not refundable (D5).
+
+### D12 — The `State*` calculator inputs are removed
+
+`StateUsers`, `StateDays`, `StateTrafficBytes`, `StateBandwidth` and `StateBandwidthBurst` leave
+`PlanCalcInput` / `PlanQuote`, `PlanPurchase.Quote`, the admin tester models
+(`PricingPlanModels`, `PricingPlanApplication`) and the frontend tester fields. Pricing then no
+longer reads `PlanState`. This is a breaking change of the script contract: before the removal a
+query on `PricingPlan.CalculatorCode` must find any script that uses `input.State` (the website
+script does not). Amends Docs/29, Docs/34 D3 and Docs/37 D8.
+
+### D13 — Next-grant notice
+
+When a queued grant starts, the owner gets «پلن بعدی شما شروع شد» through the warning channel
+(social first, then email — the `NotifSendServices` dispatch) plus a History row. The
+finish-service warning stays for the end of the whole queue.
+
+### Q9 — Deferred
+
+How a rejected receipt or a debt treats a queued grant (revoke it, or block the account) belongs
+to a finance session, together with the financial details of cancellation. Until then today's
+behaviour holds: a rejected receipt blocks the whole account (Docs/15).
 
 ## 3. Target model
 
@@ -79,6 +225,7 @@ PlanGrant          (append-only, one row per purchase)
   Id, AccountId, InvoiceId, Seq
   Days?, TrafficBytes?, Connections, Bandwidth?, Burst?
   Activation: Absolute | FirstAuth(DeadlineDays)
+  RefundBasis: Time | Traffic | Max        -- quote snapshot (D5)
   State: Queued | PendingActivation | Active | Consumed | Expired | Revoked
   StartAt?, EndAt?, TrafficUsed
 
@@ -96,10 +243,10 @@ DataPlaneBinding   (one row per account × server)
 ```
 
 - **Timeline engine.** A pure domain function
-  `Evaluate(grants, usage, now, policy) -> segments + current + tail` is the only place that
-  decides which grant is active, its start and end, the remaining traffic, "not started" and
-  "plan exhausted". Every reader (dashboard, warnings, purchase guards, estimate, server push)
-  goes through it. It needs no database or VM, so every scenario becomes a table test.
+  `Evaluate(grants, usage, observed_starts, now) -> segments + current + tail` is the only place
+  that decides which grant is active, its start and end, the remaining traffic, "not started"
+  and "plan exhausted". Every reader (dashboard, warnings, purchase guards, estimate, server
+  push) goes through it. It needs no database or VM, so every scenario becomes a table test.
 - **`AccountEntitlement`** separates the two read models: `Current*` for the dashboard and the
   operational gates, `Tail*` for the warning and abandonment jobs. No recursive view serves both.
 - **`DataPlaneBinding`** owns the counter anchor. A counter belongs to a client on one server,
@@ -109,19 +256,16 @@ DataPlaneBinding   (one row per account × server)
 - **Capability-based adapters.** Each adapter declares its abilities (`QueuesGrants`,
   `NativeFirstAuth`, `SessionAccounting`, `CounterReset`, `BandwidthLimit`, `OnDemandUsageRead`).
   Nothing above Infrastructure asks for a kind — the Docs/43 D4 rule, generalized.
+  `QueuesGrants` is set for User Manager only after the D8 probe.
 - **Desired-state reconciler.** The reconciler builds a `DesiredClientState` (enabled, expiry,
   traffic quota, connections, bandwidth) from the entitlement and applies it idempotently:
-  nothing to do while `AppliedVersion == Version`. A queue-capable server (User Manager) may get
-  the whole queue as separate profiles; x-ui gets only the head and the next grant is pushed at
-  the transition. Every server record is tagged with its grant id (as `photon-renewal:{id}`
-  today). Side effects run after commit (`ApplyAfterCommit` / outbox); a failure is retried by
-  the reconciler.
+  nothing to do while `AppliedVersion == Version`. User Manager gets the head or the whole queue
+  (D8); x-ui gets the lookahead run (D7). Side effects run after commit (`ApplyAfterCommit` /
+  outbox); a failure is retried by the reconciler.
 - **One usage shape.** Radius sessions and x-ui counter deltas both become `UsageEvent` rows
   (epoch detection stays as in Docs/17 D10). One writer attributes each event to the active
   grant and updates `AccountEntitlement` in the same transaction.
-- **First-auth is a grant property.** A native server uses its own mechanism; another plane
-  emulates it (push with the activation deadline, stamp `StartAt` on the first positive usage
-  event, then push the real expiry).
+- **First-auth is a grant property** whose start is observed, never assumed (D8).
 
 ```mermaid
 flowchart LR
@@ -132,7 +276,7 @@ flowchart LR
   Engine --> Ent["AccountEntitlement (Version++)"]
   Ent --> Rec["Reconciler"]
   Rec -->|"desired state"| AR["Radius adapter"]
-  Rec -->|"desired state"| AX["x-ui adapter"]
+  Rec -->|"lookahead run"| AX["x-ui adapter"]
   AR -->|"sessions"| Usage
   AX -->|"counter deltas"| Usage
 ```
@@ -155,16 +299,17 @@ settlement, `TrafficLeft` from the cumulative bands or, for x-ui, from `IPlanUsa
 **Tail (end of the queue)**
 
 - `PlanApplication.GetPlanInfo` — the renewal form prefill (the last purchase).
-- `PlanPurchase.Quote` `State*` inputs in Estimate and Renewal (pending §6 Q11).
-- `PlanApplication.EnsureNotPendingActivation` (pending §6 Q4).
 - `AccountMonitoringService.NotifSendServices` — the finish-service warning fires for the end
   of the whole queue.
 - `AccountMonitoringService.InactiveAbandonedUsers` — abandonment means no usable grant left.
+- `PlanApplication.LoadStaleness` / the realm re-pick gate — "has an unconsumed grant" (D10).
 
-**Removed under sequential stacking**
+**Removed**
 
 - The settlement stacking: `LaterOf`, `StackRemainingTraffic` and `Renewal.CumulativeTrafficLeft`.
   A new grant is appended to the queue; nothing is merged at purchase time.
+- `PlanPurchase.Quote` `State*` inputs (D12).
+- `PlanApplication.EnsureNotPendingActivation` (D8 lifts the refusal).
 
 **No plan data (ownership and status only)**
 
@@ -197,44 +342,54 @@ These are independent of the new model and can be fixed before it.
    every reader treats as unlimited. This affects the planes that decide from the view
    (User Manager, RadiusDesk); x-ui reads the renewal columns.
 
-## 6. Open questions
+The unbounded-expiry defect (§1) is deliberately **not** in this list: the owner chose to close
+it with the sequential implementation only.
 
-Each has a recommendation; none is decided.
+## 6. Closed questions
 
-| # | Question | Recommendation |
+| # | Question | Outcome |
 |---|---|---|
-| Q1 | A fully unlimited grant never ends, so nothing queued behind it would start. | Refuse a purchase behind a fully unlimited grant, or make it replace the grant. |
-| Q2 | Queue order and an optional "start now" (replace the current grant). | FIFO by settlement order; no "start now" in the first release. |
-| Q3 | Per-grant connections and bandwidth change at the transition. | The reconciler applies them at the transition; on User Manager `shared-users` must be updated then (it is a user attribute). |
-| Q4 | A first-auth grant behind another grant. | First-auth applies only to the head of the queue; a queued first-auth grant starts automatically at the transition. This lifts the «پلن شما هنوز شروع نشده» refusal (Docs/39 D5). |
-| Q5 | Queue length cap. | A cap in days or grants, held in `ManagementOptions`. |
-| Q6 | The x-ui traffic transition is only seen at the next poll (time transitions are predictable). | Accept the short gap, or poll near-end accounts faster. |
-| Q7 | Who detects a transition: User Manager starts the next profile itself, x-ui relies on the panel. | The panel computes the transition from usage; the server state confirms it; a mismatch raises a drift alarm. Every `user-profile` row is tagged with its grant id. |
-| Q8 | Realm switch (stale re-pick) with a queue. | The queued grants move with the account; the current grant moves with its remainder. |
-| Q9 | A rejected receipt or debt today blocks the whole account (`Blocked`). | A not-yet-started grant can be revoked cleanly (`Revoked`); decide whether that replaces blocking for queued grants. |
-| Q10 | Data migration: existing renewals are stored merged. | At cut-over, one carry-over grant per account with today's remainder (time to `ExpirationDate`, traffic `TrafficLeft`); earlier renewals become `Consumed`. |
-| Q11 | The calculator's `State*` input: current grant or tail. | Tail — the new grant is appended after it. |
-| Q12 | Notifying the start of the next grant. | Send an informational «پلن بعدی شما شروع شد»; the finish warning stays for the end of the whole queue. |
+| Q1 | A fully unlimited grant blocks the queue. | D4 — such a quote is rejected. |
+| Q2 | Queue order and "start now". | FIFO; no "start now" — cancel and rebuy instead (D5). |
+| Q3 | Per-grant connections and bandwidth at the transition. | D6 (per-profile `override-shared-users`; `limitIp` in the push) and D7. |
+| Q4 | A first-auth grant behind another grant. | D8 — waits at the head; deadline from the actual end of the previous grant. |
+| Q5 | Queue length cap. | D9 — count cap, default 3. |
+| Q6 | The x-ui transition gap. | Accepted up to the poll interval (300 s) on a `limitIp` change (D7). |
+| Q7 | Who detects a transition. | D8 — the engine predicts, an observed start overrides. |
+| Q8 | Realm switch with a queue. | D10 — re-pick only when nothing is left. |
+| Q9 | Rejected receipt versus a queued grant. | Deferred to a finance session; today's blocking holds. |
+| Q10 | Data migration. | D11. |
+| Q11 | The calculator's `State*` inputs. | D12 — removed. |
+| Q12 | Notice of the next grant. | D13. |
 
 ## 7. Phasing
 
-1. **Timeline engine** as a pure domain function, with table tests for every scenario of §2 and §6.
-2. **Shadow `AccountEntitlement`** computed beside the view, logging every divergence; no decision
+1. **Quick fixes** of §5.
+2. **D12** — remove the `State*` calculator inputs (independent of the rest).
+3. **Timeline engine** as a pure domain function, with table tests for every scenario of §2.
+4. **Shadow `AccountEntitlement`** computed beside the view, logging every divergence; no decision
    path changes until the divergence is zero or explained.
-3. **Switch the read paths** following the §4 classification.
-4. **Move the counter anchor** from `Renewal` to `DataPlaneBinding`.
-5. **Desired-state reconciler and adapters** (capabilities, versioned idempotent apply).
-6. **Data migration** (Q10).
+5. **Switch the read paths** following the §4 classification.
+6. **Move the counter anchor** from `Renewal` to `DataPlaneBinding`.
+7. **User Manager queue probe** on the test VM, then the **desired-state reconciler and adapters**
+   (D6–D8, capabilities, versioned idempotent apply).
+8. **D5 cancellation and refund**, after the Q9 finance session.
+9. **D11 migration.**
 
-Each phase lands as small themed commits, gets its own decision-record amendment here, and
-updates the [Docs/18](18-test-coverage.md) §4 matrix when it adds tests.
+Each phase lands as small themed commits, gets its own amendment here, and updates the
+[Docs/18](18-test-coverage.md) §4 matrix when it adds tests. `AGENTS.md` conventions change only
+with the phase that changes the behaviour they describe.
 
 ## 8. References
 
+- [Docs/15](15-payment-p2.md) — receipt review and the debt cascade (Q9).
 - [Docs/17](17-xui-traffic.md) — x-ui traffic model, D6 anchor, D14 decision columns, D16 stacking.
+- [Docs/22](22-panel-user-vpn-split.md) — D6 realm re-pick (amended by D10).
 - [Docs/29](29-pricing-plans.md) — plans, calculator and the invoice quote snapshot.
 - [Docs/31](31-account-switcher-statuses-revival.md) — the derived status badge.
-- [Docs/39](39-first-auth-activation-deadline.md) — first-auth plans and the activation read-back.
-- [Docs/43](43-on-demand-traffic-sync.md) — the data-plane ability rule (D4).
+- [Docs/37](37-combined-bandwidth-burst.md) — User Manager profile naming (amended by D6).
+- [Docs/39](39-first-auth-activation-deadline.md) — first-auth plans, the probe (D10), the read-back (D13).
+- [Docs/40](40-user-type-ladder.md) — the purchase matrix that also gates cancellation (D5).
+- [Docs/43](43-on-demand-traffic-sync.md) — the data-plane ability rule (D4) and the fail-closed sync.
 - [Docs/46](46-migration-traffic-rebaseline.md) — `IPlanUsageReader` as the decision source.
 - `Database/LocalDatabase/PlanState.sql`, `Database/LocalDatabase/TotalPlanState.sql`.

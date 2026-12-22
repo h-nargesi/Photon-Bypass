@@ -67,7 +67,7 @@ resolved, so their land dates precede their numbers.
 | 47 | [47-user-picker.md](47-user-picker.md) | Searchable panel-user picker (`UserPickerComponent`) and the Material autocomplete theming. | Implemented 2026-12-06; open: the visual dev-run check. |
 | 48 | [48-history-admin-all-records.md](48-history-admin-all-records.md) | History page: description column, admin all-records endpoint, search, paging. | Implemented 2026-12-09. |
 | 49 | [49-form-validation-feedback.md](49-form-validation-feedback.md) | Shared `MobileValidators`, the email-or-mobile pair rule, visible field feedback. | Implemented 2026-12-11 (D7 on 2026-12-12). |
-| 50 | [50-sequential-renewal.md](50-sequential-renewal.md) | Sequential renewal: one plan model (grants, timeline engine, entitlement, reconciler) for Radius and x-ui. | Spec 2026-12-21; not implemented. |
+| 50 | [50-sequential-renewal.md](50-sequential-renewal.md) | Sequential renewal: one plan model (grants, timeline engine, entitlement, reconciler) for Radius and x-ui. | Decisions closed 2026-12-22 (Q9 deferred to a finance session); not implemented. |
 
 ## Read this file when…
 

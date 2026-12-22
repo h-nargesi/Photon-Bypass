@@ -57,6 +57,8 @@ limitation-assignment های name-keyed؛ ساخت زیر قفل `user-manager-c
 
 ### D5 — تمدید/تخمین روی pending رد می‌شود ✅
 
+> **Planned amendment by [Docs/50](50-sequential-renewal.md) D8 — not implemented:** the refusal is lifted; a purchase on a pending activation is queued behind it. A queued first-auth grant waits at the head for its first session, its deadline counted from the actual end of the previous grant; an elapsed deadline expires the grant and starts the next one. D4's profile name gains the `-u{n}` segment of Docs/50 D6.
+
 اگر آخرین renewal اکانت fa و `ActivationDate IS NULL` باشد: «پلن شما هنوز شروع نشده؛
 ابتدا اتصال برقرار کنید» — در issue (`Renewal`/`Estimate`) و دفاعی در `RenewalCore`.
 دلیل: رفتار RouterOS با دو پروفایل waiting برای یک کاربر نامعلوم است و نیازی واقعی به

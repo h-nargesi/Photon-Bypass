@@ -37,6 +37,8 @@ identity (username, realm, credentials, warning stamps). That coupling forced
 | D14 | `target` API contract split (review finding): user-level endpoints keep `target` = username; VPN-level endpoints take a separate `accountId` query/body param resolved through `IAccessService.CheckAccountAccess`. The access cache (`TargetArea|{username}`) now also carries `AccountIds` and **rebuilds from the repository on miss** — a freshly created account is targetable without invalidation. |
 | D15 | Naming rule (post-split cleanup): a reference to a panel user is always `UserId` — `Wallet.UserId`, `Invoice.UserId`, `TelegramLink.UserId` and `ResetPassword.UserId` were `AccountId`, which read as a `VpnAccount` reference. "Account" therefore always means a VPN account (`VpnAccountId`, the `accountId` wire param of D14). `IJobContext.UserId` is the billing payer and is set only by `InjectJobContext`; the request-level VPN account id is no longer stored in the job context. |
 
+> **Planned amendment by [Docs/50](50-sequential-renewal.md) D10 — not implemented:** D6's realm re-pick becomes required only when the account is stale **and** has no unconsumed grant (the current grant is spent and the queue is empty), so no remainder ever moves between realms.
+
 ## 3. Data model (fresh-install set, `Database/LocalDatabase/`)
 
 - `PanelUser.sql` — table + filtered unique indexes (Email/Mobile/TelegramChatId, NULLs excluded).
