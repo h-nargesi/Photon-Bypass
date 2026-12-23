@@ -23,7 +23,7 @@ public class HistoryRepositoryTest : OutSourceLevelServiceInitializer
             .GetActiveUserId("User99");
         Assert.NotNull(user_id);
 
-        var now = new DateTime(10000 * (DateTime.Now.Ticks / 10000));
+        var now = WholeSecond;
 
         var history = new HistoryEntity()
         {
@@ -55,7 +55,7 @@ public class HistoryRepositoryTest : OutSourceLevelServiceInitializer
             .GetActiveUserId("User99");
         Assert.NotNull(user_id);
 
-        var now = new DateTime(10000 * (DateTime.Now.Ticks / 10000));
+        var now = WholeSecond;
 
         var saving_history = new HistoryEntity[]
         {
@@ -109,7 +109,7 @@ public class HistoryRepositoryTest : OutSourceLevelServiceInitializer
             .GetActiveUserId("User99");
         Assert.NotNull(user_id);
 
-        var now = new DateTime(10000 * (DateTime.Now.Ticks / 10000));
+        var now = WholeSecond;
 
         // saved oldest-first; the read must answer newest-first (Docs/48 D5)
         var rows = new[]
@@ -147,7 +147,7 @@ public class HistoryRepositoryTest : OutSourceLevelServiceInitializer
         Assert.NotNull(user_id);
         Assert.NotNull(other_id);
 
-        var now = new DateTime(10000 * (DateTime.Now.Ticks / 10000));
+        var now = WholeSecond;
 
         HistoryEntity[] rows =
         [
@@ -192,7 +192,7 @@ public class HistoryRepositoryTest : OutSourceLevelServiceInitializer
         Assert.NotNull(other_id);
 
         var title = "LastByTitle";
-        var now = new DateTime(10000 * (DateTime.Now.Ticks / 10000));
+        var now = WholeSecond;
 
         HistoryEntity[] rows =
         [
@@ -244,7 +244,7 @@ public class HistoryRepositoryTest : OutSourceLevelServiceInitializer
         Assert.NotNull(user_id);
         Assert.NotNull(other_id);
 
-        var now = new DateTime(10000 * (DateTime.Now.Ticks / 10000));
+        var now = WholeSecond;
 
         // unique tokens keep the shared-catalog assertions exact: 25 ordinary
         // rows split over both users + one unique description + one unique value
@@ -302,6 +302,15 @@ public class HistoryRepositoryTest : OutSourceLevelServiceInitializer
         Target = target,
         Created = created,
     };
+
+    /// <summary>
+    /// A whole-second clock reading. <c>History.Created</c> is a SQL <c>DATETIME</c> (1/300 s),
+    /// which rounds a millisecond reading across the nearest 0.1 s boundary when the
+    /// millisecond part is 97–99 — and the comparison below works at that boundary, so a
+    /// millisecond-truncated reading failed about once in a few hundred runs. A whole second
+    /// round-trips exactly.
+    /// </summary>
+    private static DateTime WholeSecond => new(DateTime.Now.Ticks / TimeSpan.TicksPerSecond * TimeSpan.TicksPerSecond);
 
     private static void AssertHistories(HistoryEntity[] saved, Dictionary<string, HistoryEntity> loaded)
     {
