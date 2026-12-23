@@ -265,6 +265,10 @@ DataPlaneBinding   (one row per account × server)
   that decides which grant is active, its start and end, the remaining traffic, "not started"
   and "plan exhausted". Every reader (dashboard, warnings, purchase guards, estimate, server
   push) goes through it. It needs no database or VM, so every scenario becomes a table test.
+  *Implemented 2026-12-23 (phase 3) as `Backend/Domain/Plan/Timeline/PlanTimeline.cs` with 22
+  table tests (`PlanTimelineTest`). Storage mapping note: per-grant usage is a fact the caller
+  supplies (the head's data-plane reader); the engine chains starts/ends, classifies
+  exhaustion and builds the queue summary.*
 - **`AccountEntitlement`** separates the two read models: `Current*` for the dashboard and the
   operational gates, `Tail*` for the warning and abandonment jobs. No recursive view serves both.
 - **`DataPlaneBinding`** owns the counter anchor. A counter belongs to a client on one server,
