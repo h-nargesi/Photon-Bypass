@@ -1,5 +1,7 @@
 using FluentAssertions;
+using Moq;
 using PhotonBypass.Application.Plan;
+using PhotonBypass.Domain.Account.Model;
 using PhotonBypass.Domain.Plan;
 using PhotonBypass.Domain.Plan.Entity;
 using PhotonBypass.Test.Initializer;
@@ -141,5 +143,70 @@ public class AccountEntitlementServiceTest : UnitLevelServiceInitializer
         row.EffectiveExpiry.Should().BeNull();
         row.EffectiveTrafficLeft.Should().BeNull();
         row.Version.Should().Be(1);
+    }
+
+    /// <summary>
+    /// Docs/50 D11: once the cohort backfill (or a phase-7 transition) marks a grant
+    /// consumed, the row must never re-enter the timeline. Mapped by its own limits, a
+    /// consumed row with most of its quota "left" would come back as the current grant
+    /// ahead of the real head.
+    /// </summary>
+    [Fact]
+    public async Task EvaluateAccount_ATerminalRow_NeverReentersTheTimeline()
+    {
+        using var scope = App.Services.CreateScope();
+        var plan_app = scope.ServiceProvider.GetRequiredService<IAccountEntitlementService>();
+        var renewal_moq = scope.ServiceProvider.GetRequiredService<RenewalRepositoryMoq>();
+        var plan_state_moq = scope.ServiceProvider.GetRequiredService<PlanStateRepositoryMoq>();
+        var gig = StaticValues.BytesInGigLong;
+
+        renewal_moq.Setup(repo => repo.GetTimelineByAccount(2))
+            .ReturnsAsync(
+            [
+                new RenewalEntity
+                {
+                    Id = 900,
+                    VpnAccountId = 2,
+                    State = RenewalState.Consumed,
+                    SimultaneousUser = 1,
+                    TimeLimitInDays = 30,
+                    TrafficLimit = 50 * gig,
+                    WalletDebit = 90001,
+                    Created = DateTime.Now.AddDays(-1),
+                },
+                new RenewalEntity
+                {
+                    Id = 901,
+                    VpnAccountId = 2,
+                    State = RenewalState.Active,
+                    SimultaneousUser = 1,
+                    TimeLimitInDays = 30,
+                    TrafficLimit = 50 * gig,
+                    WalletDebit = 90101,
+                    Created = DateTime.Now,
+                },
+            ]);
+
+        // the merged remaining covers both grants' shares — mapped by its own
+        // limits, the consumed row would still show 10 GB "left" and win the head
+        plan_state_moq.Setup(repo => repo.GetPlanState(2))
+            .ReturnsAsync(new PlanStateEntity
+            {
+                Id = 2,
+                Username = "User2",
+                Status = VpnAccountStatus.Active,
+                SimultaneousUser = 1,
+                RealmId = 1,
+                TrafficLimit = 50 * gig,
+                TimeLimitInDays = 30,
+                ExpirationDate = DateTime.Now.AddDays(40),
+                TrafficLeft = 60 * gig,
+            });
+
+        var evaluation = await plan_app.EvaluateAccount(2);
+
+        evaluation.Current!.Id.Should().Be(901);
+        evaluation.QueuedCount.Should().Be(0);
+        evaluation.Segments.Should().ContainSingle();
     }
 }

@@ -106,8 +106,12 @@ class AccountEntitlementService(
     /// </summary>
     internal static List<PlanGrantFacts> MapFacts(List<RenewalEntity> rows, PlanUsageSnapshot? usage)
     {
+        // the legacy cohort's stacked head: the last NULL-state row (earlier NULL rows
+        // are consumed); after the D11 backfill it is the account's only NULL row — the
+        // permanent marker of a migrated grant. A terminal row (consumed, expired,
+        // revoked) never re-enters the timeline: only live sequential rows do.
         var legacy_head = rows.LastOrDefault(row => row.State == null);
-        var sequential = rows.Where(row => row.State != null).ToList();
+        var sequential = rows.Where(IsLive).ToList();
 
         var merged_left = usage?.TrafficLeft;
         var merged_expiry = usage?.ExpirationDate;
@@ -180,10 +184,16 @@ class AccountEntitlementService(
         return facts;
     }
 
-    /// <summary>The head row of the facts (the legacy head, else the first sequential row).</summary>
+    /// <summary>A sequential row that still takes part in the timeline: queued behind the head, or the head.</summary>
+    private static bool IsLive(RenewalEntity row)
+    {
+        return row.State is RenewalState.Queued or RenewalState.Active;
+    }
+
+    /// <summary>The head row of the facts (the legacy head, else the first live sequential row).</summary>
     private static RenewalEntity? HeadRowOf(List<RenewalEntity> rows)
     {
-        return rows.LastOrDefault(row => row.State == null) ?? rows.FirstOrDefault();
+        return rows.LastOrDefault(row => row.State == null) ?? rows.FirstOrDefault(IsLive);
     }
 
     private sealed record EntitlementSnapshot(

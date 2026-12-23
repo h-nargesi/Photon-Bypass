@@ -63,3 +63,22 @@ IF COL_LENGTH('Renewal', 'State') IS NULL
 ALTER TABLE Renewal ADD
 	State				TINYINT			NULL
 GO
+
+-- Docs/50 D11 (phase 9): the cohort backfill. Every renewal written before the
+-- sequential settlement (State NULL) is legacy under the merged policy. The
+-- latest NULL row of an account is its head with the stacked merged limits and
+-- STAYS NULL — the permanent marker of a migrated grant (never refundable, D5);
+-- every earlier NULL row is marked Consumed (3). A pending first-auth head is
+-- left alone with its deadline; a row the sequential settlement wrote (a set
+-- State) is never touched. Idempotent: once the earlier rows carry a state the
+-- WHERE clause finds nothing.
+UPDATE earlier
+SET    earlier.State = 3
+FROM   Renewal earlier
+WHERE  earlier.State IS NULL
+   AND EXISTS (SELECT 1
+               FROM   Renewal newer
+               WHERE  newer.VpnAccountId = earlier.VpnAccountId
+                  AND newer.Id > earlier.Id
+                  AND newer.State IS NULL)
+GO
