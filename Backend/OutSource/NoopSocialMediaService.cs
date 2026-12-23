@@ -17,6 +17,8 @@ internal sealed class NoopSocialMediaService : ISocialMediaService
 
     public Task InvalidPasswordAlert(PanelUserEntity account) => Task.CompletedTask;
 
+    public Task NextGrantStarted(PanelUserEntity account, string vpn_username, string plan_title) => Task.CompletedTask;
+
     public Task NewUserRegistrationAlert(PanelUserEntity account) => Task.CompletedTask;
 
     public Task ReceiptRejected(PanelUserEntity account, ReceiptRejectedNotice notice) => Task.CompletedTask;
