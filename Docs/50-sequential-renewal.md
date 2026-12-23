@@ -2,11 +2,22 @@
 
 > **خلاصه**: سند تصمیم معماری تمدید ترتیبی برای هر دو نوع سرور (Radius و x-ui)؛ همه‌ی تصمیم‌های مالک (D1 تا D13)، طبقه‌بندی مصرف‌کنندگان `PlanState`، ایرادهای یافت‌شده و فازبندی. پرسش ۹ به جلسه‌ی مالی موکول شده و هنوز چیزی پیاده نشده است.
 
-Status: **Spec — decisions closed (Q9 deferred to a finance session); not implemented.**
-D1–D3 were taken by the owner on 2026-12-21, D4–D13 on 2026-12-21/22. The design comes from the
-2026-12-20 architecture session (summarized in the root `planstate.md`). Until the code lands,
-`AGENTS.md` and the earlier decision records describe the current behaviour; each record this
-document will amend carries a forward pointer.
+Status: **Execution — decisions closed (Q9 deferred to a finance session). Phase 1 (§5 quick
+fixes) landed 2026-12-23; later phases land per §7.** D1–D3 were taken by the owner on
+2026-12-21, D4–D13 on 2026-12-21/22. The design comes from the 2026-12-20 architecture session
+(summarized in the root `planstate.md`). While phases land, `AGENTS.md` and the earlier decision
+records describe the current behaviour; each record this document amends carries a forward
+pointer.
+
+Execution decisions taken with the owner on 2026-12-23 (before phase 1):
+
+- **Storage mapping** — evolve the existing tables: `Renewal` is the `PlanGrant` (new columns
+  `State`/`StartAt`; queue order = `Id` per account), `TrafficData` stays the usage truth (no
+  `UsageEvent` table — per-grant usage is derived by distributing the account total across the
+  grants sequentially, the `TotalPlanState` band logic generalized). Only `AccountEntitlement`
+  and `DataPlaneBinding` are new tables, so D11 becomes a state backfill instead of a data move.
+- **RefundBasis** (D5) lands with phase 8, not earlier — no dead schema while D5 waits for the
+  finance session.
 
 ## 1. Context
 
@@ -324,23 +335,34 @@ settlement, `TrafficLeft` from the cumulative bands or, for x-ui, from `IPlanUsa
 
 ## 5. Defects found in the current code
 
-These are independent of the new model and can be fixed before it.
+These are independent of the new model and can be fixed before it. **All three were fixed on
+2026-12-23 (execution phase 1).**
 
 1. **Dashboard percentages can exceed 100.** `PlanStateEntity.TimeLeftPercent` divides the
    stacked `ExpirationDate − now` by the latest renewal's `TimeLimitInDays`;
    `TrafficLeftPercent` divides the stacked `TrafficLeft` by the latest `TrafficLimit`. The
    dashboard feeds both into `c-progress` and compares them to pick the risk color
    (`dashboard.component.ts` `getPlanInfoColor`), so the bar overflows and the color can be wrong.
+   *Fix: both percents clamp into 0..100 at the entity (stacked numerator, own-axis
+   denominator — the honest merged-policy reading until the sequential model replaces the
+   formula).*
 2. **`EnsureActivePlan` never fires.** `PlanState` lists every VPN account, including one
    without a renewal (NULL plan columns). `GetPlanState(id) == null` therefore only means the
    account does not exist; the gate should test `RenewalId` (and, under this model, a usable
    current grant).
+   *Fix: the `VpnApplication` (both `EnsureActivePlan` and the `LoadConfigContext` twin) and
+   `ConnectionApplication` gates test `plan?.RenewalId is null`; the unit mocks now carry
+   `RenewalId` so they mirror the view.*
 3. **The view's `TrafficLeft` is NULL while usage sits in an earlier band.** `TotalPlanState`
    joins `TrafficData` rows to a renewal only when their cumulative usage falls inside that
    renewal's band. While the account's usage has not yet reached the latest renewal's band (or
    there is no usage row at all), the latest row gets no match and `TrafficLeft` is NULL, which
    every reader treats as unlimited. This affects the planes that decide from the view
    (User Manager, RadiusDesk); x-ui reads the renewal columns.
+   *Fix: the account's newest usage row also joins the latest renewal, so its `TrafficLeft` is
+   the stacked band end minus the real total usage (a NULL `TrafficLimit` still reads
+   unlimited); older renewals keep the per-band value. Real-database regression test sits in
+   `AccountRepositoryTest`.*
 
 The unbounded-expiry defect (§1) is deliberately **not** in this list: the owner chose to close
 it with the sequential implementation only.

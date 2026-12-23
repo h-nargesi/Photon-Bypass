@@ -402,6 +402,15 @@ probeها اندازه می‌گیرند و ثبت می‌کنند (`PROBE-A/B/C
 | کپچا (همان ریشه): hint خالی‌بودن کد داخل `CaptchaInputComponent` (input `submitted`، feedback در wrapper کنار input با `[valid]`)؛ ۴ صفحهٔ auth feedback بیرونیِ نامرئی را حذف و پرچم را پاس دادند (login: `isValidated`) | Docs/49 D7 | `captcha-input.component.spec.ts` («paints the empty code red after a refused submit» — `is-invalid` + پیام `required`، تایپ کد پاکش می‌کند) | ✅ | قرارداد `#captcha`/`empty`/`headers()` و specs میزبان (login/register/change-password/forgot-password: ۳۹/۳۹) دست‌نخورده سبز ماندند |
 | اجرای local ۲۰۲۶-۱۲-۱۲ (D7) | — | — | ✅ | فرانتند کامل: ۴۱۶/۴۱۶ سبز (۴ تست تازه/گسترش‌یافته) + `yarn build` پاک + `yarn check-theme` پاک. بک‌اند/DB بدون تغییر. بازبینی بصری dev-run (قرمزِ فیلدها در مرورگر واقعی) به مالک. |
 
+### Docs/50 (تمدید ترتیبی — فاز اجرا؛ phase 1: ۲۰۲۶-۱۲-۲۳)
+
+| تصمیم | مرجع | تست‌ها | وضعیت | یادداشت |
+|---|---|---|---|---|
+| Phase 1 / §5.1: درصدهای داشبورد به بازهٔ ۰..۱۰۰ clamp می‌شوند (صورت‌جمعِ انباشته روی مخرج محورِ خودِ آخرین تمدید) | Docs/50 §5.1 | `PlanStateBusinessTest` (`TrafficLeftPercent_ClampsIntoTheBarRange`، `TimeLeftPercent_ClampsIntoTheBarRange`، `Percent_UnlimitedAxis_StaysNull`) | ✅ | clamp روی خودِ entity — همهٔ مصرف‌کننده‌ها (c-progress، `IsFinishing`) سالم می‌خوانند |
+| Phase 1 / §5.2: گیت‌های `EnsureActivePlan` (Vpn + Connection + دوقلوی `LoadConfigContext`) به `RenewalId` تست می‌کنند، نه null بودن ردیف | Docs/50 §5.2 | `VpnApplicationTest.ChangeVpnPassword_WithoutPlan` (ست‌آپ ردیفِ وفادار به view)، `ConnectionApplicationTest.GetCurrentConnectionState_NoPlan` (همان الگو) | ✅ | موک `PlanState` الان `RenewalId` را حمل می‌کند (آینهٔ view)؛ `HasPlan` موکِ overview نیز از آن پیروی می‌کند |
+| Phase 1 / §5.3: در view مقدار `TrafficLeft` تمدید آخر از کل مصرف اکانت به‌دست می‌آید (ردیفِ تازه‌ترین مصرف به تمدید آخر هم join می‌شود؛ TrafficLimit تهی همچنان نامحدود) | Docs/50 §5.3 | `AccountRepositoryTest.PlanState_LatestRenewal_TrafficLeftCountsUsageOutsideItsOwnBand` (Mssql — سه حالت: مصرف در باند قدیمی، بدون مصرف، محور نامحدود) | ✅ | رگرسیون واقعی-دیتابیس کنار تست‌های stacked موجود |
+| اجرای local ۲۰۲۶-۱۲-۲۳ (phase 1) | — | — | ✅ | `Prerequisite!=Vm`: ۱۲۷۳/۱۲۷۳ سبز (۱۲۱۶ unit + ۵۷ Mssql) |
+
 ### دیپلوی (Docs/19)
 
 | نیازمندی | مرجع | تست‌ها | وضعیت | یادداشت |
