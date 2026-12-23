@@ -163,6 +163,8 @@ fallback بررسی می‌شود؛ تاریخ انقضای گذشته به‌خ
 ردیف روتر هم‌نام، اولین session صفر-ترافیک، reconnect دیرتر، session قبل از خرید، و انقضای
 گذشته اما معتبر را پوشش می‌دهند.
 
+> **Sibling probe — [Docs/50](50-sequential-renewal.md) D8 (2026-12-24).** `UserManagerQueueProbeTest` on the same VM answers what this section left open for ordinary profiles: two ordinary profiles assigned to one user through the production path are both `running` at assignment, each ending at assignment + its own validity, and the session lifecycle moves neither row — User Manager does not run assigned profiles one after another, so the sequential push carries the head only. With at most one assignment per user the grant-to-row identity question of D13 loses its sting. The same probe pins that the user-level `shared-users` answers the latest purchase (Docs/50 D6).
+
 ## ۳. زنجیره‌ی ستون‌ها
 
 ```

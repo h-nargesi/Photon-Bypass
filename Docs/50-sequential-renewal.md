@@ -3,8 +3,9 @@
 > **خلاصه**: سند تصمیم معماری تمدید ترتیبی برای هر دو نوع سرور (Radius و x-ui)؛ همه‌ی تصمیم‌های مالک (D1 تا D13)، طبقه‌بندی مصرف‌کنندگان `PlanState`، ایرادهای یافت‌شده و فازبندی. پرسش ۹ به جلسه‌ی مالی موکول شده و هنوز چیزی پیاده نشده است.
 
 Status: **Execution — decisions closed (Q9 deferred to a finance session). Phases 1–5 landed
-2026-12-23 and phase 6 on 2026-12-24; the phase-7 probe/reconciler, phase-8 (D5) and the
-phase-9 backfill remain.** D1–D3 were
+2026-12-23, phase 6 and the phase-9 backfill on 2026-12-24, and the phase-7 queue probe ran
+(head only for User Manager). Open: the phase-7 transition service, head-only push and x-ui
+lookahead, and phase 8 (D5) after the finance session.** D1–D3 were
 taken by the owner on 2026-12-21, D4–D13 on 2026-12-21/22. The design comes from the
 2026-12-20 architecture session (summarized in the root `planstate.md`). While phases land,
 `AGENTS.md` and the earlier decision records describe the current behaviour; each record this
@@ -72,6 +73,21 @@ the timeline engine:
 - Verified by the real-database `DataPlaneBindingMigrationTest` (the copy takes the latest
   renewal only, re-running copies nothing, an account without an anchor gets no row, the
   repository round-trips) and by the x-ui unit tests re-pointed at the binding.
+- **The VM tier** (Xui-Test panel + the real database, 2026-12-24): the first baseline run
+  failed the four live-accounting tests — they still asserted the anchor on `Renewal` — and the
+  real-database insert test caught a key without `[DatabaseGenerated(Identity)]` (the binding
+  row could not be inserted at all). Both fixed; the targeted x-ui run is 30/30 (first poll
+  anchors the binding to the live counter, delta between polls, epoch alarm and re-base after
+  a manual reset, the push re-basing the binding). The one unrelated failure of the baseline
+  (`XuiPanelTunnelTest.ConcurrentRequests_ShareOneSessionAndOneGeneration`, generation 2 under
+  three concurrent VMs) passed in the targeted run: load, not a regression.
+
+**Phase 7, step 1 — the queue probe (2026-12-24).** See D8: User Manager does not run assigned
+profiles one after another, so the push carries the head only. The remaining phase-7 work, in
+the order the probe suggests: the transition service (stamped `State`/`StartAt`, the queued
+first-auth deadline counted from the actual end, the D13 notice) → the head-only push on User
+Manager with D6's profile-level connection count → the x-ui lookahead and its boundary
+corrections (D7) → retiring the merged projection.
 
 ## 1. Context
 
@@ -198,6 +214,10 @@ so no data clean-up is needed. *Implemented 2026-12-23 (phase 2).*
   exists), e.g. `profile-u3-tr50G-ex30d-sp4M-fa`. This amends the Docs/37 D3 and Docs/39 D4
   naming. The user-level `shared-users` stops mattering, so queued grants may have different
   connection counts.
+  *Probed 2026-12-24 (RouterOS 7.20.6, `UserManagerQueueProbeTest`): the user-level
+  `shared-users` answers the **latest** purchase — two purchases with 1 and 2 connections leave
+  `shared-users=2`. A per-grant count therefore cannot ride the user row; the profile-level
+  override is the only carrier.*
 - **x-ui.** `limitIp` is set in the transition push (D7). Bandwidth is not enforced on x-ui and
   stays that way.
 
@@ -228,10 +248,20 @@ so no data clean-up is needed. *Implemented 2026-12-23 (phase 2).*
 - **Queued ordinary grant.** Starts automatically when the previous grant ends.
 - **Lifted refusal.** The Docs/39 D5 refusal («پلن شما هنوز شروع نشده») is lifted: a purchase
   on a pending activation is queued behind it.
-- **User Manager push.** The whole queue as separate profiles, **only if a VM probe confirms**
-  that User Manager runs assigned profiles one after another; otherwise the head only. The open
-  risk is grant-to-row identity: VM04 rejects `comment` (Docs/39 D13), so two grants of the same
-  shape produce two indistinguishable rows.
+- **User Manager push — the head only (probed).** The decision was: the whole queue as separate
+  profiles only if a VM probe confirms that User Manager runs assigned profiles one after
+  another. **It does not.** The D8 queue probe (`UserManagerQueueProbeTest`, Mikrotik-Base,
+  RouterOS 7.20.6, 2026-12-24) assigned two ordinary profiles to one user through the production
+  `SyncUserAndActive` path: both rows are `running` at assignment, each ending at assignment +
+  its own validity (30d and 10d differ by exactly 20 days); the session lifecycle moves neither
+  row. A pushed queued grant would burn its validity while it waits. So `QueuesGrants` is false
+  for User Manager and the push carries **the head only**: a queued grant is not assigned until
+  the previous grant ends. That also settles the grant-to-row identity risk (VM04 rejects
+  `comment`, Docs/39 D13): with at most one assignment per user there is nothing to tell apart.
+  *Still open — the push itself.* Until the transition service and the head-only push land,
+  every settled purchase keeps assigning its own profile (the pre-existing behaviour), so on a
+  User Manager realm a queued grant's clock runs on the router while the panel lists it as
+  queued.
 - **x-ui first-auth.** Stays refused (Docs/39 D9 unchanged).
 
 ### D9 — Queue cap
@@ -261,6 +291,25 @@ traffic). One guarded, idempotent SQL block, following the repository convention
   anchor phase.
 - **User Manager profiles** are not re-pushed; the `-u{n}` names appear at the next transition.
 - **Refund.** Migrated grants are not refundable (D5).
+
+*Implemented 2026-12-24 (phase 9, before the phase-7 adapters — it depends on nothing in them).
+Two decisions from the implementation:*
+
+- *The **marker of a migrated grant is its NULL state**. The backfill (`Renewal.sql`, guarded,
+  idempotent) marks every earlier legacy row `Consumed` and leaves the account's latest NULL
+  row NULL on purpose: `Renewal.State IS NULL` now means exactly "a grant bought under the
+  merged policy, whose limits are the stacked `ExpirationDate`/`CumulativeTrafficLeft`" — never
+  refundable (D5), and the one shape the timeline maps with `LegacyStacked`. A separate flag
+  column would have been dead weight.*
+- *A terminal row (consumed, expired, revoked) never re-enters the timeline: `MapFacts` admits
+  only `Queued`/`Active` sequential rows. Mapped by its own limits, a consumed row with most of
+  its quota apparently left would have come back ahead of the real head.*
+- *The anchor copy of this migration shipped with phase 6 (`DataPlaneBinding.sql`).*
+
+*Verified by the real-database `RenewalCohortBackfillTest`: four account shapes (three stacked
+purchases, a pending first-auth head, a legacy head with a sequential grant behind it, a single
+purchase), the timeline identical before and after — heads, queues, tails, segment counts —
+and a second run that changes nothing.*
 
 ### D12 — The `State*` calculator inputs are removed
 
