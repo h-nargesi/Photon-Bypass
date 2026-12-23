@@ -116,9 +116,9 @@ public class XuiTrafficSync(
     /// <summary>
     /// Docs/43 D6: the last poll time is the freshness signal — no new state. An account
     /// without a renewal has nothing to sync and counts as fresh (it also has no binding).
-    /// Docs/50 phase 6: the signal is the newest of the binding's poll and the renewal's
-    /// transitional column, so a poll by the previous release during the deploy window
-    /// still debounces the dashboard button.
+    /// Docs/50 phase 6: <see cref="DataPlaneAnchor.Of"/> names the poll that governs the
+    /// account, so a poll by the previous release during the deploy window still
+    /// debounces the dashboard button, and a push reset makes the account stale again.
     /// </summary>
     private async Task<bool> IsFresh(int account_id)
     {
@@ -128,7 +128,9 @@ public class XuiTrafficSync(
 
         var binding = await BindingRepo.Value.GetByAccount(account_id);
 
-        var polled = new[] { binding?.LastPollAt, renewal.LastPollTime }.Max();
+        // the poll time that governs this account — the binding's, or the renewal's
+        // transitional column when the previous release polled after the copy
+        var polled = DataPlaneAnchor.Of(binding, renewal).LastPoll;
 
         return polled is { } value &&
                DateTime.Now - value < TimeSpan.FromSeconds(Options.Value.RefreshMinAgeSeconds);

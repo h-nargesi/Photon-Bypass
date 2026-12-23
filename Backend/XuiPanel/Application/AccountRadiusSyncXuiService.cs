@@ -10,11 +10,9 @@ namespace PhotonBypass.Xui.Application;
 
 public class AccountRadiusSyncXuiService(
     Lazy<IXuiApi> api,
-    Lazy<IRenewalRepository> renewal_repo,
     Lazy<IDataPlaneBindingRepository> binding_repo) : IInfraAccountRadiusSyncService
 {
     private Lazy<IXuiApi> Api { get; } = api;
-    private Lazy<IRenewalRepository> RenewalRepo { get; } = renewal_repo;
     private Lazy<IDataPlaneBindingRepository> BindingRepo { get; } = binding_repo;
 
     public async Task RemoveUsers(ServerEntity radius, IEnumerable<string> usernames)
@@ -95,7 +93,8 @@ public class AccountRadiusSyncXuiService(
 
         // Docs/17 D6 + Docs/50 phase 6: the counter resets with the push, so the
         // anchor re-bases on the account's data-plane binding (never the renewal):
-        // the first poll after this charges the counter from zero
+        // an anchor-less, never-polled binding is a push reset — the next poll
+        // charges the counter from zero, and nothing is fresher than it
         var binding = await BindingRepo.Value.GetByAccount(account.Id) ??
                       new DataPlaneBindingEntity { AccountId = account.Id };
 
@@ -105,16 +104,6 @@ public class AccountRadiusSyncXuiService(
         binding.UpdatedAt = DateTime.Now;
 
         await BindingRepo.Value.Save(binding);
-
-        if (renewal.Id > 0)
-        {
-            // the renewal keeps only the usage truth; its pre-phase anchor
-            // columns are cleared so the transitional fallback never wins
-            renewal.LastSeenCounter = null;
-            renewal.LastPollTime = null;
-
-            await RenewalRepo.Value.Save(renewal);
-        }
     }
 
     public async Task<string> ChangeVpnPassword(ServerEntity radius, string username, string uuid)

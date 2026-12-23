@@ -2,6 +2,7 @@ using FluentAssertions;
 using Moq;
 using PhotonBypass.Domain.Account.Business;
 using PhotonBypass.Domain.Account.Entity;
+using PhotonBypass.Domain.Plan.Business;
 using PhotonBypass.Domain.Plan.Entity;
 using PhotonBypass.Domain.Servers.Entity;
 using PhotonBypass.Domain.Servers.Types;
@@ -84,20 +85,21 @@ public class XuiAccountSyncTest : UnitLevelServiceInitializer
         pushed.LimitIp.Should().Be(2);
         pushed.ExpiryTime.Should().BeGreaterThan(0);
 
-        // the renewal's pre-phase anchor columns are cleared so no transitional
-        // source can revive the old epoch ...
-        renewal.LastSeenCounter.Should().BeNull();
-        renewal.LastPollTime.Should().BeNull();
+        // the adapter touches neither the renewal nor its legacy anchor columns —
+        // the columns are read-only, consulted by DataPlaneAnchor.Of alone ...
+        renewal.LastSeenCounter.Should().Be(5000);
+        renewal.LastPollTime.Should().NotBeNull();
 
-        renewal_moq.Verify(repository => repository.Save(
-                It.Is<RenewalEntity>(saved => saved.LastSeenCounter == null && saved.LastPollTime == null)),
-            Times.Once);
+        renewal_moq.Verify(repository => repository.Save(It.IsAny<RenewalEntity>()), Times.Never);
 
-        // ... and the binding carries the reset: the next poll charges from zero
+        // ... the binding carries the reset (the next poll charges from zero) ...
         var binding = binding_moq.Data.Should().ContainSingle(b => b.AccountId == 3).Which;
         binding.CounterAnchor.Should().BeNull();
         binding.LastPollAt.Should().BeNull();
         binding.ServerId.Should().Be(Server.Id);
+
+        // ... and the reset wins: the stale columns cannot revive the old epoch
+        DataPlaneAnchor.Of(binding, renewal).Should().Be((null, (DateTime?)null));
     }
 
     /// <summary>
