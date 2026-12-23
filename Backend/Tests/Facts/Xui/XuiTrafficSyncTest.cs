@@ -44,20 +44,31 @@ public class XuiTrafficSyncTest : UnitLevelServiceInitializer
         api_moq.AddClient("User3", "uuid-1", 400, 600);
 
         var renewal = renewal_moq.Data.Single(r => r.VpnAccountId == 3 && r.Id == 1);
-        renewal.LastSeenCounter = 500;
-        renewal.LastPollTime = DateTime.Now.AddMinutes(-5);
         renewal.TrafficUsed = 500;
         renewal.LastActiveTime = null;
+
+        // Docs/50 phase 6: the counter anchor lives on the account's binding
+        scope.ServiceProvider.GetRequiredService<DataPlaneBindingRepositoryMoq>().Data
+            .Add(new DataPlaneBindingEntity
+            {
+                AccountId = 3,
+                ServerId = XuiServer.Id,
+                CounterAnchor = 500,
+                LastPollAt = DateTime.Now.AddMinutes(-5),
+            });
 
         var before_rows = traffic_moq.Data.Count;
 
         await scope.ServiceProvider.GetRequiredService<IXuiTrafficSync>().Run();
 
         var stored = renewal_moq.Data.Single(r => r.VpnAccountId == 3 && r.Id == 1);
-        stored.LastSeenCounter.Should().Be(1000);
         stored.TrafficUsed.Should().Be(1000);
-        stored.LastPollTime.Should().NotBeNull();
         stored.LastActiveTime.Should().NotBeNull();
+
+        var binding = scope.ServiceProvider.GetRequiredService<DataPlaneBindingRepositoryMoq>()
+            .Data.Single(b => b.AccountId == 3);
+        binding.CounterAnchor.Should().Be(1000);
+        binding.LastPollAt.Should().NotBeNull();
 
         traffic_moq.Data.Count.Should().Be(before_rows + 1);
 
@@ -66,6 +77,48 @@ public class XuiTrafficSyncTest : UnitLevelServiceInitializer
         row.NasId.Should().Be(XuiServer.Id);
         row.SessionId.Should().Be(XuiTrafficRow.SessionId(3, 1, DateTime.Now));
         row.TotalData.Should().Be(500);
+    }
+
+    /// <summary>
+    /// Docs/50 phase 6, the deploy window of the D11 anchor copy: the previous release
+    /// polled the renewal after the copy, so the copied binding is one delta behind.
+    /// The collector must take the renewal's fresher columns — the counter difference
+    /// from 600, not from the stale 500 — and then own the anchor itself.
+    /// </summary>
+    [Fact]
+    public async Task RenewalPolledAfterTheCopy_IsNotChargedTwice()
+    {
+        using var scope = App.Services.CreateScope();
+
+        UseXuiServer(scope);
+
+        scope.ServiceProvider.GetRequiredService<XuiApiMoq>().AddClient("User3", "uuid-1", 350, 350);
+
+        var renewal = scope.ServiceProvider.GetRequiredService<RenewalRepositoryMoq>()
+            .Data.Single(r => r.VpnAccountId == 3 && r.Id == 1);
+        renewal.TrafficUsed = 600;
+        renewal.LastSeenCounter = 600;
+        renewal.LastPollTime = DateTime.Now.AddMinutes(-5);
+        renewal.LastActiveTime = null;
+
+        scope.ServiceProvider.GetRequiredService<DataPlaneBindingRepositoryMoq>().Data
+            .Add(new DataPlaneBindingEntity
+            {
+                AccountId = 3,
+                ServerId = XuiServer.Id,
+                CounterAnchor = 500,
+                LastPollAt = DateTime.Now.AddMinutes(-10),
+            });
+
+        await scope.ServiceProvider.GetRequiredService<IXuiTrafficSync>().Run();
+
+        var stored = scope.ServiceProvider.GetRequiredService<RenewalRepositoryMoq>()
+            .Data.Single(r => r.VpnAccountId == 3 && r.Id == 1);
+        stored.TrafficUsed.Should().Be(700);
+
+        var binding = scope.ServiceProvider.GetRequiredService<DataPlaneBindingRepositoryMoq>()
+            .Data.Single(b => b.AccountId == 3);
+        binding.CounterAnchor.Should().Be(700);
     }
 
     [Fact]

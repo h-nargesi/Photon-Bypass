@@ -12,8 +12,9 @@ namespace PhotonBypass.Domain.Plan.Entity;
 [Table("AccountEntitlement")]
 public class AccountEntitlementEntity : IBaseEntity
 {
-    /// <summary>The VPN account id.</summary>
+    /// <summary>The VPN account id — the row key, never an identity.</summary>
     [Key]
+    [DatabaseGenerated(DatabaseGeneratedOption.None)]
     public int Id { get; set; }
 
     /// <summary>The head grant (the latest renewal of the legacy cohort, Docs/50 D11); NULL = no usable grant.</summary>

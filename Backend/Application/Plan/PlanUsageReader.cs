@@ -1,4 +1,5 @@
 using PhotonBypass.Domain.Plan;
+using PhotonBypass.Domain.Plan.Business;
 using PhotonBypass.Domain.Plan.Entity;
 using PhotonBypass.Domain.Servers;
 using PhotonBypass.Domain.Servers.Entity;
@@ -10,11 +11,13 @@ namespace PhotonBypass.Application.Plan;
 class PlanUsageReader(
     Lazy<IPlanStateRepository> plan_state_repo,
     Lazy<IRenewalRepository> renewal_repo,
-    Lazy<IServerRepository> server_repo) : IPlanUsageReader
+    Lazy<IServerRepository> server_repo,
+    Lazy<IDataPlaneBindingRepository> binding_repo) : IPlanUsageReader
 {
     private Lazy<IPlanStateRepository> PlanStateRepo { get; } = plan_state_repo;
     private Lazy<IRenewalRepository> RenewalRepo { get; } = renewal_repo;
     private Lazy<IServerRepository> ServerRepo { get; } = server_repo;
+    private Lazy<IDataPlaneBindingRepository> BindingRepo { get; } = binding_repo;
 
     public async Task<PlanUsageSnapshot?> GetUsage(int account_id)
     {
@@ -28,8 +31,9 @@ class PlanUsageReader(
     public async Task<PlanUsageSnapshot> GetUsage(PlanStateEntity plan)
     {
         var renewal = await LoadXuiRenewal(plan);
+        var binding = renewal == null ? null : await BindingRepo.Value.GetByAccount(plan.Id);
 
-        return BuildSnapshot(plan, renewal);
+        return BuildSnapshot(plan, renewal, binding);
     }
 
     public async Task<Dictionary<int, PlanUsageSnapshot>> GetUsage(IEnumerable<int> account_ids)
@@ -47,14 +51,22 @@ class PlanUsageReader(
             .GroupBy(server => server.RealmId)
             .ToDictionary(group => group.Key, group => group.First());
 
-        var renewal_dictionary = await RenewalRepo.Value.GetLatestByAccountIds(
-            plan_dictionary.Values
-                .Where(plan => IsXuiRealm(plan.RealmId, realm_servers))
-                .Select(plan => plan.Id));
+        var xui_accounts = plan_dictionary.Values
+            .Where(plan => IsXuiRealm(plan.RealmId, realm_servers))
+            .Select(plan => plan.Id)
+            .ToList();
+
+        var renewal_dictionary = await RenewalRepo.Value.GetLatestByAccountIds(xui_accounts);
+
+        // Docs/50 phase 6: the binding rows tell whether the account's x-ui side
+        // was ever polled, pushed or seeded — the "authoritative renewal
+        // columns" signal, previously the renewal's anchor columns
+        var binding_dictionary = await BindingRepo.Value.GetByAccountIds(xui_accounts);
 
         return plan_dictionary.Values.ToDictionary(
             plan => plan.Id,
-            plan => BuildSnapshot(plan, renewal_dictionary.GetValueOrDefault(plan.Id)));
+            plan => BuildSnapshot(plan, renewal_dictionary.GetValueOrDefault(plan.Id),
+                binding_dictionary.GetValueOrDefault(plan.Id)));
     }
 
     private async Task<RenewalEntity?> LoadXuiRenewal(PlanStateEntity plan)
@@ -77,19 +89,22 @@ class PlanUsageReader(
                (server.Features & ServerFeature.Xui) != 0;
     }
 
-    private static PlanUsageSnapshot BuildSnapshot(PlanStateEntity plan, RenewalEntity? renewal)
+    private static PlanUsageSnapshot BuildSnapshot(
+        PlanStateEntity plan, RenewalEntity? renewal, DataPlaneBindingEntity? binding = null)
     {
         if (renewal == null)
         {
             return FromView(plan);
         }
 
-        // Migrated renewals may carry authoritative usage before the first
-        // collector poll. LastSeenCounter also identifies seeded unlimited plans.
-        var has_renewal_traffic = renewal.LastPollTime.HasValue ||
-                                  renewal.LastSeenCounter.HasValue ||
-                                  renewal.CumulativeTrafficLeft.HasValue;
-        var has_renewal_expiry = renewal.LastPollTime.HasValue || HasStackedExpiry(renewal);
+        // Migrated renewals may carry authoritative usage before the first collector poll,
+        // and a seeded anchor identifies seeded unlimited plans. Docs/50 phase 6: the anchor
+        // lives on the binding, and DataPlaneAnchor.Of is the one rule that may consult the
+        // renewal's legacy columns (the deploy window of the D11 copy).
+        var anchor = DataPlaneAnchor.Of(binding, renewal);
+        var has_anchor = anchor.CounterAnchor.HasValue || anchor.LastPoll.HasValue;
+        var has_renewal_traffic = has_anchor || renewal.CumulativeTrafficLeft.HasValue;
+        var has_renewal_expiry = has_anchor || HasStackedExpiry(renewal);
 
         if (!has_renewal_traffic && !has_renewal_expiry)
         {

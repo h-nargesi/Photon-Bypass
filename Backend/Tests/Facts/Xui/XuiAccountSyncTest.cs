@@ -57,6 +57,17 @@ public class XuiAccountSyncTest : UnitLevelServiceInitializer
 
         api_moq.AddClient("User3", "old-uuid", 400, 600);
 
+        // Docs/50 phase 6: the account's anchor lives on its data-plane binding — the
+        // push resets the x-ui counter, so it re-bases the binding too
+        var binding_moq = scope.ServiceProvider.GetRequiredService<DataPlaneBindingRepositoryMoq>();
+        binding_moq.Data.Add(new DataPlaneBindingEntity
+        {
+            AccountId = 3,
+            ServerId = 99,
+            CounterAnchor = 5000,
+            LastPollAt = DateTime.Now.AddHours(-1),
+        });
+
         var service = scope.ServiceProvider.GetRequiredKeyedService<IInfraAccountRadiusSyncService>(RadiusType.Xui);
 
         await service.SyncUserAndActive(Server, account, renewal);
@@ -73,12 +84,63 @@ public class XuiAccountSyncTest : UnitLevelServiceInitializer
         pushed.LimitIp.Should().Be(2);
         pushed.ExpiryTime.Should().BeGreaterThan(0);
 
+        // the renewal's pre-phase anchor columns are cleared so no transitional
+        // source can revive the old epoch ...
         renewal.LastSeenCounter.Should().BeNull();
         renewal.LastPollTime.Should().BeNull();
 
         renewal_moq.Verify(repository => repository.Save(
                 It.Is<RenewalEntity>(saved => saved.LastSeenCounter == null && saved.LastPollTime == null)),
             Times.Once);
+
+        // ... and the binding carries the reset: the next poll charges from zero
+        var binding = binding_moq.Data.Should().ContainSingle(b => b.AccountId == 3).Which;
+        binding.CounterAnchor.Should().BeNull();
+        binding.LastPollAt.Should().BeNull();
+        binding.ServerId.Should().Be(Server.Id);
+    }
+
+    /// <summary>
+    /// Docs/50 phase 6: an account that was never polled or pushed has no binding — the
+    /// first push creates it, already re-based.
+    /// </summary>
+    [Fact]
+    public async Task SyncUserAndActive_AccountWithoutABinding_CreatesItReBased()
+    {
+        using var scope = App.Services.CreateScope();
+
+        var api_moq = scope.ServiceProvider.GetRequiredService<XuiApiMoq>();
+        var binding_moq = scope.ServiceProvider.GetRequiredService<DataPlaneBindingRepositoryMoq>();
+
+        var account = new VpnAccountEntity
+        {
+            Id = 3,
+            RealmId = Server.RealmId,
+            Username = "User3",
+            VpnPassword = "4c1f3b2a-1111-2222-3333-444455556666",
+        };
+
+        var renewal = new RenewalEntity
+        {
+            Id = 11,
+            VpnAccountId = 3,
+            SimultaneousUser = 2,
+            TrafficLimit = 25 * StaticValues.BytesInGigLong,
+            TimeLimitInDays = 30,
+        };
+
+        api_moq.AddClient("User3", "old-uuid", 400, 600);
+
+        var service = scope.ServiceProvider.GetRequiredKeyedService<IInfraAccountRadiusSyncService>(RadiusType.Xui);
+
+        binding_moq.Data.Should().BeEmpty();
+
+        await service.SyncUserAndActive(Server, account, renewal);
+
+        var binding = binding_moq.Data.Should().ContainSingle(b => b.AccountId == 3).Which;
+        binding.CounterAnchor.Should().BeNull();
+        binding.LastPollAt.Should().BeNull();
+        binding.ServerId.Should().Be(Server.Id);
     }
 
     [Fact]

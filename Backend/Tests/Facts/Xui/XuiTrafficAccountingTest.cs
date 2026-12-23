@@ -35,7 +35,7 @@ public class XuiTrafficAccountingTest
     {
         var renewal = Renewal();
 
-        var result = XuiTrafficAccounting.Compute(NasId, DateTime.Now, Stats(30, 70), renewal, null, null);
+        var result = XuiTrafficAccounting.Compute(NasId, DateTime.Now, Stats(30, 70), renewal, null, null, renewal.LastSeenCounter, renewal.LastPollTime);
 
         result.Delta.Should().Be(100);
         result.EpochAlarm.Should().BeFalse();
@@ -49,7 +49,7 @@ public class XuiTrafficAccountingTest
     {
         var renewal = Renewal(seen_counter: 1000, last_poll: DateTime.Now.AddMinutes(-5), traffic_used: 1000);
 
-        var result = XuiTrafficAccounting.Compute(NasId, DateTime.Now, Stats(500, 600), renewal, null, null);
+        var result = XuiTrafficAccounting.Compute(NasId, DateTime.Now, Stats(500, 600), renewal, null, null, renewal.LastSeenCounter, renewal.LastPollTime);
 
         result.Delta.Should().Be(100);
         result.EpochAlarm.Should().BeFalse();
@@ -62,7 +62,7 @@ public class XuiTrafficAccountingTest
     {
         var renewal = Renewal(seen_counter: 5000, last_poll: DateTime.Now.AddMinutes(-5), traffic_used: 5000);
 
-        var result = XuiTrafficAccounting.Compute(NasId, DateTime.Now, Stats(30, 70), renewal, null, null);
+        var result = XuiTrafficAccounting.Compute(NasId, DateTime.Now, Stats(30, 70), renewal, null, null, renewal.LastSeenCounter, renewal.LastPollTime);
 
         result.EpochAlarm.Should().BeTrue();
         result.Delta.Should().Be(100);
@@ -76,7 +76,7 @@ public class XuiTrafficAccountingTest
         var last_active = DateTime.Now.AddDays(-3);
         var renewal = Renewal(seen_counter: 100, last_poll: DateTime.Now.AddMinutes(-5), 100, last_active);
 
-        var result = XuiTrafficAccounting.Compute(NasId, DateTime.Now, Stats(50, 50), renewal, null, null);
+        var result = XuiTrafficAccounting.Compute(NasId, DateTime.Now, Stats(50, 50), renewal, null, null, renewal.LastSeenCounter, renewal.LastPollTime);
 
         result.Delta.Should().Be(0);
         result.NewLastActiveTime.Should().BeNull();
@@ -92,7 +92,7 @@ public class XuiTrafficAccountingTest
         var renewal = Renewal(seen_counter: 1000,
             last_poll: new DateTime(2026, 10, 12, 10, 0, 0), traffic_used: 1000);
 
-        var result = XuiTrafficAccounting.Compute(NasId, now, Stats(1500, 1500), renewal, null, null);
+        var result = XuiTrafficAccounting.Compute(NasId, now, Stats(1500, 1500), renewal, null, null, renewal.LastSeenCounter, renewal.LastPollTime);
 
         result.Delta.Should().Be(2000);
 
@@ -119,7 +119,7 @@ public class XuiTrafficAccountingTest
             [new DateTime(2026, 10, 15)] = 100,
         };
 
-        var result = XuiTrafficAccounting.Compute(NasId, now, Stats(2500, 500), renewal, null, null, history);
+        var result = XuiTrafficAccounting.Compute(NasId, now, Stats(2500, 500), renewal, null, null, renewal.LastSeenCounter, renewal.LastPollTime, history);
 
         result.Delta.Should().Be(2000);
         result.Rows.Should().HaveCount(2);
@@ -139,7 +139,7 @@ public class XuiTrafficAccountingTest
         var renewal = Renewal(seen_counter: 5000,
             last_poll: new DateTime(2026, 10, 12, 10, 0, 0), traffic_used: 5000);
 
-        var result = XuiTrafficAccounting.Compute(NasId, now, Stats(300, 300), renewal, null, null);
+        var result = XuiTrafficAccounting.Compute(NasId, now, Stats(300, 300), renewal, null, null, renewal.LastSeenCounter, renewal.LastPollTime);
 
         result.EpochAlarm.Should().BeTrue();
         result.Rows.Should().ContainSingle();
@@ -157,10 +157,10 @@ public class XuiTrafficAccountingTest
 
         old_row_session.Should().NotBe(new_row_session);
 
-        var old_result = XuiTrafficAccounting.Compute(NasId, now, Stats(10, 10), Renewal(traffic_used: 0), null, null);
+        var old_result = XuiTrafficAccounting.Compute(NasId, now, Stats(10, 10), Renewal(traffic_used: 0), null, null, null, null);
         var new_renewal = Renewal();
         new_renewal.Id = 8;
-        var new_result = XuiTrafficAccounting.Compute(NasId, now, Stats(5, 5), new_renewal, null, null);
+        var new_result = XuiTrafficAccounting.Compute(NasId, now, Stats(5, 5), new_renewal, null, null, null, null);
 
         old_result.Rows[0].SessionId.Should().Be(old_row_session);
         new_result.Rows[0].SessionId.Should().Be(new_row_session);
@@ -184,7 +184,7 @@ public class XuiTrafficAccountingTest
             DataOut = 400,
         };
 
-        var result = XuiTrafficAccounting.Compute(NasId, now, Stats(1000, 2000), renewal, today_row, null);
+        var result = XuiTrafficAccounting.Compute(NasId, now, Stats(1000, 2000), renewal, today_row, null, renewal.LastSeenCounter, renewal.LastPollTime);
 
         var row = result.Rows.Should().ContainSingle().Subject;
         row.Id.Should().Be(900);
@@ -197,7 +197,7 @@ public class XuiTrafficAccountingTest
     {
         var renewal = Renewal(seen_counter: 1000, last_poll: DateTime.Now.AddMinutes(-5), traffic_used: 1000);
 
-        var result = XuiTrafficAccounting.Compute(60, DateTime.Now, Stats(2000, 2000), renewal, null, NasId);
+        var result = XuiTrafficAccounting.Compute(60, DateTime.Now, Stats(2000, 2000), renewal, null, NasId, renewal.LastSeenCounter, renewal.LastPollTime);
 
         result.ServerChange.Should().BeTrue();
         result.Delta.Should().Be(0);
