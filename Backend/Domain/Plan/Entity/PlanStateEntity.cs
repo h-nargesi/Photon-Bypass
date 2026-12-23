@@ -61,11 +61,19 @@ public class PlanStateEntity : IRenewalEntity, IBaseEntity
     [NotMapped]
     public TimeSpan? TimeLeft => ExpirationDate - DateTime.Now;
 
+    // Docs/50 §5.1: the numerators are stacked (merged policy) while the
+    // denominators are the latest renewal's own limits — both percents are
+    // clamped to 0..100 so no progress bar overflows and IsFinishing keeps
+    // reading a sane value until the sequential model replaces the formula
     [NotMapped]
-    public double? TrafficLeftPercent => 100 * TrafficLeft / (double?)TrafficLimit;
+    public double? TrafficLeftPercent => TrafficLeft.HasValue && TrafficLimit.HasValue
+        ? Math.Clamp(100 * TrafficLeft.Value / (double)TrafficLimit.Value, 0, 100)
+        : null;
 
     [NotMapped]
-    public double? TimeLeftPercent => TimeLeft.HasValue && TimeLimitInDays.HasValue ? 100 * TimeLeft.Value.TotalDays / TimeLimitInDays : null;
+    public double? TimeLeftPercent => TimeLeft.HasValue && TimeLimitInDays.HasValue
+        ? Math.Clamp(100 * TimeLeft.Value.TotalDays / TimeLimitInDays.Value, 0, 100)
+        : null;
 
     public DateTime Created { get; init; } = DateTime.Now;
 }
