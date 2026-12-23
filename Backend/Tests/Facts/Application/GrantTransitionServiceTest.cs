@@ -51,6 +51,13 @@ public class GrantTransitionServiceTest : UnitLevelServiceInitializer
         // instances the test asserts on
         renewal_moq.Data.AddRange(rows);
         renewal_moq.Setup(repo => repo.GetLiveGrantAccountIds()).ReturnsAsync([AccountId]);
+
+        // the batched timeline read answers this account's rows alone — the fixture's
+        // legacy row of the account (an unlimited head) stays out of the scenarios
+        renewal_moq.Setup(repo => repo.GetByAccountIds(It.IsAny<IEnumerable<int>>())).ReturnsAsync(rows);
+
+        // the single-account read (the service's batch is the call above) — used by
+        // the fresh per-request evaluation the last scenario asserts through
         renewal_moq.Setup(repo => repo.GetTimelineByAccount(AccountId)).ReturnsAsync(rows);
 
         scope.ServiceProvider.GetRequiredService<PlanStateRepositoryMoq>().Data[AccountId].TrafficLeft = traffic_left;

@@ -23,14 +23,23 @@ class GrantTransitionService(
         // cohort (NULL state) is never rewritten
         var account_ids = await RenewalRepo.Value.GetLiveGrantAccountIds();
 
+        if (account_ids.Count == 0) return;
+
+        // batched like the entitlement materializer — three queries for the whole
+        // working set, never two per account
+        var rows_by_account = (await RenewalRepo.Value.GetByAccountIds(account_ids))
+            .GroupBy(row => row.VpnAccountId)
+            .ToDictionary(group => group.Key, group => group.OrderBy(row => row.Id).ToList());
+
+        var usages = await UsageReader.Value.GetUsage(account_ids);
+
         var stamps = new List<GrantStamp>();
         var started = new List<RenewalEntity>();
 
         foreach (var account_id in account_ids)
         {
-            var rows = await RenewalRepo.Value.GetTimelineByAccount(account_id);
-            var usage = await UsageReader.Value.GetUsage(account_id);
-            var evaluation = PlanTimeline.Evaluate(AccountEntitlementService.MapFacts(rows, usage), now);
+            var rows = rows_by_account.GetValueOrDefault(account_id) ?? [];
+            var evaluation = PlanTimeline.Evaluate(AccountEntitlementService.MapFacts(rows, usages.GetValueOrDefault(account_id)), now);
 
             var live = rows
                 .Where(row => row.State is RenewalState.Queued or RenewalState.Active)
