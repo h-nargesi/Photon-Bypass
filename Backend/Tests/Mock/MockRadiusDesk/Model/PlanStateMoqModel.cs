@@ -9,6 +9,10 @@ public class PlanStateMoqModel
 
     public string Username { get; set; } = null!;
 
+    /// <summary>The latest renewal's id; NULL = the account has no renewal (Docs/29) —
+    /// the only "has a plan" signal on the view (Docs/50 §5.2).</summary>
+    public int? RenewalId { get; set; }
+
     public VpnAccountStatus Status { get; set; }
 
     /// <summary>NULL on the view = unlimited connections (Docs/29).</summary>
@@ -39,6 +43,7 @@ public class PlanStateMoqModel
             Username = Username,
             Status = Status,
             UserId = UserId,
+            RenewalId = RenewalId,
             SimultaneousUser = SimultaneousUser,
             RealmId = RealmId,
             TrafficLimit = TrafficLimit,

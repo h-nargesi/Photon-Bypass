@@ -129,10 +129,9 @@ internal class VpnAccountRepositoryMoq : Mock<IVpnAccountRepository>, IUnitLevel
                         .Any(user => user.Id == account.UserId && mask.Contains(user.Username)))
                     .Select(account =>
                     {
-                        // HasPlan mirrors the SQL case on PlanState.RenewalId: the
-                        // mock only stores rows for accounts with a renewal, so the
-                        // row's presence is the signal (Docs/39 fixed the old
-                        // SimultaneousUser stand-in, which broke on unlimited counts)
+                        // HasPlan mirrors the SQL case on PlanState.RenewalId —
+                        // the only "has a plan" signal, a renewal-less account
+                        // still has a view row with NULL plan columns (Docs/50 §5.2)
                         var state = plan_state_moq.Data.GetValueOrDefault(account.Id);
 
                         return new UserAccountOverviewModel
@@ -146,7 +145,7 @@ internal class VpnAccountRepositoryMoq : Mock<IVpnAccountRepository>, IUnitLevel
                             RealmTitle = realm_moq.Data.GetValueOrDefault(account.RealmId)?.Title,
                             Status = account.Status,
                             Created = account.Created,
-                            HasPlan = state != null,
+                            HasPlan = state?.RenewalId != null,
                             SimultaneousUser = state?.SimultaneousUser,
                             ExpirationDate = state?.ExpirationDate,
                             TrafficLimit = state?.TrafficLimit,

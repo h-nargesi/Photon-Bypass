@@ -349,9 +349,16 @@ class VpnApplication(
                 $"account is email address is unknown: target={owner.Username}");
         }
 
-        var plan = (await PlanStateRepo.Value.GetPlanState(account.Id)) ??
-                   throw new UserException("در حال حاضر هیچ پلنی برای این کاربر فعال نیست!",
-                       $"There is not ant plan for user {account.Username}");
+        var plan = (await PlanStateRepo.Value.GetPlanState(account.Id));
+
+        // Docs/50 §5.2: the view lists renewal-less accounts too (a row with
+        // NULL plan columns) — RenewalId is the "has a plan" signal, never
+        // the row itself
+        if (plan?.RenewalId is null)
+        {
+            throw new UserException("در حال حاضر هیچ پلنی برای این کاربر فعال نیست!",
+                $"There is not ant plan for user {account.Username}");
+        }
 
         var info = await ServerMngSrv.Value.GetDataPlaneInfo(account.RealmId);
 
@@ -363,7 +370,9 @@ class VpnApplication(
     {
         var plan = await PlanStateRepo.Value.GetPlanState(account.Id);
 
-        if (plan == null)
+        // Docs/50 §5.2: a renewal-less account still has a view row (NULL plan
+        // columns) — RenewalId is the only "has a plan" signal
+        if (plan?.RenewalId is null)
         {
             throw new UserException("در حال حاضر هیچ پلنی برای این کاربر فعال نیست!",
                 $"There is not ant plan for user {account.Username}");

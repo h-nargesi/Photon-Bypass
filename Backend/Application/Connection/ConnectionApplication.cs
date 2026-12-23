@@ -99,7 +99,9 @@ class ConnectionApplication(
     {
         var plan = await PlanStateRepo.Value.GetPlanState(account.Id);
 
-        if (plan == null)
+        // Docs/50 §5.2: a renewal-less account still has a view row (NULL plan
+        // columns) — RenewalId is the only "has a plan" signal
+        if (plan?.RenewalId is null)
         {
             throw new UserException("در حال حاضر هیچ پلنی برای این کاربر فعال نیست!",
                 $"There is not ant plan for user {account.Username}");

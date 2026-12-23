@@ -95,6 +95,20 @@ public class VpnApplicationTest : UnitLevelServiceInitializer
         using var scope = App.Services.CreateScope();
         var vpn_app = scope.ServiceProvider.GetRequiredService<IVpnApplication>();
 
+        // the real view answers a row for a renewal-less account (Docs/50
+        // §5.2): the plan columns are NULL — the gate must test RenewalId,
+        // not the row itself
+        scope.ServiceProvider.GetRequiredService<PlanStateRepositoryMoq>()
+            .Setup(x => x.GetPlanState(6))
+            .ReturnsAsync(new PlanStateEntity
+            {
+                Id = 6,
+                Username = "User6",
+                UserId = 6,
+                Status = VpnAccountStatus.Active,
+                RealmId = 1,
+            });
+
         // Docs/08 contract kept: credential operations require an active plan
         var func = () => vpn_app.ChangeVpnPassword(6, "new_password");
 
@@ -397,6 +411,7 @@ public class VpnApplicationTest : UnitLevelServiceInitializer
                 Id = 8,
                 Username = "User8",
                 UserId = 8,
+                RenewalId = 908,
                 Status = VpnAccountStatus.Active,
                 SimultaneousUser = 1,
                 RealmId = 1,

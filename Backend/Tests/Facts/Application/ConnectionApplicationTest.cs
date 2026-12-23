@@ -1,7 +1,11 @@
 ﻿using FluentAssertions;
+using Moq;
 using PhotonBypass.Application.Connection;
+using PhotonBypass.Domain.Account.Model;
+using PhotonBypass.Domain.Plan.Entity;
 using PhotonBypass.ErrorHandler;
 using PhotonBypass.Test.Initializer;
+using PhotonBypass.Test.Mock.MockLocalRepository;
 using PhotonBypass.Test.Mock.MockServerBridge;
 
 namespace PhotonBypass.Test.Facts.Application;
@@ -34,7 +38,20 @@ public class ConnectionApplicationTest : UnitLevelServiceInitializer
         using var scope = App.Services.CreateScope();
         var connection_app = scope.ServiceProvider.GetRequiredService<IConnectionApplication>();
 
-        // Docs/08 contract kept: live-session listing requires an active plan
+        // the real view answers a row for a renewal-less account (Docs/50
+        // §5.2): the plan columns are NULL — the gate must test RenewalId,
+        // not the row itself
+        scope.ServiceProvider.GetRequiredService<PlanStateRepositoryMoq>()
+            .Setup(x => x.GetPlanState(6))
+            .ReturnsAsync(new PlanStateEntity
+            {
+                Id = 6,
+                Username = "User6",
+                UserId = 6,
+                Status = VpnAccountStatus.Active,
+                RealmId = 1,
+            });
+
         var func = () => connection_app.GetCurrentConnectionState(6);
 
         await func.Should().ThrowAsync<UserException>();
