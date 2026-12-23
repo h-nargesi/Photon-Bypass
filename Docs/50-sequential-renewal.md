@@ -271,6 +271,12 @@ DataPlaneBinding   (one row per account × server)
   exhaustion and builds the queue summary.*
 - **`AccountEntitlement`** separates the two read models: `Current*` for the dashboard and the
   operational gates, `Tail*` for the warning and abandonment jobs. No recursive view serves both.
+  *Implemented 2026-12-23 (phase 4, shadow): the table + repository + the hourly materializer
+  (`AccountEntitlementService`, wired into `JobInterval`) write one row per account beside the
+  `PlanState` view; no reader consumes it yet. The legacy cohort head mapping follows D11 — the
+  engine's current-grant answer equals the decision source by construction, a Warning-level
+  divergence is a mapping bug, and an ended grant the source still reports is the explained
+  merged-policy residue. Queue-summary columns (D3) ride the table for the phase-5 read switch.*
 - **`DataPlaneBinding`** owns the counter anchor. A counter belongs to a client on one server,
   not to a purchase. Docs/17 D6 rejected the equivalent `ClientCounterState` as
   over-engineering for an unreleased product; with server moves and migrations it is the right
