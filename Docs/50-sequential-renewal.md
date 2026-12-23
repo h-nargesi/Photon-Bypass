@@ -3,7 +3,8 @@
 > **خلاصه**: سند تصمیم معماری تمدید ترتیبی برای هر دو نوع سرور (Radius و x-ui)؛ همه‌ی تصمیم‌های مالک (D1 تا D13)، طبقه‌بندی مصرف‌کنندگان `PlanState`، ایرادهای یافت‌شده و فازبندی. پرسش ۹ به جلسه‌ی مالی موکول شده و هنوز چیزی پیاده نشده است.
 
 Status: **Execution — decisions closed (Q9 deferred to a finance session). Phases 1–5 landed
-2026-12-23; the phase-7 probe/reconciler, phase-8 (D5) and phase-9 (D11) remain.** D1–D3 were
+2026-12-23 and phase 6 on 2026-12-24; the phase-7 probe/reconciler, phase-8 (D5) and the
+phase-9 backfill remain.** D1–D3 were
 taken by the owner on 2026-12-21, D4–D13 on 2026-12-21/22. The design comes from the
 2026-12-20 architecture session (summarized in the root `planstate.md`). While phases land,
 `AGENTS.md` and the earlier decision records describe the current behaviour; each record this
@@ -46,6 +47,31 @@ the timeline engine:
 - The shadow contract of phase 4 became the tail check: the engine's tail (the merged lookahead)
   must equal the decision source; the queue distributes the merged remaining across the grants
   (`MapFacts`).
+
+**Phase 6 record (2026-12-24)** — the counter anchor moved off the purchase:
+
+- `DataPlaneBinding` (identity `Id`, `UNIQUE(AccountId)`, FK cascade) carries the x-ui counter
+  anchor (`CounterAnchor`), the poll time (`LastPollAt`) and `ServerId`. The renewal keeps only
+  the usage truth (`TrafficUsed`, `LastActiveTime`) and the phase-5 projection columns.
+- The D11 anchor phase shipped inside `DataPlaneBinding.sql`: an idempotent copy of each
+  account's **latest** renewal anchor (`NOT EXISTS` guard). The deploy window needs care —
+  the previous release keeps polling and pushing until it stops, so a copied binding can be
+  stale or void by the time this release starts. `XuiTrafficAccounting.AnchorOf` resolves the
+  anchor that governs each poll: the binding owns it, **except** a renewal the previous release
+  polled after the copy (its columns are the fresher truth — a stale copy would charge that
+  delta twice) and a purchase the previous release settled after the binding's last poll (its
+  push reset the x-ui counter, so the anchor is void and the first poll charges everything
+  since the reset). An anchor-less, never-polled binding is this release's own push reset and
+  wins over any renewal column. The batch order on deploy therefore does not matter.
+- Atomicity is unchanged: the binding rows are written in the collector's existing transaction
+  (the repositories share the scoped `LocalDbContext`), so a traffic-write failure rolls the
+  anchor back with everything else.
+- No behaviour change is intended: delta accounting, epoch detection, server-change re-basing,
+  the freshness window (`RefreshMinAgeSeconds`) and the sole-writer rule (Docs/43 D7) are the
+  same code paths with the anchor arriving as a parameter.
+- Verified by the real-database `DataPlaneBindingMigrationTest` (the copy takes the latest
+  renewal only, re-running copies nothing, an account without an anchor gets no row, the
+  repository round-trips) and by the x-ui unit tests re-pointed at the binding.
 
 ## 1. Context
 
@@ -309,6 +335,17 @@ DataPlaneBinding   (one row per account × server)
   not to a purchase. Docs/17 D6 rejected the equivalent `ClientCounterState` as
   over-engineering for an unreleased product; with server moves and migrations it is the right
   long-term home.
+  *Implemented 2026-12-24 (phase 6): one row per account (`UNIQUE(AccountId)` — a realm move
+  re-bases the anchor through the existing server-change path, so no AccountId×ServerId key is
+  needed) carrying `CounterAnchor`/`LastPollAt`/`ServerId`. `XuiTrafficAccounting.Compute`
+  takes the anchor and the poll time as parameters; `XuiTrafficSync` reads and writes them on
+  the binding inside the same transaction as the traffic rows and the renewal's usage columns;
+  `SyncUserAndActive` re-bases the binding on a push; `PlanUsageReader` reads the binding for
+  the "authoritative renewal columns" signal. The script's second batch is the D11 anchor
+  copy (latest renewal per account, `NOT EXISTS` guard); `XuiTrafficAccounting.AnchorOf`
+  rules the deploy window (the phase-6 record below). `ExternalId`/`AppliedVersion` land
+  with the phase-7 reconciler. The two `Renewal` anchor columns stay readable as the
+  transitional source for one release, then are dropped (root `TODO.md`).*
 - **Capability-based adapters.** Each adapter declares its abilities (`QueuesGrants`,
   `NativeFirstAuth`, `SessionAccounting`, `CounterReset`, `BandwidthLimit`, `OnDemandUsageRead`).
   Nothing above Infrastructure asks for a kind — the Docs/43 D4 rule, generalized.

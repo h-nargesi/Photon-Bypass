@@ -110,6 +110,12 @@ User Manager و RadiusDesk عضو را stub می‌کنند (`Abilities = None`�
 و هیچ فراخوانی راه دور انجام نمی‌شود. بدون state جدید؛ دکمه و دوبار-ثبت هر دو پوشش
 داده می‌شوند (حداکثر ۲ لیست‌کشی در دقیقه به ازای هر اکانت).
 
+> **Amended by [Docs/50](50-sequential-renewal.md) phase 6 (2026-12-24).** The freshness signal is
+> `DataPlaneBinding.LastPollAt` (the anchor moved off `Renewal`, Docs/17 D6 as amended);
+> `XuiTrafficSync.IsFresh` takes the newest of the binding's poll and the renewal's transitional
+> column, so a poll by the previous release during the deploy window still debounces the button.
+> Nothing else changes: still no new state, still the same `RefreshMinAgeSeconds` window.
+
 ### D7 — نویسنده‌ی یگانه (اصلاح Docs/17 D11) ✅
 
 هسته‌ی `XuiTrafficSync` تنها نویسنده می‌ماند و دو فراخوان دارد: `Run` (کارگر) و
