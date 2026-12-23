@@ -123,6 +123,27 @@ the service knows exactly when the head changed), D6's profile-level connection 
 lookahead and its boundary corrections (D7), the first-auth grant's notice at activation, and
 retiring the merged projection.
 
+*The shape the head-only push takes (worked out for the next session, not decided by the
+owner yet):*
+
+- *Rule on the router: **at most one assignment per user — the head's profile**. A purchase
+  that queues grants nothing on the router (only its profile row is prepared, so its promotion
+  is instant); a purchase that becomes the head, and the transition that promotes a queued
+  grant, reconcile the user to exactly one `user-profile` row. The reconcile is idempotent
+  (keep the row that already carries the head's profile, remove the rest, assign when missing)
+  and needs no grant-to-row identity.*
+- *The legacy cohort is the exception that proves the rule: a migrated head's stacked limits
+  **are** the sum of its component purchases' assignments (the rows the D11 backfill marks
+  `Consumed` on the panel), so those assignment rows are left alone while the legacy head is
+  current. They are all expired on the router by the time the panel's head ends (each profile
+  ends at assignment + validity, the stacked end at `LaterOf(now, old end) + days` — never
+  earlier), so the first promotion behind a legacy head may remove them safely.*
+- *The connection count then has one carrier at a time: the user-level `shared-users` set when
+  the head is assigned. That satisfies D6's intent (queued grants may differ) without the
+  `-u{n}` profile twins — **an owner decision to confirm or to keep D6 as written**.*
+- *x-ui needs nothing in this slice: its push already sends the merged tail (the lookahead of
+  D7); only the boundary corrections and the minute-level time job remain.
+
 
 ## 1. Context
 
