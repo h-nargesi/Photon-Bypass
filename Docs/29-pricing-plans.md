@@ -18,7 +18,7 @@
 
 ## قرارداد محاسبه‌گر
 
-> **Planned amendment by [Docs/50](50-sequential-renewal.md) D4/D5/D12 — not implemented:** a quote with both `Days` and `TrafficBytes` NULL is rejected by `EnsureValid` (D4); the plan gains a `RefundBasis` setting (Time / Traffic / Max) snapshotted on the invoice quote like `StartsOnFirstAuth` (D5); the `State*` inputs leave `PlanCalcInput` (D12 — check `CalculatorCode` for `input.State` before the removal).
+> **Amended by [Docs/50](50-sequential-renewal.md) D4/D12 — implemented 2026-12-23 (D5 still waits for the finance session):** a quote with both `Days` and `TrafficBytes` NULL is rejected by `EnsureValid` (D4); the `State*` inputs left `PlanCalcInput` (D12 — `PlanQuote` never carried them; the website script never read them).
 
 `PricingPlan.CalculatorCode` (`NVARCHAR(MAX)` — متن یونیکد) یک کلاس C# بدون state به نام `Calculator` است که `IPlanCalculator` را پیاده می‌کند (`Domain/Plan/PlanQuote.cs`)؛ `PriceCalculator` (`Infrastructure/Services/PriceCalculator.cs`، Singleton) آن را یک‌بار per plan per process با Roslyn کامپایل می‌کند و مستقیم صدا می‌زند — بدون JSON و بدون reflection:
 

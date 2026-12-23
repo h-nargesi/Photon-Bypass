@@ -42,7 +42,7 @@
 | D9 | **منوی محورها از پلن**: محور مقید (هر دو کرانه پر) → select فعال با گزینه‌های مضرب پایه تا سقف (ترافیک به GB، کپ 32767)؛ مقدار پیش‌فرض = مقدار فعلی اکانت (plan-info) اگر در گزینه‌ها باشد وگرنه پایه. محور باز → select غیرفعال، مقدار ارسال نمی‌شود، و بعد از هر estimate مقدار محاسبه‌شده را نشان می‌دهد (قبلش راهنمای «بدون محدودیت (طبق پلن)»). گارد ثبت: پلن انتخاب‌شده + همهٔ محورهای مقید دارای مقدار. `RenewalRequest.days/gigabytes/simultaneousUserCount` در فرانت اختیاری شدند و payload بدون کلیدهای undefined ساخته می‌شود. |
 | D10 | پهنای‌باند همچنان UI ندارد؛ پلنِ مقید به bandwidth از فرم قابل خرید نیست (رد در estimate با پیام موجود) — باز تا محور UI بگیرد. |
 
-> **Planned amendment by [Docs/50](50-sequential-renewal.md) D12 — not implemented:** D3's "live `state`" input of the estimate goes away with the `State*` calculator inputs; the estimate stays priced exactly like the purchase with the remaining inputs.
+> **Amended by [Docs/50](50-sequential-renewal.md) D12 — implemented 2026-12-23:** D3's "live `state`" input of the estimate went away with the `State*` calculator inputs; the estimate stays priced exactly like the purchase with the remaining inputs.
 
 ## تست‌ها
 

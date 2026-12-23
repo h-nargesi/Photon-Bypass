@@ -107,9 +107,9 @@ have given 40 days).
 
 A grant with neither a time nor a traffic limit would never end, so nothing queued behind it
 could start. `PriceCalculator.EnsureValid` rejects a quote with
-`Days == null && TrafficBytes == null` («خروجی محاسبه‌گر پلن نامعتبر است»). The admin plan save
+`Days == null && TrafficBytes == null` («پلن باید زمان یا ترافیک محدود داشته باشد!»). The admin plan save
 and the calculator tester inherit the check through the same path. Production has no such rows,
-so no data clean-up is needed.
+so no data clean-up is needed. *Implemented 2026-12-23 (phase 2).*
 
 ### D5 — Grants are immutable; cancellation with refund
 
@@ -216,6 +216,13 @@ traffic). One guarded, idempotent SQL block, following the repository convention
 longer reads `PlanState`. This is a breaking change of the script contract: before the removal a
 query on `PricingPlan.CalculatorCode` must find any script that uses `input.State` (the website
 script does not). Amends Docs/29, Docs/34 D3 and Docs/37 D8.
+
+*Implemented 2026-12-23 (phase 2).* Notes from the implementation: `PlanQuote` never carried the
+`State*` members — only `PlanCalcInput` did; the `state` parameter left `IPlanPurchase.Quote`
+together with the inputs. The website seed script never read them (pinned by
+`PriceCalculatorTest.WebsiteScript_SeedMirrorMatchesSource`); the `input.State` query on the
+**production** `PricingPlan.CalculatorCode` remains an operator check to run before this release
+is deployed.
 
 ### D13 — Next-grant notice
 
