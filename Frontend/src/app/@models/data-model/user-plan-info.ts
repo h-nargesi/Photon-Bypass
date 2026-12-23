@@ -3,6 +3,10 @@ export interface PlanState {
   remainsTrafficPercent: number;
   remainsTimePercent: number;
   simultaneousUserCount: number;
+  /// Docs/50 D3: the queue summary line — the queued grants' count, total days
+  /// and traffic, and the queue's end as an upper bound («حداکثر تا …»). Absent
+  /// when nothing is queued behind the current grant.
+  queueTitle?: string | null;
 }
 
 /// Docs/22 target contract: per-account calls name the VPN account by id;

@@ -37,11 +37,13 @@ export interface UserVpnAccount {
   /// Customer-facing realm text — the only one the UI renders (Docs/24 D6)
   realmTitle?: string | null;
   status: number;
-  /// Derived «اتمام پلن» state (Docs/31 D2) — time or traffic spent while
-  /// the stored status is still Active.
+  /// Derived «اتمام پلن» state (Docs/31 D2, amended Docs/50 phase 5) — the
+  /// timeline holds no usable current grant while the stored status is Active.
   planExhausted?: boolean;
   /// Derived «شروع نشده» state (Docs/39 D8) — first-auth activation pending.
   activationPending?: boolean;
+  /// Docs/50 D3: the grants queued behind the current one (0 without a queue).
+  queuedCount?: number;
   created: number;
 }
 

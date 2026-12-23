@@ -28,6 +28,11 @@
                     {{ account.username }}
                     <small class="text-body-secondary">({{ account.realmTitle }})</small>
                     <c-badge [color]="statusColor(account)">{{ statusTitle(account) }}</c-badge>
+                    @if (account.queuedCount) {
+                      <c-badge color="secondary" cTooltip="{{ 'global.header.accounts.queued' | translate }}">
+                        +{{ account.queuedCount }}
+                      </c-badge>
+                    }
                   </button>
                 </li>
               }

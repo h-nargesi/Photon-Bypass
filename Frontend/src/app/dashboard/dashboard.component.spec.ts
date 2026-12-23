@@ -75,6 +75,7 @@ describe('DashboardComponent', () => {
   async function flushInitialLoad(
     capabilities?: Partial<PlanInfo>,
     payload: Record<string, unknown> = user,
+    planState: Record<string, unknown> = { remainsTimePercent: 40, remainsTrafficPercent: 20, simultaneousUserCount: 2 },
   ) {
     const drain = () => new Promise(resolve => setTimeout(resolve, 0));
 
@@ -100,7 +101,7 @@ describe('DashboardComponent', () => {
     http.expectOne(req => req.url === '/api/plan/plan-state').flush(
       {
         code: 200,
-        data: { remainsTimePercent: 40, remainsTrafficPercent: 20, simultaneousUserCount: 2 },
+        data: planState,
       },
       { status: 200, statusText: 'OK' },
     );
@@ -154,6 +155,25 @@ describe('DashboardComponent', () => {
     expect(component.connections?.length).toBe(2);
     expect(component.connection_count).toBe('2');
     expect(component.plan_info?.remainsTimePercent).toBe(40);
+  });
+
+  // Docs/50 D3: a queue behind the current grant renders the summary line
+  // under the widget's progress bars; an empty queue renders nothing
+  it('renders the queue summary line under the widget when grants are queued', async () => {
+    fixture.detectChanges();
+    await flushInitialLoad(undefined, undefined, {
+      remainsTitle: '۲۰ گیگ باقی مانده',
+      remainsTimePercent: 40,
+      remainsTrafficPercent: 80,
+      simultaneousUserCount: 2,
+      queueTitle: '2 پلن در صف و 60 روز و 50 گیگابایت — حداکثر تا ۱۴۰۵/۱۰/۱۰',
+    });
+    await fixture.whenStable();
+    fixture.detectChanges();
+
+    const queue_line = fixture.debugElement.nativeElement.querySelector('.text-white-50');
+    expect(queue_line?.textContent).toContain('2 پلن در صف');
+    expect(queue_line?.textContent).toContain('حداکثر تا');
   });
 
   it('loads plan-state for the selected subordinate VPN account', async () => {
