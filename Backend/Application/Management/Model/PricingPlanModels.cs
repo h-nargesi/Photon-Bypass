@@ -104,7 +104,8 @@ public class SavePricingPlanModel
 /// <summary>
 /// Payload of the plan editor's calculator tester (Docs/33 D10): the draft
 /// script of the textarea plus the input the admin probes it with. The
-/// traffic fields are bytes on the wire; a null field means unset.
+/// traffic fields are bytes on the wire; a null field means unset. The
+/// current plan state is not an input (Docs/50 D12).
 /// </summary>
 public class TestPricingPlanModel
 {
@@ -123,12 +124,4 @@ public class TestPricingPlanModel
     public long? TrafficBytes { get; set; }
 
     public int? Bandwidth { get; set; }
-
-    public int? StateUsers { get; set; }
-
-    public int? StateDays { get; set; }
-
-    public long? StateTrafficBytes { get; set; }
-
-    public int? StateBandwidth { get; set; }
 }

@@ -250,10 +250,11 @@ class PlanApplication(
 
         if (account_id is int id)
         {
-            // Renewal's quote, exactly (Docs/34 D3): the live plan state feeds
-            // the calculator and the realm follows the stale re-pick rule.
+            // Renewal's quote, exactly (Docs/34 D3): the same gates the
+            // purchase applies and the realm follows the stale re-pick rule.
             // The payer is resolved exactly like the purchase (Docs/40 D3) so
             // an estimate never prices a purchase the renewal would refuse.
+            // Pricing itself never reads the plan state (Docs/50 D12).
             var account = await GetRenewableAccount(id);
             var owner = await GetOwner(account);
             _ = await PayingUser(actor, owner);
@@ -265,7 +266,7 @@ class PlanApplication(
             EnsureNotPendingActivation(account, state);
 
             var quote = await PlanPurchase.Quote(actor, owner, renewal_realm, plan_id,
-                users, days, gigabytes, bandwidth, state);
+                users, days, gigabytes, bandwidth);
 
             await EnsurePlanSupportedByRealm(quote, renewal_realm);
 
@@ -294,7 +295,7 @@ class PlanApplication(
         await EnsureRealmSelectable(realm);
 
         var new_quote = await PlanPurchase.Quote(actor, owner_user, realm, plan_id,
-            users, days, gigabytes, bandwidth, state: null);
+            users, days, gigabytes, bandwidth);
 
         await EnsurePlanSupportedByRealm(new_quote, realm);
 
@@ -341,7 +342,7 @@ class PlanApplication(
         var realm = await EffectiveRenewalRealm(account, realm_id, stale);
 
         var quote = await PlanPurchase.Quote(actor, owner, realm, plan_id,
-            count, days, gigabytes, bandwidth, state);
+            count, days, gigabytes, bandwidth);
 
         await EnsurePlanSupportedByRealm(quote, realm);
 
@@ -399,7 +400,7 @@ class PlanApplication(
 
         await EnsureRealmSelectable(realm_id);
 
-        var quote = await PlanPurchase.Quote(actor, owner, realm_id, plan_id, count, days, gigabytes, bandwidth, state: null);
+        var quote = await PlanPurchase.Quote(actor, owner, realm_id, plan_id, count, days, gigabytes, bandwidth);
 
         await EnsurePlanSupportedByRealm(quote, realm_id);
 

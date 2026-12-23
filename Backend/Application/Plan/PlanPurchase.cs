@@ -23,9 +23,10 @@ public interface IPlanPurchase
     /// <summary>
     /// Quotes a purchase. <paramref name="plan_id"/> null means the group must
     /// offer exactly one plan; every axis the plan constrains must be sent.
+    /// Pricing never reads the plan state (Docs/50 D12).
     /// </summary>
     Task<PlanQuote> Quote(PanelUserEntity actor, PanelUserEntity target, int? realm_id, int? plan_id,
-        byte? users, short? days, int? gigabytes, int? bandwidth, PlanStateEntity? state);
+        byte? users, short? days, int? gigabytes, int? bandwidth);
 }
 
 class PlanPurchase(
@@ -50,7 +51,7 @@ class PlanPurchase(
     }
 
     public async Task<PlanQuote> Quote(PanelUserEntity actor, PanelUserEntity target, int? realm_id, int? plan_id,
-        byte? users, short? days, int? gigabytes, int? bandwidth, PlanStateEntity? state)
+        byte? users, short? days, int? gigabytes, int? bandwidth)
     {
         var available = await List(actor, target, realm_id);
 
@@ -93,11 +94,6 @@ class PlanPurchase(
             Days = days_set ? days : null,
             TrafficBytes = traffic_set ? traffic : null,
             Bandwidth = bandwidth_set ? bandwidth : null,
-            StateUsers = state?.SimultaneousUser,
-            StateDays = state?.TimeLimitInDays,
-            StateTrafficBytes = state?.TrafficLimit,
-            StateBandwidth = state?.RateLimitInMeg,
-            StateBandwidthBurst = state?.RateLimitBurstInMeg,
         };
 
         var package = await calculator.CalculatePackage(plan.Id, plan.CalculatorCode, input);

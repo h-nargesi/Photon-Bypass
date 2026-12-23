@@ -49,7 +49,9 @@ public sealed record PlanQuote
 }
 
 /// <summary>
-/// Narrow calculator input. No password or contact data.
+/// Narrow calculator input. No password or contact data. The plan's current
+/// state is not an input (Docs/50 D12): pricing never reads `PlanState`, so a
+/// purchase is priced by the plan's own axes alone.
 /// </summary>
 public sealed class PlanCalcInput
 {
@@ -64,15 +66,4 @@ public sealed class PlanCalcInput
     public long? TrafficBytes { get; init; }
 
     public int? Bandwidth { get; init; }
-
-    public int? StateUsers { get; init; }
-
-    public int? StateDays { get; init; }
-
-    public long? StateTrafficBytes { get; init; }
-
-    public int? StateBandwidth { get; init; }
-
-    /// <summary>State twin of <see cref="StateBandwidth"/> for the burst axis (Docs/37 D8) — never a user input.</summary>
-    public int? StateBandwidthBurst { get; init; }
 }

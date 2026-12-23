@@ -282,24 +282,21 @@ describe('PlansComponent', () => {
     component.tester_open = true;
     component.test_users = '2';
     component.test_traffic = '25';
-    component.test_state_days = '30';
+    component.test_days = '30';
 
     component.run_test();
 
     const request = http.expectOne((req) => req.method === 'POST' && req.url === '/api/pricing-plan/test');
-    // empty tester fields mean unset axes, the traffic form is GB (Docs/24 D8)
+    // empty tester fields mean unset axes, the traffic form is GB (Docs/24 D8);
+    // the current plan state is not an input (Docs/50 D12)
     expect(request.request.body).toEqual({
       calculatorCode: 'script',
       groupId: 1,
       planId: 0,
       users: 2,
-      days: null,
+      days: 30,
       trafficBytes: 25 * 2 ** 30,
       bandwidth: null,
-      stateUsers: null,
-      stateDays: 30,
-      stateTrafficBytes: null,
-      stateBandwidth: null,
     });
     request.flush({ code: 200, data: { price: 120, days: 30 } }, ok);
   });

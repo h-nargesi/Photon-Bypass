@@ -551,26 +551,6 @@ public class PlanApplicationTest : UnitLevelServiceInitializer
     }
 
     [Fact]
-    public async Task Estimate_PassesTheCurrentPlanState()
-    {
-        using var scope = App.Services.CreateScope();
-        var plan_app = scope.ServiceProvider.GetRequiredService<IPlanApplication>();
-        var job_context = scope.ServiceProvider.GetRequiredService<IJobContext>();
-
-        // a calculator that prices from StateDays: only the live plan state
-        // of the account (the renewal's input, Docs/34 D3) produces its 120
-        AddStatePricedPlan(scope.ServiceProvider);
-
-        job_context.InjectJobContext(2, "User2", "User2");
-
-        var estimate = await plan_app.Estimate(account_id: 2, plan_id: StatePricedPlanId, days: 60);
-
-        Assert.Equal(2, estimate.Code / 100);
-        Assert.Equal(120, estimate.Data!.Price);
-        Assert.Equal(60, estimate.Data.Days);
-    }
-
-    [Fact]
     public async Task Renewal_NonStaleAccount_DropsTheSentRealm()
     {
         using var scope = App.Services.CreateScope();
@@ -629,42 +609,6 @@ public class PlanApplicationTest : UnitLevelServiceInitializer
             ConnectionsCeiling = 8,
         });
         plans_moq.Realms[id] = [realm];
-    }
-
-    private const int StatePricedPlanId = 30;
-
-    /// <summary>A plan whose price is the account's current plan days — pins the State* input (Docs/34 D3).</summary>
-    private static void AddStatePricedPlan(IServiceProvider provider)
-    {
-        provider.GetRequiredService<PricingPlanRepositoryMoq>().Data.Add(new PricingPlanEntity
-        {
-            Id = StatePricedPlanId,
-            GroupId = 1,
-            Name = "state-priced",
-            Title = "روز مؤثر",
-            Description = "",
-            CalculatorCode = """
-                using PhotonBypass.Domain.Plan;
-
-                public class Calculator : IPlanCalculator
-                {
-                    public PlanQuote Compute(PlanCalcInput input)
-                    {
-                        return new PlanQuote
-                        {
-                            Price = input.StateDays ?? 0,
-                            Days = (short?)input.Days,
-                            TrafficBytes = input.TrafficBytes,
-                            Connections = (byte?)input.Users,
-                            Bandwidth = null,
-                            BandwidthBurst = null,
-                        };
-                    }
-                }
-                """,
-            DaysBase = 30,
-            DaysCeiling = 360,
-        });
     }
 
     private const int BurstPlanId = 31;
