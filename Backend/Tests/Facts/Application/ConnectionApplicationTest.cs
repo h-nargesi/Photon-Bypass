@@ -39,8 +39,8 @@ public class ConnectionApplicationTest : UnitLevelServiceInitializer
         var connection_app = scope.ServiceProvider.GetRequiredService<IConnectionApplication>();
 
         // the real view answers a row for a renewal-less account (Docs/50
-        // §5.2): the plan columns are NULL — the gate must test RenewalId,
-        // not the row itself
+        // §5.2): the plan columns are NULL — and the timeline of the account
+        // is empty, the gate evaluates grants, never the view row
         scope.ServiceProvider.GetRequiredService<PlanStateRepositoryMoq>()
             .Setup(x => x.GetPlanState(6))
             .ReturnsAsync(new PlanStateEntity
@@ -52,6 +52,10 @@ public class ConnectionApplicationTest : UnitLevelServiceInitializer
                 RealmId = 1,
             });
 
+        scope.ServiceProvider.GetRequiredService<RenewalRepositoryMoq>()
+            .Setup(repository => repository.GetTimelineByAccount(6))
+            .ReturnsAsync([]);
+
         var func = () => connection_app.GetCurrentConnectionState(6);
 
         await func.Should().ThrowAsync<UserException>();
@@ -62,6 +66,13 @@ public class ConnectionApplicationTest : UnitLevelServiceInitializer
     {
         using var scope = App.Services.CreateScope();
         var connection_app = scope.ServiceProvider.GetRequiredService<IConnectionApplication>();
+
+        // Docs/50 phase 5: the gate needs a usable current grant — the fixture
+        // account 4 is expired, so give it a live view row first
+        var plan_state = scope.ServiceProvider.GetRequiredService<PlanStateRepositoryMoq>().Data[4];
+        plan_state.ExpirationDate = DateTime.Now.AddDays(10);
+        plan_state.TrafficLeft = StaticValues.BytesInGigLong;
+
         var result_list = (await connection_app.GetCurrentConnectionState(4)).Data;
 
         Assert.NotNull(result_list);
@@ -73,6 +84,12 @@ public class ConnectionApplicationTest : UnitLevelServiceInitializer
     {
         using var scope = App.Services.CreateScope();
         var connection_app = scope.ServiceProvider.GetRequiredService<IConnectionApplication>();
+
+        // Docs/50 phase 5: a usable current grant for the fixture account 3
+        var plan_state = scope.ServiceProvider.GetRequiredService<PlanStateRepositoryMoq>().Data[3];
+        plan_state.ExpirationDate = DateTime.Now.AddDays(10);
+        plan_state.TrafficLeft = StaticValues.BytesInGigLong;
+
         var result_list = (await connection_app.GetCurrentConnectionState(3)).Data;
 
         Assert.NotNull(result_list);

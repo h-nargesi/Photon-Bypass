@@ -30,18 +30,21 @@ internal class VpnAccountRepositoryMoq : Mock<IVpnAccountRepository>, IUnitLevel
     private readonly PanelUserRepositoryMoq panel_user_moq;
     private readonly PlanStateRepositoryMoq plan_state_moq;
     private readonly RealmRepositoryMoq realm_moq;
+    private readonly AccountEntitlementRepositoryMoq entitlement_moq;
 
     public VpnAccountRepositoryMoq(TransactionalMockDbContext db_context, PanelUserRepositoryMoq panel_user_moq,
-        PlanStateRepositoryMoq plan_state_moq, RealmRepositoryMoq realm_moq) : this(db_context, panel_user_moq, plan_state_moq, realm_moq, FilePath)
+        PlanStateRepositoryMoq plan_state_moq, RealmRepositoryMoq realm_moq, AccountEntitlementRepositoryMoq entitlement_moq)
+        : this(db_context, panel_user_moq, plan_state_moq, realm_moq, entitlement_moq, FilePath)
     {
     }
 
     protected VpnAccountRepositoryMoq(TransactionalMockDbContext db_context, PanelUserRepositoryMoq panel_user_moq,
-        PlanStateRepositoryMoq plan_state_moq, RealmRepositoryMoq realm_moq, string file_path)
+        PlanStateRepositoryMoq plan_state_moq, RealmRepositoryMoq realm_moq, AccountEntitlementRepositoryMoq entitlement_moq, string file_path)
     {
         this.panel_user_moq = panel_user_moq;
         this.plan_state_moq = plan_state_moq;
         this.realm_moq = realm_moq;
+        this.entitlement_moq = entitlement_moq;
         var raw_text = File.ReadAllText(file_path)
             .PrepareAllDateTimes();
         Data = JsonSerializer.Deserialize<List<VpnAccountEntity>>(raw_text) ?? [];
@@ -134,6 +137,15 @@ internal class VpnAccountRepositoryMoq : Mock<IVpnAccountRepository>, IUnitLevel
                         // still has a view row with NULL plan columns (Docs/50 §5.2)
                         var state = plan_state_moq.Data.GetValueOrDefault(account.Id);
 
+                        // Docs/50 phase 5: HasUsablePlan mirrors the SQL's
+                        // AccountEntitlement join — the materialized row wins,
+                        // the legacy view test is the fallback of a missing row
+                        var entitlement = entitlement_moq.Data.FirstOrDefault(row => row.Id == account.Id);
+                        var usable_plan = entitlement is null
+                            ? (state?.ExpirationDate == null || state.ExpirationDate > DateTime.Now) &&
+                              (state?.TrafficLeft == null || state.TrafficLeft >= StaticValues.BytesInMegLong)
+                            : entitlement.CurrentGrantId != null;
+
                         return new UserAccountOverviewModel
                         {
                             Owner = panel_user_moq.Data.Values.First(user => user.Id == account.UserId).Username,
@@ -146,6 +158,8 @@ internal class VpnAccountRepositoryMoq : Mock<IVpnAccountRepository>, IUnitLevel
                             Status = account.Status,
                             Created = account.Created,
                             HasPlan = state?.RenewalId != null,
+                            HasUsablePlan = usable_plan,
+                            QueuedCount = entitlement?.QueuedCount ?? 0,
                             SimultaneousUser = state?.SimultaneousUser,
                             ExpirationDate = state?.ExpirationDate,
                             TrafficLimit = state?.TrafficLimit,

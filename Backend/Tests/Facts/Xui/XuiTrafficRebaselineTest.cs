@@ -34,6 +34,12 @@ public class XuiTrafficRebaselineTest : UnitLevelServiceInitializer
         scope.ServiceProvider.GetRequiredService<ServerRepositoryMoq>()
             .Setup(repository => repository.GetAllActiveRadius())
             .ReturnsAsync(new List<ServerEntity> { XuiServer });
+
+        // Docs/50 phase 5: the fixture renewal rows of the other realm-1
+        // accounts would join the re-baseline run — this class seeds account 4
+        // (renewal 2) as the only case under test
+        scope.ServiceProvider.GetRequiredService<RenewalRepositoryMoq>()
+            .Data.RemoveAll(row => row.Id != 2);
     }
 
     [Fact]

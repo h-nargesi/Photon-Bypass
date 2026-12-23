@@ -114,8 +114,8 @@ public class AccountEntitlementServiceTest : UnitLevelServiceInitializer
 
         await scope.ServiceProvider.GetRequiredService<IAccountEntitlementService>().Run();
 
-        // account 2 has a view row but no renewal in the fixture
-        var row = entitlement_moq.Data.Should().ContainSingle(r => r.Id == 2).Which;
+        // account 7 has no renewal row in the fixture (and no view row)
+        var row = entitlement_moq.Data.Should().ContainSingle(r => r.Id == 7).Which;
 
         row.CurrentGrantId.Should().BeNull();
         row.EffectiveExpiry.Should().BeNull();

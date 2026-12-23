@@ -27,10 +27,12 @@ class AccountEntitlementService(
 
         var account_ids = accounts.Select(account => account.Id).ToList();
 
-        // the latest renewal per account only: the legacy cohort interpretation
-        // (Docs/50 D11) — the head carries the stacked merged columns, earlier
-        // renewals are consumed. O(1) rows per account (the window function).
-        var heads = await RenewalRepo.Value.GetLatestByAccountIds(account_ids);
+        // the hourly job (like the Docs/46 re-baseline, not a hot path): every
+        // row of every account — the queue cap (D9) keeps the sequential tail
+        // small, the legacy history is what it is
+        var renewals_by_account = (await RenewalRepo.Value.GetByAccountIds(account_ids))
+            .GroupBy(row => row.VpnAccountId)
+            .ToDictionary(group => group.Key, group => group.OrderBy(row => row.Id).ToList());
 
         var usages = await UsageReader.Value.GetUsage(account_ids);
 
@@ -42,38 +44,35 @@ class AccountEntitlementService(
 
         foreach (var account in accounts)
         {
-            var head = heads.GetValueOrDefault(account.Id);
+            var rows = renewals_by_account.GetValueOrDefault(account.Id) ?? [];
             var usage = usages.GetValueOrDefault(account.Id);
 
-            var evaluation = head is null
-                ? PlanTimeline.Evaluate([], now)
-                : PlanTimeline.Evaluate([FactsOf(head, usage)], now);
+            var evaluation = PlanTimeline.Evaluate(MapFacts(rows, usage), now);
+            var snapshot = SnapshotOf(evaluation, HeadRowOf(rows));
 
-            var snapshot = SnapshotOf(evaluation, head);
-
-            if (usage is { } expected)
+            if (usage is { } expected && evaluation.Current is { } current)
             {
-                if (evaluation.Current is null)
+                // the shadow contract (Docs/50 phase 4/5): the engine's TAIL — the
+                // merged-lookahead answer the projection pushes — must equal the
+                // decision source; anything else is a mapping bug
+                if (evaluation.TailEndAt != expected.ExpirationDate ||
+                    evaluation.TailTrafficLeft != expected.TrafficLeft)
                 {
-                    // the engine says the grant has ended while the decision source
-                    // still reports numbers — the known merged-policy residue
-                    // (today's readers derive exhaustion downstream); expected
-                    explained++;
-                }
-                else if (snapshot.EffectiveExpiry != expected.ExpirationDate ||
-                         snapshot.EffectiveTrafficLeft != expected.TrafficLeft)
-                {
-                    // the shadow contract (Docs/50 §7 phase 4): for an unconsumed
-                    // head the engine's answer must equal the decision source —
-                    // anything else is a mapping bug
                     divergences++;
                     Log.Warning(
-                        "AccountEntitlement shadow divergence (Docs/50 phase 4): account={AccountId} " +
-                        "engine(expiry={EngineExpiry}, traffic-left={EngineTrafficLeft}) " +
+                        "AccountEntitlement shadow divergence (Docs/50 phase 5): account={AccountId} " +
+                        "engine-tail(expiry={TailEnd}, traffic-left={TailTrafficLeft}) " +
                         "decision-source(expiry={SourceExpiry}, traffic-left={SourceTrafficLeft})",
-                        account.Id, snapshot.EffectiveExpiry, snapshot.EffectiveTrafficLeft,
+                        account.Id, evaluation.TailEndAt, evaluation.TailTrafficLeft,
                         expected.ExpirationDate, expected.TrafficLeft);
                 }
+            }
+            else if (usage is { } expected_ended && evaluation.Current is null)
+            {
+                // the engine says the grant has ended while the decision source
+                // still reports numbers — the known merged-policy residue;
+                // expected, not a bug
+                explained++;
             }
 
             if (BuildRow(account.Id, snapshot, existing.GetValueOrDefault(account.Id)) is { } row)
@@ -84,35 +83,107 @@ class AccountEntitlementService(
         }
 
         Log.Information(
-            "AccountEntitlement shadow pass (Docs/50 phase 4): {Accounts} accounts, {Written} rows written, " +
+            "AccountEntitlement pass (Docs/50 phase 5): {Accounts} accounts, {Written} rows written, " +
             "{Divergences} divergences, {Explained} ended grants the source still reports",
             accounts.Count, written, divergences, explained);
     }
 
-    /// <summary>
-    /// The legacy cohort head mapping (Docs/50 D11): the latest renewal with its stacked
-    /// merged limits — the allowance is reconstructed from the decision source
-    /// (remaining + used), so the engine's answer tracks the per-plane reader exactly.
-    /// </summary>
-    private static PlanGrantFacts FactsOf(RenewalEntity head, PlanUsageSnapshot? usage)
+    public async Task<TimelineEvaluation> EvaluateAccount(int account_id)
     {
-        var pending = head.FirstAuth && head.ActivationDate is null;
+        var rows = await RenewalRepo.Value.GetTimelineByAccount(account_id);
+        var usage = await UsageReader.Value.GetUsage(account_id);
 
-        return new PlanGrantFacts
+        return PlanTimeline.Evaluate(MapFacts(rows, usage), DateTime.Now);
+    }
+
+    /// <summary>
+    /// The grant facts of one account (Docs/50 D11 + phase 5): the legacy cohort's last
+    /// NULL-state row is the head with its stacked merged limits — its quota reconstructed
+    /// from the decision source minus the queue's own quotas, since the merged answer (the
+    /// x-ui lookahead push, the stacked view) covers the whole queue. Sequential rows (a set
+    /// state) carry their own limits; each row's usage is derived from the merged remaining
+    /// minus the quotas behind it, which distributes the merged truth across the queue.
+    /// </summary>
+    internal static List<PlanGrantFacts> MapFacts(List<RenewalEntity> rows, PlanUsageSnapshot? usage)
+    {
+        var legacy_head = rows.LastOrDefault(row => row.State == null);
+        var sequential = rows.Where(row => row.State != null).ToList();
+
+        var merged_left = usage?.TrafficLeft;
+        var merged_expiry = usage?.ExpirationDate;
+        var total_used = usage?.TrafficUsed ?? 0;
+
+        // the quota suffix behind each sequential row (its own position excluded)
+        var behind = new long[sequential.Count + 1];
+
+        for (var i = sequential.Count - 1; i >= 0; i--)
         {
-            Id = head.Id,
-            Created = head.Created,
-            Days = head.TimeLimitInDays,
-            TrafficBytes = head.TrafficLimit,
-            FirstAuth = head.FirstAuth,
-            ActivationDate = head.ActivationDate,
-            // Docs/39 D1: while pending, the row's ExpirationDate holds the deadline
-            DeadlineAt = pending ? usage?.ExpirationDate : null,
-            Used = usage?.TrafficUsed ?? 0,
-            LegacyStacked = true,
-            LegacyEndAt = pending ? null : usage?.ExpirationDate,
-            LegacyQuota = usage is { TrafficLeft: { } left } ? left + usage.TrafficUsed : null,
-        };
+            behind[i] = behind[i + 1] + (sequential[i].TrafficLimit ?? 0);
+        }
+
+        var facts = new List<PlanGrantFacts>();
+
+        if (legacy_head != null)
+        {
+            // the whole queue rides on the merged answer: the head's own share is
+            // the merged remaining minus the queued grants' quotas (D3)
+            var queued_total = behind[0];
+
+            facts.Add(new PlanGrantFacts
+            {
+                Id = legacy_head.Id,
+                Created = legacy_head.Created,
+                Days = legacy_head.TimeLimitInDays,
+                TrafficBytes = legacy_head.TrafficLimit,
+                Connections = legacy_head.SimultaneousUser,
+                Bandwidth = legacy_head.RateLimitInMeg,
+                FirstAuth = legacy_head.FirstAuth,
+                ActivationDate = legacy_head.ActivationDate,
+                DeadlineAt = legacy_head.FirstAuth && legacy_head.ActivationDate == null ? merged_expiry : null,
+                Used = total_used,
+                LegacyStacked = true,
+                LegacyEndAt = legacy_head.FirstAuth && legacy_head.ActivationDate == null ? null : merged_expiry,
+                LegacyQuota = merged_left is { } left
+                    ? Math.Max(0, left - queued_total) + total_used
+                    : null,
+            });
+        }
+
+        for (var i = 0; i < sequential.Count; i++)
+        {
+            var row = sequential[i];
+
+            // the row's share of the merged remaining: everything behind it stays
+            // queued, so the merged value minus that suffix is what this row may
+            // still consume — for the head the exact remaining, for a queued row
+            // at least its own quota (usage 0)
+            var row_left = merged_left is { } left ? Math.Max(0, left - behind[i + 1]) : (long?)null;
+            var used = row.TrafficLimit is { } quota && row_left is { } row_left_value
+                ? Math.Max(0, quota - row_left_value)
+                : 0;
+
+            facts.Add(new PlanGrantFacts
+            {
+                Id = row.Id,
+                Created = row.Created,
+                Days = row.TimeLimitInDays,
+                TrafficBytes = row.TrafficLimit,
+                Connections = row.SimultaneousUser,
+                Bandwidth = row.RateLimitInMeg,
+                FirstAuth = row.FirstAuth,
+                ActivationDate = row.ActivationDate,
+                DeadlineAt = row.FirstAuth && row.ActivationDate == null ? row.ExpirationDate : null,
+                Used = used,
+            });
+        }
+
+        return facts;
+    }
+
+    /// <summary>The head row of the facts (the legacy head, else the first sequential row).</summary>
+    private static RenewalEntity? HeadRowOf(List<RenewalEntity> rows)
+    {
+        return rows.LastOrDefault(row => row.State == null) ?? rows.FirstOrDefault();
     }
 
     private sealed record EntitlementSnapshot(
@@ -135,8 +206,8 @@ class AccountEntitlementService(
             CurrentGrantId: current?.Id,
             EffectiveExpiry: current?.EndAt,
             EffectiveTrafficLeft: current?.TrafficLeft,
-            Connections: current is null ? null : head?.SimultaneousUser,
-            Bandwidth: current is null ? null : head?.RateLimitInMeg,
+            Connections: current?.Connections ?? head?.SimultaneousUser,
+            Bandwidth: current?.Bandwidth ?? head?.RateLimitInMeg,
             QueuedCount: evaluation.QueuedCount,
             QueuedDays: evaluation.QueuedDays,
             QueuedTrafficBytes: evaluation.QueuedTrafficBytes,

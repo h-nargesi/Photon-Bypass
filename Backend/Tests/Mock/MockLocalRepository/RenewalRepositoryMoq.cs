@@ -96,6 +96,18 @@ internal class RenewalRepositoryMoq : Mock<IRenewalRepository>, IUnitLevelServic
                 return Task.FromResult(result);
             });
 
+        // Docs/50 phase 5: the one-account timeline read (hot-path safe, queue-capped)
+        Setup(repository => repository.GetTimelineByAccount(It.IsAny<int>()))
+            .Returns<int>(account_id =>
+            {
+                var result = Data.Where(r => r.VpnAccountId == account_id)
+                    .OrderBy(r => r.Id)
+                    .Select(Clone)
+                    .ToList();
+
+                return Task.FromResult(result);
+            });
+
         Setup(repository => repository.Save(It.IsAny<RenewalEntity>()))
             .Returns<RenewalEntity>(renewal =>
             {
@@ -244,6 +256,8 @@ internal class RenewalRepositoryMoq : Mock<IRenewalRepository>, IUnitLevelServic
             // Docs/39: the first-auth lifecycle rides the clone like every axis
             FirstAuth = renewal.FirstAuth,
             ActivationDate = renewal.ActivationDate,
+            // Docs/50 phase 5: the sequential-queue state rides the clone
+            State = renewal.State,
             Created = renewal.Created,
         };
     }

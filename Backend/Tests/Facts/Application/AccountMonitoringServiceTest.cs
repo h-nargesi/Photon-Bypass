@@ -16,10 +16,56 @@ namespace PhotonBypass.Test.Facts.Application;
 
 public class AccountMonitoringServiceTest : UnitLevelServiceInitializer
 {
+    /// <summary>
+    /// Docs/50 phase 5: the monitoring reads the materialized AccountEntitlement rows —
+    /// JobInterval runs the materializer before the monitoring branches, so the tests do
+    /// the same (the shadow computes the fixture accounts' timelines).
+    /// </summary>
+    private static async Task MaterializeEntitlements(IServiceScope scope)
+    {
+        await scope.ServiceProvider.GetRequiredService<PhotonBypass.Application.Plan.IAccountEntitlementService>()
+            .Run();
+    }
+
+    /// <summary>
+    /// Docs/50 phase 5: the finish-warning tests need a nearly-finishing CURRENT grant
+    /// (the grant's own window below ten percent, D3/D13) — the expired fixture rows are
+    /// past the warning, their timeline holds no current grant. Mutates view rows 3 and 4
+    /// to a one/two-day remainder, then materializes so the entitlement rows follow.
+    /// </summary>
+    private static async Task MakeUser3AndUser4NearlyFinishing(IServiceScope scope)
+    {
+        var plan_state_moq = scope.ServiceProvider.GetRequiredService<PlanStateRepositoryMoq>();
+
+        // the grants' windows are [now-10, now+1/2] — about ten percent left
+        plan_state_moq.Data[3].ExpirationDate = DateTime.Now.AddDays(1);
+        plan_state_moq.Data[3].TrafficLeft = 50 * StaticValues.BytesInMegLong;
+        plan_state_moq.Data[4].ExpirationDate = DateTime.Now.AddDays(1);
+        plan_state_moq.Data[4].TrafficLeft = 50 * StaticValues.BytesInMegLong;
+
+        await MaterializeEntitlements(scope);
+    }
+
+    /// <summary>
+    /// Docs/50 phase 5: only User3 becomes nearly-finishing; User4 stays the
+    /// expired, long-inactive fixture account — one warns, the other deactivates.
+    /// </summary>
+    private static async Task MakeOnlyUser3NearlyFinishing(IServiceScope scope)
+    {
+        var plan_state_moq = scope.ServiceProvider.GetRequiredService<PlanStateRepositoryMoq>();
+
+        plan_state_moq.Data[3].ExpirationDate = DateTime.Now.AddDays(1);
+        plan_state_moq.Data[3].TrafficLeft = 50 * StaticValues.BytesInMegLong;
+
+        await MaterializeEntitlements(scope);
+    }
+
     [Fact]
     public async Task InactiveAbandonedUsers_Check()
     {
         using var scope = App.Services.CreateScope();
+
+        await MaterializeEntitlements(scope);
 
         var monitoring = scope.ServiceProvider.GetRequiredService<IAccountMonitoringService>();
         var plan_state_repo = scope.ServiceProvider.GetRequiredService<IPlanStateRepository>();
@@ -172,6 +218,8 @@ public class AccountMonitoringServiceTest : UnitLevelServiceInitializer
     {
         using var scope = App.Services.CreateScope();
 
+        await MakeUser3AndUser4NearlyFinishing(scope);
+
         var monitoring = scope.ServiceProvider.GetRequiredService<IAccountMonitoringService>();
         var plan_state_repo = scope.ServiceProvider.GetRequiredService<IPlanStateRepository>();
         var email_moq = scope.ServiceProvider.GetRequiredService<EmailHandlerMoq>();
@@ -213,6 +261,8 @@ public class AccountMonitoringServiceTest : UnitLevelServiceInitializer
     {
         using var scope = App.Services.CreateScope();
 
+        await MakeUser3AndUser4NearlyFinishing(scope);
+
         var monitoring = scope.ServiceProvider.GetRequiredService<IAccountMonitoringService>();
         var plan_state_repo = scope.ServiceProvider.GetRequiredService<IPlanStateRepository>();
         var email_moq = scope.ServiceProvider.GetRequiredService<EmailHandlerMoq>();
@@ -251,6 +301,8 @@ public class AccountMonitoringServiceTest : UnitLevelServiceInitializer
     public async Task NotifSendServices_SocialSendFailsWithValidEmail_FallsBackToEmailAndStamps()
     {
         using var scope = App.Services.CreateScope();
+
+        await MakeUser3AndUser4NearlyFinishing(scope);
 
         var monitoring = scope.ServiceProvider.GetRequiredService<IAccountMonitoringService>();
         var plan_state_repo = scope.ServiceProvider.GetRequiredService<IPlanStateRepository>();
@@ -302,6 +354,8 @@ public class AccountMonitoringServiceTest : UnitLevelServiceInitializer
     {
         using var scope = App.Services.CreateScope();
 
+        await MakeOnlyUser3NearlyFinishing(scope);
+
         var monitoring = scope.ServiceProvider.GetRequiredService<IAccountMonitoringService>();
         var plan_state_repo = scope.ServiceProvider.GetRequiredService<IPlanStateRepository>();
         var account_repo_moq = scope.ServiceProvider.GetRequiredService<PanelUserRepositoryMoq>();
@@ -309,12 +363,14 @@ public class AccountMonitoringServiceTest : UnitLevelServiceInitializer
 
         var plan_state_list = await plan_state_repo.GetAll();
 
-        // User4 finishes its plan and hits the delete-inactivity threshold at the
-        // same time: NotifSendServices stamps LastWarningTime while
-        // InactiveAbandonedUsers marks the VPN account Deactivated (Docs/22 D12 —
-        // the panel user itself stays active).
-        account_repo_moq.Data["User4"].IsEmailValid = true;
+        // H2: the two parallel jobs write different columns, so both land
+        // instead of a last-writer-wins full-entity overwrite. Docs/50 phase 5:
+        // the two roles split across accounts — the nearly-finishing grant
+        // warns (a usable current grant below ten percent, D13), the expired
+        // long-inactive account deactivates (no usable grant left).
+        account_repo_moq.Data["User3"].IsEmailValid = true;
 
+        var user3_id = vpn_account_moq.Data.Single(account => account.Username == "User3").Id;
         var user4_id = vpn_account_moq.Data.Single(account => account.Username == "User4").Id;
 
         var warned_ids = new HashSet<int>();
@@ -335,12 +391,15 @@ public class AccountMonitoringServiceTest : UnitLevelServiceInitializer
 
         // H2: the two parallel jobs write different columns, so both land
         // instead of a last-writer-wins full-entity overwrite.
-        Assert.Contains(user4_id, warned_ids);
+        Assert.Contains(user3_id, warned_ids);
         Assert.Contains(user4_id, inactive_ids);
 
+        var user3 = vpn_account_moq.Data.Single(account => account.Username == "User3");
         var user4 = vpn_account_moq.Data.Single(account => account.Username == "User4");
 
-        Assert.NotNull(user4.LastWarningTime);
+        Assert.NotNull(user3.LastWarningTime);
+        Assert.Equal(VpnAccountStatus.Active, user3.Status);
+        Assert.Null(user4.LastWarningTime);
         Assert.Equal(VpnAccountStatus.Deactivated, user4.Status);
     }
 
@@ -372,6 +431,8 @@ public class AccountMonitoringServiceTest : UnitLevelServiceInitializer
     public async Task NotifSendServices_OneSendFails_OnlySuccessfulAccountsAreStamped()
     {
         using var scope = App.Services.CreateScope();
+
+        await MakeUser3AndUser4NearlyFinishing(scope);
 
         var monitoring = scope.ServiceProvider.GetRequiredService<IAccountMonitoringService>();
         var plan_state_repo = scope.ServiceProvider.GetRequiredService<IPlanStateRepository>();

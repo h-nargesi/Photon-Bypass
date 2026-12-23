@@ -50,7 +50,10 @@ public static class PlanTimeline
                 continue;
             }
 
-            var start = grant.ObservedStart ?? grant.ActivationDate ?? pointer ?? grant.Created;
+            // a grant never starts before its purchase (D1): a queued grant
+            // chains at the previous end (later than its Created), a grant
+            // bought onto an already-empty queue starts fresh at its purchase
+            var start = grant.ObservedStart ?? grant.ActivationDate ?? MaxOf(pointer, grant.Created);
             var end = grant.LegacyStacked ? grant.LegacyEndAt
                 : grant.Days is { } days ? start.AddDays(days)
                 : null;
@@ -110,6 +113,12 @@ public static class PlanTimeline
     /// </summary>
     private static long? QuotaOf(PlanGrantFacts grant) => grant.LegacyStacked ? grant.LegacyQuota : grant.TrafficBytes;
 
+    /// <summary>A grant never starts before its purchase: the chain end or the purchase, whichever is later.</summary>
+    private static DateTime MaxOf(DateTime? chained, DateTime created)
+    {
+        return chained.HasValue && chained.Value > created ? chained.Value : created;
+    }
+
     /// <summary>
     /// The end of the whole queue as an upper bound (D3): the current grant's end — or, while
     /// its activation is pending, the worst case of activating exactly at the deadline — plus
@@ -155,6 +164,8 @@ public static class PlanTimeline
         TrafficBytes = quota,
         Used = used,
         TrafficLeft = quota is { } limit ? Math.Max(0, limit - used) : null,
+        Connections = grant.Connections,
+        Bandwidth = grant.Bandwidth,
         Days = grant.Days,
     };
 }

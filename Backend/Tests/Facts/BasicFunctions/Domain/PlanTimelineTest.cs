@@ -231,10 +231,11 @@ public class PlanTimelineTest
         ], Now);
 
         evaluation.Segments[1].State.Should().Be(GrantState.Expired);
-        // the next grant starts at the deadline (the earliest known moment the head opened)
+        // D1: a grant never starts before its purchase — the next grant was
+        // bought AFTER the expired one's deadline, so it starts fresh
         evaluation.Current!.Id.Should().Be(3);
-        evaluation.Current.StartAt.Should().Be(Now.AddDays(-2));
-        evaluation.Current.EndAt.Should().Be(Now.AddDays(-2).AddDays(20));
+        evaluation.Current.StartAt.Should().Be(Now);
+        evaluation.Current.EndAt.Should().Be(Now.AddDays(20));
     }
 
     // D8: the observed activation of a first-auth grant overrides the prediction

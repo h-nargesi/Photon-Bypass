@@ -24,6 +24,14 @@ public interface IRenewalRepository : IEditableRepository<RenewalEntity>
     Task<List<RenewalEntity>> GetByAccountIds(IEnumerable<int> account_ids);
 
     /// <summary>
+    /// Every renewal of ONE account, oldest first (Docs/50 phase 5): the input
+    /// of the sequential timeline evaluation. Hot-path safe — the queue cap
+    /// (D9) keeps the row count of one account small, unlike the all-accounts
+    /// <see cref="GetByAccountIds"/>.
+    /// </summary>
+    Task<List<RenewalEntity>> GetTimelineByAccount(int account_id);
+
+    /// <summary>
     /// Every plan purchase of a payer whose debit row carries
     /// <paramref name="debit_status"/>, newest-first by the debit row id
     /// (Docs/15 review phase, D2 — the cascade walks them in this order).

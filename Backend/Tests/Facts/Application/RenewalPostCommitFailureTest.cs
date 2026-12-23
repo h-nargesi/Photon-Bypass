@@ -6,6 +6,7 @@ using PhotonBypass.Domain;
 using PhotonBypass.Domain.Account;
 using PhotonBypass.Domain.Account.Model;
 using PhotonBypass.Domain.Plan;
+using PhotonBypass.Domain.Plan.Entity;
 using PhotonBypass.Test.Initializer;
 using PhotonBypass.Test.Mock.MockLocalRepository;
 using PhotonBypass.Tools;
@@ -43,7 +44,39 @@ public class RenewalPostCommitFailureTest : UnitLevelServiceInitializer
 
         var renewals_before = renewal_moq.Data.Count;
 
-        // "0u" < the seeded SimultaneousUser of 1 forces the post-commit
+        // Docs/50 phase 5: the close branch needs the new grant to become the
+        // head over an ended one — the ended timeline row carries the previous
+        // connection count the "0u" purchase shrinks below
+        scope.ServiceProvider.GetRequiredService<PlanStateRepositoryMoq>()
+            .Setup(repo => repo.GetPlanState(2))
+            .ReturnsAsync(new PlanStateEntity
+            {
+                Id = 2,
+                Username = "User2",
+                Status = VpnAccountStatus.Active,
+                SimultaneousUser = 1,
+                RealmId = 1,
+                TrafficLimit = 50 * StaticValues.BytesInGigLong,
+                TimeLimitInDays = 120,
+                ExpirationDate = DateTime.Now.AddDays(-5),
+                TrafficLeft = 0,
+            });
+
+        renewal_moq.Setup(repo => repo.GetTimelineByAccount(2))
+            .ReturnsAsync([new RenewalEntity
+            {
+                Id = 950,
+                VpnAccountId = 2,
+                SimultaneousUser = 1,
+                TrafficLimit = 50 * StaticValues.BytesInGigLong,
+                TimeLimitInDays = 120,
+                ExpirationDate = DateTime.Now.AddDays(-5),
+                CumulativeTrafficLeft = 0,
+                WalletDebit = 95001,
+                Created = DateTime.Now.AddDays(-125),
+            }]);
+
+        // "0u" < the ended grant's SimultaneousUser of 1 forces the post-commit
         // close-connections branch to run for this renewal
         var code = (await billing_app.IssuePlanInvoice(160, "User2t|0u|120d|50g", "پلن تست")).Data!.Value;
 

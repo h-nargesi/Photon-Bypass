@@ -30,8 +30,50 @@ public sealed record GrantView
     /// </summary>
     public required long? TrafficLeft { get; init; }
 
+    /// <summary>The own connection count of the purchase (Docs/50 D6 — applied when this grant runs).</summary>
+    public required byte? Connections { get; init; }
+
+    /// <summary>The own bandwidth rate of the purchase (Mbps).</summary>
+    public required int? Bandwidth { get; init; }
+
     /// <summary>The own time limit of the purchase (the queue summary's unit).</summary>
     public required short? Days { get; init; }
+
+    /// <summary>
+    /// D3: the time percent against the grant's OWN window (end − start), clamped to 0..100.
+    /// Null = no countdown: a pending activation, an unlimited time axis, an inverted window.
+    /// </summary>
+    public double? TimeLeftPercent(DateTime now)
+    {
+        if (State != GrantState.Active || EndAt is not { } end || StartAt is not { } start || end <= now)
+        {
+            return null;
+        }
+
+        var window = (end - start).TotalDays;
+
+        return window > 0 ? Math.Clamp(100 * (end - now).TotalDays / window, 0, 100) : null;
+    }
+
+    /// <summary>D3: the traffic percent against the grant's OWN quota, clamped to 0..100; null = unlimited axis.</summary>
+    public double? TrafficLeftPercent()
+    {
+        return TrafficBytes is { } quota && quota > 0 && TrafficLeft is { } left
+            ? Math.Clamp(100.0 * left / quota, 0, 100)
+            : null;
+    }
+
+    /// <summary>
+    /// The finish-service warning test (Docs/31 D2 semantics on the current grant): either
+    /// axis of the CURRENT grant below ten percent. An unlimited axis never fires.
+    /// </summary>
+    public bool IsFinishing(DateTime now)
+    {
+        const float finishing_percent = 10f;
+
+        return TimeLeftPercent(now) < finishing_percent ||
+               TrafficLeftPercent() < finishing_percent;
+    }
 }
 
 /// <summary>

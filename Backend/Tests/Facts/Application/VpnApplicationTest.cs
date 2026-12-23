@@ -109,6 +109,10 @@ public class VpnApplicationTest : UnitLevelServiceInitializer
                 RealmId = 1,
             });
 
+        // Docs/50 phase 5: the timeline of the no-plan account is empty — the
+        // gate evaluates grants, never the view row
+        SetupNoGrantAccount(scope);
+
         // Docs/08 contract kept: credential operations require an active plan
         var func = () => vpn_app.ChangeVpnPassword(6, "new_password");
 
@@ -324,6 +328,8 @@ public class VpnApplicationTest : UnitLevelServiceInitializer
     {
         using var scope = App.Services.CreateScope();
         var vpn_app = scope.ServiceProvider.GetRequiredService<IVpnApplication>();
+        SetupNoGrantAccount(scope);
+
         var func = () => vpn_app.SendCertEmail(6);
 
         await func.Should().ThrowAsync<UserException>();
@@ -728,6 +734,8 @@ public class VpnApplicationTest : UnitLevelServiceInitializer
     {
         using var scope = App.Services.CreateScope();
 
+        SetupNoGrantAccount(scope);
+
         var func = () => scope.ServiceProvider.GetRequiredService<IVpnApplication>()
             .GetConfigInfo(6);
 
@@ -750,6 +758,8 @@ public class VpnApplicationTest : UnitLevelServiceInitializer
     {
         using var scope = App.Services.CreateScope();
 
+        SetupNoGrantAccount(scope);
+
         var func = () => scope.ServiceProvider.GetRequiredService<IVpnApplication>()
             .DownloadVpnConfig(6);
 
@@ -760,6 +770,18 @@ public class VpnApplicationTest : UnitLevelServiceInitializer
     {
         return scope.ServiceProvider.GetRequiredService<VpnAccountRepositoryMoq>()
             .Data.Single(account => account.Id == account_id);
+    }
+
+    /// <summary>
+    /// Docs/50 phase 5: the "no plan" account answers an EMPTY timeline — the gate
+    /// evaluates the sequential timeline, never the view row (account 6's fixture
+    /// renewal rows are hidden for the same purpose).
+    /// </summary>
+    private static void SetupNoGrantAccount(IServiceScope scope)
+    {
+        scope.ServiceProvider.GetRequiredService<RenewalRepositoryMoq>()
+            .Setup(repository => repository.GetTimelineByAccount(6))
+            .ReturnsAsync([]);
     }
 
     private static void SetupXuiRealm(IServiceScope scope)

@@ -56,5 +56,13 @@ public class RenewalEntity : IRenewalEntity, IBaseEntity
     /// <summary>The first observed activation time; NULL = activation pending (Docs/39 D13).</summary>
     public DateTime? ActivationDate { get; set; }
 
+    /// <summary>
+    /// The row's place in the sequential queue (Docs/50 D1, phase 5): NULL = the
+    /// legacy cohort (the last NULL row of an account is its head with the
+    /// stacked merged limits, earlier ones are consumed — D11); a set state marks
+    /// rows written by the sequential settlement, mapped with their own limits.
+    /// </summary>
+    public RenewalState? State { get; set; }
+
     public DateTime Created { get; init; } = DateTime.Now;
 }

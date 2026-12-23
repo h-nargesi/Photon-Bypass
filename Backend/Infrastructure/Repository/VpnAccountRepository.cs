@@ -1,13 +1,16 @@
 using Dapper;
 using Microsoft.Data.SqlClient;
+using PhotonBypass.Domain;
 using PhotonBypass.Domain.Account;
 using PhotonBypass.Domain.Account.Business;
 using PhotonBypass.Domain.Account.Entity;
 using PhotonBypass.Domain.Account.Model;
+using PhotonBypass.Domain.Plan.Entity;
 using PhotonBypass.Domain.Servers.Entity;
 using PhotonBypass.ErrorHandler;
 using PhotonBypass.Infra.Database;
 using PhotonBypass.Infra.Repository.DbContext;
+using PhotonBypass.Tools;
 
 namespace PhotonBypass.Infra.Repository;
 
@@ -172,6 +175,17 @@ class VpnAccountRepository(LocalDbContext context) : EditableRepository<VpnAccou
                             -- PlanState.RenewalId is the only "has a plan" signal: every plan column is
                             -- nullable (NULL = unlimited), so none of them can mark an account without a renewal
                             , case when state.RenewalId is null then 0 else 1 end as {nameof(UserAccountOverviewModel.HasPlan)}
+                            -- Docs/50 phase 5: the timeline decides the badge — a usable current grant.
+                            -- The materialized row wins; while a row is missing (never materialized) the
+                            -- legacy view test is the fallback.
+                            , case
+                                when ent.CurrentGrantId is not null then 1
+                                when ent.Id is not null then 0
+                                when (state.ExpirationDate is null or state.ExpirationDate > @now)
+                                 and (state.TrafficLeft is null or state.TrafficLeft >= 1048576) then 1
+                                else 0
+                              end as {nameof(UserAccountOverviewModel.HasUsablePlan)}
+                            , isnull(ent.QueuedCount, 0) as {nameof(UserAccountOverviewModel.QueuedCount)}
                            , state.{nameof(UserAccountOverviewModel.SimultaneousUser)}
                            , state.{nameof(UserAccountOverviewModel.ExpirationDate)}
                            , state.{nameof(UserAccountOverviewModel.TrafficLimit)}
@@ -188,11 +202,13 @@ class VpnAccountRepository(LocalDbContext context) : EditableRepository<VpnAccou
                    left join {RealmRepository.TableName} realm on va.{nameof(VpnAccountEntity.RealmId)} = realm.{nameof(RealmEntity.Id)}
                    -- PlanState = one row per account (latest renewal); never OUTER APPLY the per-renewal TotalPlanState view (Docs/14 M51).
                    left join PlanState state on state.Id = va.{nameof(VpnAccountEntity.Id)}
+                   -- Docs/50 phase 5: the materialized timeline read model (one row per account)
+                   left join {EntityExtensions.GetTableName<AccountEntitlementEntity>()} ent on ent.Id = va.{nameof(VpnAccountEntity.Id)}
                    where pu.{nameof(PanelUserEntity.Username)} in @usernames
                    order by va.{nameof(VpnAccountEntity.Id)}
                    """;
 
-        var rows = await QueryAsync<UserAccountOverviewModel>(sql, new { usernames });
+        var rows = await QueryAsync<UserAccountOverviewModel>(sql, new { usernames, now = DateTime.Now });
 
         return [.. rows];
     }

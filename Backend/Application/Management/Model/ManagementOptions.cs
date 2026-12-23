@@ -48,4 +48,13 @@ public class ManagementOptions
     /// </summary>
     [Range(1, 365)]
     public int RealmReassignInactivityDays { get; set; } = 7;
+
+    /// <summary>
+    /// Queue cap (Docs/50 D9): the maximum number of grants queued behind an
+    /// account's current grant. A purchase that would exceed the cap is refused
+    /// with a friendly message — cancel-and-rebuy (D5) or renewal stays the way
+    /// to change the queue.
+    /// </summary>
+    [Range(0, 10)]
+    public int MaxQueuedGrants { get; set; } = 3;
 }

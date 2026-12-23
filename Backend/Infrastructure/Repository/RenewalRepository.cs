@@ -84,6 +84,15 @@ class RenewalRepository(LocalDbContext context) : EditableRepository<RenewalEnti
         return result.OrderBy(renewal => renewal.Id).ToList();
     }
 
+    public async Task<List<RenewalEntity>> GetTimelineByAccount(int account_id)
+    {
+        var result = await FindAsync(statement => statement
+            .Where($"{nameof(RenewalEntity.VpnAccountId)} = @account_id")
+            .WithParameters(new { account_id }));
+
+        return result.OrderBy(renewal => renewal.Id).ToList();
+    }
+
     public async Task<List<PurchaseDebitRow>> GetPurchasesByDebitStatus(int user_id, BalanceStatus debit_status)
     {
         var sql = $"""

@@ -53,3 +53,13 @@ ALTER TABLE Renewal ADD
 	FirstAuth			BIT				NOT NULL	CONSTRAINT DF_Renewal_FirstAuth DEFAULT 0,
 	ActivationDate		DATETIME			NULL
 GO
+
+-- Sequential timeline (Docs/50 D1, phase 5): the row's place in the queue.
+-- NULL = the legacy cohort (pre-sequential rows): the last NULL row of an
+-- account is its head with the stacked merged limits, earlier ones are
+-- consumed (D11); a set state marks rows written by the sequential settlement
+-- — the engine maps them with their own limits.
+IF COL_LENGTH('Renewal', 'State') IS NULL
+ALTER TABLE Renewal ADD
+	State				TINYINT			NULL
+GO

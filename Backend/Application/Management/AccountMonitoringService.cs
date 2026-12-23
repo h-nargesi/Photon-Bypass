@@ -8,6 +8,7 @@ using PhotonBypass.Domain.OutSource;
 using PhotonBypass.Domain.Plan;
 using PhotonBypass.Domain.Plan.Business;
 using PhotonBypass.Domain.Plan.Entity;
+using PhotonBypass.Domain.Plan.Timeline;
 using Quartz;
 using Serilog;
 namespace PhotonBypass.Application.Management;
@@ -17,6 +18,8 @@ internal class AccountMonitoringService(
     Lazy<IVpnAccountRepository> vpn_account_repo,
     IHistoryRepository history_repo,
     Lazy<IPlanUsageReader> plan_usage_reader,
+    Lazy<IAccountEntitlementService> entitlement_srv,
+    Lazy<IAccountEntitlementRepository> entitlement_repo,
     Lazy<IEmailService> email_srv,
     Lazy<ISocialMediaService> social_srv,
     Lazy<IAccountRadiusSyncService> account_radius_srv)
@@ -29,6 +32,8 @@ internal class AccountMonitoringService(
     private Lazy<IVpnAccountRepository> VpnAccountRepo { get; } = vpn_account_repo;
     private IHistoryRepository HistoryRepo { get; } = history_repo;
     private Lazy<IPlanUsageReader> PlanUsageReader { get; } = plan_usage_reader;
+    private Lazy<IAccountEntitlementService> EntitlementSrv { get; } = entitlement_srv;
+    private Lazy<IAccountEntitlementRepository> EntitlementRepo { get; } = entitlement_repo;
     private Lazy<IEmailService> EmailSrv { get; } = email_srv;
     private Lazy<ISocialMediaService> SocialSrv { get; } = social_srv;
     private Lazy<IAccountRadiusSyncService> AccountRadiusSrv { get; } = account_radius_srv;
@@ -39,16 +44,17 @@ internal class AccountMonitoringService(
 
         var usage_dictionary = await PlanUsageReader.Value.GetUsage(plan_state_list.Select(plan => plan.Id));
 
-        var abandoned_list = plan_state_list
-            .Where(plan =>
-            {
-                var usage = usage_dictionary.GetValueOrDefault(plan.Id);
-                var expiration = usage?.ExpirationDate ?? plan.ExpirationDate;
-                var traffic_left = usage?.TrafficLeft ?? plan.TrafficLeft;
+        // Docs/50 phase 5: abandonment means no usable grant left — the
+        // materialized entitlement rows say it (the hourly materializer runs
+        // before the monitoring in JobInterval). A row that was never
+        // materialized is NOT abandoned (the safe default); an account without
+        // a renewal never had a plan and keeps today's behaviour.
+        var entitlements = (await EntitlementRepo.Value.GetAll()).ToDictionary(row => row.Id);
 
-                return (expiration.HasValue && expiration.Value <= now) ||
-                       (traffic_left.HasValue && traffic_left.Value < StaticValues.BytesInMegDouble);
-            })
+        var abandoned_list = plan_state_list
+            .Where(plan => plan.RenewalId != null &&
+                           entitlements.TryGetValue(plan.Id, out var entitlement) &&
+                           entitlement.CurrentGrantId == null)
             .ToList();
 
         if (abandoned_list.Count < 1) return;
@@ -135,12 +141,35 @@ internal class AccountMonitoringService(
 
     public async Task NotifSendServices(IEnumerable<PlanStateEntity> plan_states)
     {
-        // Docs/39 D8: a pending first-auth plan has no countdown — its stored
-        // date is the activation deadline, not a consumption window
-        var plan_state_list = plan_states
-            .Where(plan => !PlanStateBusiness.IsActivationPending(plan.RenewalId != null, plan.FirstAuth, plan.ActivationDate))
-            .Where(plan => plan.IsFinishing())
-            .ToArray();
+        var now = DateTime.Now;
+
+        // Docs/50 D13: the finish-service warning fires for the end of the
+        // WHOLE queue — the current grant finishing with nothing queued behind
+        // it. Bulk filter on the materialized entitlement rows (the hourly
+        // materializer runs before the monitoring); the percents evaluate per
+        // candidate, fresh through the timeline engine.
+        var entitlements = (await EntitlementRepo.Value.GetAll()).ToDictionary(row => row.Id);
+
+        var finishing_list = new List<(PlanStateEntity Plan, GrantView Current)>();
+
+        foreach (var plan in plan_states.Where(plan => plan.RenewalId != null))
+        {
+            if (entitlements.GetValueOrDefault(plan.Id) is not { CurrentGrantId: not null, QueuedCount: 0 })
+            {
+                continue;
+            }
+
+            var evaluation = await EntitlementSrv.Value.EvaluateAccount(plan.Id);
+
+            // Docs/39 D8: a pending first-auth grant has no countdown — its
+            // stored date is the activation deadline, not a consumption window
+            if (evaluation.Current is { } current && current.IsFinishing(now))
+            {
+                finishing_list.Add((plan, current));
+            }
+        }
+
+        var plan_state_list = finishing_list.Select(item => item.Plan).ToArray();
         var account_ids = plan_state_list.Select(x => x.Id).ToList();
         var accounts = await VpnAccountRepo.Value.GetActiveAccounts(account_ids);
 
@@ -155,7 +184,7 @@ internal class AccountMonitoringService(
 
         var dispatches = new List<(VpnAccountEntity Account, PanelUserEntity Owner, HistoryEntity History, Task Send)>();
 
-        foreach (var plan in plan_state_list)
+        foreach (var (plan, current) in finishing_list)
         {
             if (!accounts.TryGetValue(plan.Id, out var account))
             {
@@ -175,7 +204,9 @@ internal class AccountMonitoringService(
                 continue;
             }
 
-            var remains_title = plan.GetRemainsTitle();
+            // Docs/50 D3: the current grant's own remaining — the queue behind it is
+            // empty, so the current grant IS the whole remaining service
+            var remains_title = GrantTitles.RemainsTitle(current, now);
 
             Log.Information("The VPN account '{0}' is going to finish plan (x{1}, {2})",
                 plan.Username, plan.SimultaneousUser, remains_title);

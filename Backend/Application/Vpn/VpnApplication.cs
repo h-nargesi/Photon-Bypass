@@ -37,6 +37,7 @@ class VpnApplication(
     Lazy<IEmailService> email_srv,
     Lazy<IVpnLinkService> vpn_link_srv,
     Lazy<IJobContext> job_context,
+    Lazy<IAccountEntitlementService> entitlement_srv,
     IOptions<ManagementOptions> options,
     IOptions<BrandingOptions> branding_options)
     : IVpnApplication
@@ -59,6 +60,7 @@ class VpnApplication(
     private Lazy<IEmailService> EmailSrv { get; } = email_srv;
     private Lazy<IVpnLinkService> VpnLinkSrv { get; } = vpn_link_srv;
     private Lazy<IJobContext> JobContext { get; } = job_context;
+    private Lazy<IAccountEntitlementService> EntitlementSrv { get; } = entitlement_srv;
     private IOptions<ManagementOptions> Options { get; } = options;
     private IOptions<BrandingOptions> BrandingOptions { get; } = branding_options;
 
@@ -349,12 +351,9 @@ class VpnApplication(
                 $"account is email address is unknown: target={owner.Username}");
         }
 
-        var plan = (await PlanStateRepo.Value.GetPlanState(account.Id));
-
-        // Docs/50 §5.2: the view lists renewal-less accounts too (a row with
-        // NULL plan columns) — RenewalId is the "has a plan" signal, never
-        // the row itself
-        if (plan?.RenewalId is null)
+        // Docs/50 phase 5: the sequential timeline is the gate — the account
+        // needs a usable current grant, renewal-less accounts included
+        if (!await HasUsableGrant(account))
         {
             throw new UserException("در حال حاضر هیچ پلنی برای این کاربر فعال نیست!",
                 $"There is not ant plan for user {account.Username}");
@@ -368,15 +367,18 @@ class VpnApplication(
     /// <summary>Credential/connection operations require an active plan (Docs/08 contract).</summary>
     private async Task EnsureActivePlan(VpnAccountEntity account)
     {
-        var plan = await PlanStateRepo.Value.GetPlanState(account.Id);
-
-        // Docs/50 §5.2: a renewal-less account still has a view row (NULL plan
-        // columns) — RenewalId is the only "has a plan" signal
-        if (plan?.RenewalId is null)
+        // Docs/50 phase 5: a usable current grant — the timeline engine decides,
+        // never the view row
+        if (!await HasUsableGrant(account))
         {
             throw new UserException("در حال حاضر هیچ پلنی برای این کاربر فعال نیست!",
                 $"There is not ant plan for user {account.Username}");
         }
+    }
+
+    private async Task<bool> HasUsableGrant(VpnAccountEntity account)
+    {
+        return (await EntitlementSrv.Value.EvaluateAccount(account.Id)).HasUsableGrant;
     }
 
     private async Task<VpnAccountEntity> GetActiveAccount(int account_id)

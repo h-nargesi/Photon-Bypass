@@ -39,6 +39,12 @@ public sealed record PlanGrantFacts
     /// <summary>Own traffic quota; null = unlimited axis.</summary>
     public required long? TrafficBytes { get; init; }
 
+    /// <summary>Own connection count (Docs/50 D6 — per grant, applied when it runs).</summary>
+    public byte? Connections { get; init; }
+
+    /// <summary>Own bandwidth rate (Mbps); the burst rides the source row, not the timeline.</summary>
+    public int? Bandwidth { get; init; }
+
     /// <summary>
     /// First-auth lifecycle (Docs/39): the grant waits for its first session; while
     /// <see cref="ActivationDate"/> is null the deadline <see cref="DeadlineAt"/> runs.

@@ -146,9 +146,11 @@ public class XuiTrafficRefreshTest : UnitLevelServiceInitializer
 
         UseXuiServer(scope);
 
-        scope.ServiceProvider.GetRequiredService<XuiApiMoq>().AddClient("User2", "uuid-2", 400, 600);
+        scope.ServiceProvider.GetRequiredService<XuiApiMoq>().AddClient("User7", "uuid-7", 400, 600);
 
-        var account = new VpnAccountEntity { Id = 2, UserId = 2, RealmId = 1, Username = "User2", Status = VpnAccountStatus.Active };
+        // Docs/50 phase 5: account 7 carries no renewal row in the fixture —
+        // an account without a grant answers Fresh without a remote read
+        var account = new VpnAccountEntity { Id = 7, UserId = 7, RealmId = 1, Username = "User7", Status = VpnAccountStatus.Active };
 
         var outcome = await scope.ServiceProvider.GetRequiredService<IXuiTrafficSync>().RefreshAccount(XuiServer, account);
 
