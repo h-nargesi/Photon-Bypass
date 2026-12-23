@@ -3,9 +3,9 @@
 > **خلاصه**: سند تصمیم معماری تمدید ترتیبی برای هر دو نوع سرور (Radius و x-ui)؛ همه‌ی تصمیم‌های مالک (D1 تا D13)، طبقه‌بندی مصرف‌کنندگان `PlanState`، ایرادهای یافت‌شده و فازبندی. پرسش ۹ به جلسه‌ی مالی موکول شده و هنوز چیزی پیاده نشده است.
 
 Status: **Execution — decisions closed (Q9 deferred to a finance session). Phases 1–5 landed
-2026-12-23, phase 6 and the phase-9 backfill on 2026-12-24, and the phase-7 queue probe ran
-(head only for User Manager). Open: the phase-7 transition service, head-only push and x-ui
-lookahead, and phase 8 (D5) after the finance session.** D1–D3 were
+2026-12-23; phase 6, the phase-9 backfill, the phase-7 queue probe and the transition service
+on 2026-12-24. Open: the head-only push on User Manager, the x-ui lookahead (phase 7), and
+phase 8 (D5) after the finance session.** D1–D3 were
 taken by the owner on 2026-12-21, D4–D13 on 2026-12-21/22. The design comes from the
 2026-12-20 architecture session (summarized in the root `planstate.md`). While phases land,
 `AGENTS.md` and the earlier decision records describe the current behaviour; each record this
@@ -88,6 +88,41 @@ the order the probe suggests: the transition service (stamped `State`/`StartAt`,
 first-auth deadline counted from the actual end, the D13 notice) → the head-only push on User
 Manager with D6's profile-level connection count → the x-ui lookahead and its boundary
 corrections (D7) → retiring the merged projection.
+
+**Phase 7, step 2 — the transition service (2026-12-24).** The timeline engine has derived
+every transition since phase 5; nothing had persisted them. `GrantTransitionService` (hourly
+in `JobInterval`, ahead of the entitlement pass) is the one writer that stamps what the engine
+already knows, and it changed three things a reader can see:
+
+- **Observed starts stop the slide.** A grant promoted by its predecessor's *traffic* end used
+  to take `now` as its start at every evaluation — the engine can only date a traffic boundary
+  at the moment it is seen — so its window slid forward hour by hour. The service stamps the
+  promoted grant `Queued → Active` with the start it observed (`Renewal.StartAt`), and
+  `MapFacts` hands that start to the engine as the observed fact. A grant never starts before
+  its purchase; it starts when the head opens if that is later.
+- **A queued first-auth grant's deadline counts from the real head-open moment** (D8). The
+  settlement could only count it from the previous grant's predicted end; the deadline days are
+  now snapshotted on the row (`Renewal.ActivationDeadlineDays`, NULL for ordinary grants and
+  for first-auth grants settled before this step — none of those was ever queued), and the
+  stamp moves the deadline back when the previous grant ended early.
+- **The next-grant notice (D13).** An ordinary grant that starts tells its owner
+  «پلن بعدی شما شروع شد» through the warning channel (`GrantNoticeService`: social first with
+  the email fallback, the account's warning-channel opt-out, a History row per delivered
+  notice). A *waiting* first-auth grant has not started — its notice belongs to its activation,
+  which is **not wired yet** (see below).
+
+Grants the timeline shows ended or expired are stamped `Consumed` / `Expired`. Legacy
+NULL-state rows are never touched — a migrated grant keeps its marker. The write is
+column-scoped (`RenewalRepository.StampGrants`: the state, a start not yet stamped, and a
+deadline only while `ActivationDate IS NULL`), so the x-ui usage writer on the same row is
+never overwritten, and the stamp is not clobbered by the activation job either. A run that
+finds no transition writes nothing; a failed notice is logged, never retried into a duplicate.
+
+Still open in phase 7: the head-only push on User Manager (the stamps now make it possible —
+the service knows exactly when the head changed), D6's profile-level connection count, the x-ui
+lookahead and its boundary corrections (D7), the first-auth grant's notice at activation, and
+retiring the merged projection.
+
 
 ## 1. Context
 
@@ -264,6 +299,12 @@ so no data clean-up is needed. *Implemented 2026-12-23 (phase 2).*
   queued.
 - **x-ui first-auth.** Stays refused (Docs/39 D9 unchanged).
 
+*Landed 2026-12-24 (the transition service):* the stamped transitions (`Queued → Active` with
+`Renewal.StartAt`, `→ Consumed`/`Expired`), the observed start as the engine's fact, and the
+queued first-auth deadline counted from the actual head-open moment (`Renewal.ActivationDeadlineDays`).
+*Open:* the head-only push itself, the x-ui first-auth transitions, and the notice of a
+first-auth grant at its activation.
+
 ### D9 — Queue cap
 
 A `ManagementOptions` cap on the number of queued grants per account, default 3.
@@ -333,6 +374,11 @@ When a queued grant starts, the owner gets «پلن بعدی شما شروع ش�
 (social first, then email — the `NotifSendServices` dispatch) plus a History row. The
 finish-service warning stays for the end of the whole queue.
 
+*Implemented 2026-12-24 for ordinary grants* (`GrantNoticeService`, called by the transition
+service when it stamps a grant `Queued → Active`; `NextGrantStarted` on the email and social
+contracts). A waiting first-auth grant has not started — its notice belongs to the moment its
+activation is observed, which is not wired yet.
+
 ### Q9 — Deferred
 
 How a rejected receipt or a debt treats a queued grant (revoke it, or block the account) belongs
@@ -349,6 +395,9 @@ PlanGrant          (append-only, one row per purchase)
   RefundBasis: Time | Traffic | Max        -- quote snapshot (D5)
   State: Queued | PendingActivation | Active | Consumed | Expired | Revoked
   StartAt?, EndAt?, TrafficUsed
+  -- mapped onto Renewal (the storage decision): State (PendingActivation is derived from
+  --    FirstAuth + a NULL ActivationDate, never stored), StartAt (observed by the transition
+  --    service), EndAt = ExpirationDate, TrafficUsed, and the first-auth deadline days
 
 UsageEvent         (append-only, idempotent by ExternalKey)
   AccountId, GrantId, Source(Session|CounterDelta), Bytes, At, ExternalKey UNIQUE
