@@ -481,6 +481,106 @@ public class AccountRepositoryTest : OutSourceLevelServiceInitializer
         Assert.Equal(25, row.TrafficLeft); // 60G stacked limit - 35G used
     }
 
+    /// <summary>
+    /// Docs/50 §5.3: while the account's usage sits in an EARLIER renewal's
+    /// band (or there is no usage row at all), the latest renewal used to get
+    /// a NULL TrafficLeft that every reader treated as unlimited. The view
+    /// must derive the latest renewal's remaining traffic from the account's
+    /// total usage against the stacked band end.
+    /// </summary>
+    [Fact]
+    public async Task PlanState_LatestRenewal_TrafficLeftCountsUsageOutsideItsOwnBand()
+    {
+        using var scope = App.Services.CreateScope();
+        await scope.Register<LocalDatabaseInitializer>(TestPackage2, this);
+
+        var stacked = await SeedStackedPlanAsync(scope, "BandFix");
+        var plan_state_repo = scope.ServiceProvider.GetRequiredService<IPlanStateRepository>();
+        var traffic_repo = scope.ServiceProvider.GetRequiredService<ITrafficDataRepository>();
+
+        // 12 GB booked inside the FIRST band [0, 10): the latest renewal's own
+        // band [30, 60) is never reached — the merged policy still owes the
+        // account 60 - 12 = 48, never an unlimited NULL
+        await traffic_repo.Save(
+        [
+            new TrafficDataEntity
+            {
+                VpnAccountId = stacked.Plan.Account.Id,
+                NasId = stacked.Plan.Nas.Id,
+                SessionId = "bandfix-early-usage",
+                StartSession = DateTime.Now.AddHours(-3),
+                DataIn = 12,
+                DataOut = 0,
+            },
+        ]);
+
+        var state = await plan_state_repo.GetPlanState(stacked.Plan.Account.Id);
+
+        Assert.NotNull(state);
+        Assert.Equal(48, state.TrafficLeft);
+        Assert.Equal(30, state.TrafficLimit);
+
+        // no usage row at all: the remaining traffic is the full stacked
+        // limit, not an unlimited NULL
+        var quiet_owner = new PanelUserEntity
+        {
+            Username = "BandFixQuiet",
+            Password = PasswordHasher.Hash("password"),
+        };
+        await scope.ServiceProvider.GetRequiredService<IPanelUserRepository>().Save(quiet_owner);
+
+        var quiet_plan = await SeedPlanAsync(scope, quiet_owner, "BandFixQ");
+        await scope.ServiceProvider.GetRequiredService<IRenewalRepository>().Save(new RenewalEntity
+        {
+            VpnAccountId = quiet_plan.Account.Id,
+            TrafficLimit = 50,
+            TimeLimitInDays = 30,
+            ExpirationDate = DateTime.Now.AddDays(30),
+            WalletDebit = quiet_plan.Debit.Id,
+        });
+
+        var quiet_state = await plan_state_repo.GetPlanState(quiet_plan.Account.Id);
+
+        Assert.NotNull(quiet_state);
+        Assert.Equal(50, quiet_state.TrafficLeft);
+
+        // an unlimited-traffic latest renewal keeps TrafficLeft NULL — an
+        // unlimited axis never reads as a number, even with usage present
+        var unlimited_owner = new PanelUserEntity
+        {
+            Username = "BandFixUnlimited",
+            Password = PasswordHasher.Hash("password"),
+        };
+        await scope.ServiceProvider.GetRequiredService<IPanelUserRepository>().Save(unlimited_owner);
+
+        var unlimited_plan = await SeedPlanAsync(scope, unlimited_owner, "BandFixU");
+        await scope.ServiceProvider.GetRequiredService<IRenewalRepository>().Save(new RenewalEntity
+        {
+            VpnAccountId = unlimited_plan.Account.Id,
+            TrafficLimit = null,
+            TimeLimitInDays = 30,
+            ExpirationDate = DateTime.Now.AddDays(30),
+            WalletDebit = unlimited_plan.Debit.Id,
+        });
+        await traffic_repo.Save(
+        [
+            new TrafficDataEntity
+            {
+                VpnAccountId = unlimited_plan.Account.Id,
+                NasId = unlimited_plan.Nas.Id,
+                SessionId = "bandfix-unlimited-usage",
+                StartSession = DateTime.Now.AddHours(-1),
+                DataIn = 7,
+                DataOut = 0,
+            },
+        ]);
+
+        var unlimited_state = await plan_state_repo.GetPlanState(unlimited_plan.Account.Id);
+
+        Assert.NotNull(unlimited_state);
+        Assert.Null(unlimited_state.TrafficLeft);
+    }
+
     [Fact]
     public async Task PlanState_BurstRate_RoundTripsThroughTheViewAndTheOverview()
     {

@@ -53,7 +53,16 @@ LEFT JOIN (
         , ROW_NUMBER() OVER(PARTITION BY rn.VpnAccountId, rn.Id ORDER BY td.TotalTrafficUsed DESC) AS TopTrafficData
         -- Remains
         , rn.ExpirationDate
-        , rn.TrafficLimitRangeEnd - td.TotalTrafficUsed AS TrafficLeft
+        -- Docs/50 §5.3: the latest renewal (RowNumber = 1) reads its remaining
+        -- traffic from the account's TOTAL usage. A NULL band match — usage still
+        -- sitting in an earlier renewal's band, or no usage row at all — used to
+        -- yield a NULL TrafficLeft that every reader treated as unlimited. NULL
+        -- remains unlimited: a NULL TrafficLimit makes the range end NULL.
+        -- Older renewals keep the per-band value (the usage of their own window).
+        , CASE WHEN rn.RowNumber = 1
+               THEN rn.TrafficLimitRangeEnd - ISNULL(td.TotalTrafficUsed, 0)
+               ELSE rn.TrafficLimitRangeEnd - td.TotalTrafficUsed
+          END AS TrafficLeft
     FROM (
         SELECT rn.Id
             , rn.VpnAccountId
@@ -95,6 +104,7 @@ LEFT JOIN (
             , td.DataIn + td.DataOut + td.CumulativeTrafficUsed AS TotalTrafficUsed
             , td.CumulativeTrafficUsed
             , td.LastConnectTime
+            , td.LastRowNumber
         FROM (
             SELECT td.VpnAccountId
                 , td.DataIn
@@ -102,9 +112,18 @@ LEFT JOIN (
                 , ISNULL(SUM(DataIn + DataOut) OVER(PARTITION BY td.VpnAccountId ORDER BY td.Id 
                                                     ROWS BETWEEN UNBOUNDED PRECEDING AND 1 PRECEDING), 0) AS CumulativeTrafficUsed
                 , MAX(CASE WHEN td.DataIn + td.DataOut > 0 THEN td.StartSession END) OVER(PARTITION BY td.VpnAccountId) AS LastConnectTime
+                -- 1 = the account's newest usage row (same Id-order convention as
+                -- the cumulative window above)
+                , ROW_NUMBER() OVER(PARTITION BY td.VpnAccountId ORDER BY td.Id DESC) AS LastRowNumber
             FROM TrafficData td
         ) td
     ) td
-    ON td.VpnAccountId = rn.VpnAccountId AND td.CumulativeTrafficUsed >= rn.TrafficLimitRangeStart AND td.CumulativeTrafficUsed < rn.TrafficLimitRangeEnd
+    ON td.VpnAccountId = rn.VpnAccountId
+       AND (
+            (td.CumulativeTrafficUsed >= rn.TrafficLimitRangeStart AND td.CumulativeTrafficUsed < rn.TrafficLimitRangeEnd)
+            -- Docs/50 §5.3: the account's newest usage row always joins the latest
+            -- renewal too, so its remaining traffic is derived from the real total
+            OR (rn.RowNumber = 1 AND td.LastRowNumber = 1)
+       )
 ) pl ON pl.VpnAccountId = va.Id
 WHERE ISNULL(pl.TopTrafficData, 1) = 1
