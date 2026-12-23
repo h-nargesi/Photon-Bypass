@@ -177,6 +177,10 @@ class AccountEntitlementService(
                 FirstAuth = row.FirstAuth,
                 ActivationDate = row.ActivationDate,
                 DeadlineAt = row.FirstAuth && row.ActivationDate == null ? row.ExpirationDate : null,
+                // Docs/50 D8: a start the transition service observed is the fact — it
+                // overrides the prediction, so a grant promoted by a traffic boundary
+                // keeps its window instead of sliding with every evaluation
+                ObservedStart = row.StartAt,
                 Used = used,
             });
         }

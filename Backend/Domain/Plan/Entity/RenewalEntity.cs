@@ -64,5 +64,20 @@ public class RenewalEntity : IRenewalEntity, IBaseEntity
     /// </summary>
     public RenewalState? State { get; set; }
 
+    /// <summary>
+    /// Docs/50 D8 (phase 7): the observed start of the grant — stamped by the transition
+    /// service when a queued grant reaches the head. NULL = never needed one (a head at
+    /// purchase starts at <see cref="Created"/>). The timeline takes it over its
+    /// prediction, so a grant promoted by a traffic boundary does not slide forward.
+    /// </summary>
+    public DateTime? StartAt { get; set; }
+
+    /// <summary>
+    /// Docs/50 D8: the first-auth activation deadline in days, snapshotted beside the flag
+    /// at settlement. NULL for an ordinary grant (and for a first-auth grant settled before
+    /// phase 7 — none of those was ever queued, the Docs/39 D5 refusal held).
+    /// </summary>
+    public short? ActivationDeadlineDays { get; set; }
+
     public DateTime Created { get; init; } = DateTime.Now;
 }

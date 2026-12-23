@@ -37,6 +37,9 @@ public static class ServiceFactory
         builder.Services.AddLazyTransient<IPlanUsageReader, PlanUsageReader>();
         // Docs/50 phase 4: the shadow AccountEntitlement materializer
         builder.Services.AddLazyTransient<IAccountEntitlementService, AccountEntitlementService>();
+        // Docs/50 phase 7: grant transitions (stamped states, observed starts) and the next-grant notice (D13)
+        builder.Services.AddLazyTransient<IGrantTransitionService, GrantTransitionService>();
+        builder.Services.AddLazyTransient<IGrantNoticeService, GrantNoticeService>();
         // Docs/39 D7: the hourly first-auth activation read-back
         builder.Services.AddLazyTransient<IFirstAuthActivationSync, FirstAuthActivationSync>();
         builder.Services.AddLazyTransient<IBillingApplication, BillingApplication>();

@@ -82,3 +82,22 @@ WHERE  earlier.State IS NULL
                   AND newer.Id > earlier.Id
                   AND newer.State IS NULL)
 GO
+
+-- Docs/50 D8 (phase 7): the observed start of a grant — stamped by the transition
+-- service when a queued grant reaches the head. NULL = the grant never needed one
+-- (a head at purchase starts at Created). Freezing the start matters: a grant
+-- promoted by its predecessor's TRAFFIC end would otherwise slide forward with
+-- every evaluation (the engine dates a traffic boundary at "now").
+IF COL_LENGTH('Renewal', 'StartAt') IS NULL
+ALTER TABLE Renewal ADD
+	StartAt					DATETIME		NULL
+GO
+
+-- Docs/50 D8: the first-auth activation deadline in days, snapshotted beside the
+-- flag at settlement (the quote value, like Invoice.QuoteActivationDeadlineDays).
+-- A queued first-auth grant's deadline counts from the moment it actually reaches
+-- the head, so the transition service needs the number, not just the stored date.
+IF COL_LENGTH('Renewal', 'ActivationDeadlineDays') IS NULL
+ALTER TABLE Renewal ADD
+	ActivationDeadlineDays	SMALLINT		NULL
+GO

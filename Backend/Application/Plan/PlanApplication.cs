@@ -597,6 +597,9 @@ class PlanApplication(
             SimultaneousUser = limits.Users,
             WalletCredit = payment_id,
             FirstAuth = limits.StartsOnFirstAuth,
+            // Docs/50 D8: the deadline days ride the row — a queued first-auth grant's
+            // deadline counts from the moment it actually reaches the head
+            ActivationDeadlineDays = limits.StartsOnFirstAuth ? limits.ActivationDeadlineDays : null,
             // Docs/50 D1: the first grant of a new account is born the head
             State = RenewalState.Active,
         };
@@ -761,6 +764,9 @@ class PlanApplication(
             SimultaneousUser = limits.Users,
             WalletCredit = payment_id,
             FirstAuth = limits.StartsOnFirstAuth,
+            // Docs/50 D8: the deadline days ride the row — a queued first-auth grant's
+            // deadline counts from the moment it actually reaches the head
+            ActivationDeadlineDays = limits.StartsOnFirstAuth ? limits.ActivationDeadlineDays : null,
             State = evaluation.HasUsableGrant ? RenewalState.Queued : RenewalState.Active,
         };
 

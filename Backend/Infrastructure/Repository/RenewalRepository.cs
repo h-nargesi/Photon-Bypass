@@ -2,6 +2,7 @@ using PhotonBypass.Domain.Account.Entity;
 using PhotonBypass.Domain.Account.Model;
 using PhotonBypass.Domain.Plan;
 using PhotonBypass.Domain.Plan.Entity;
+using PhotonBypass.Domain.Plan.Model;
 using PhotonBypass.Infra.Database;
 using PhotonBypass.Infra.Repository.DbContext;
 using PhotonBypass.Tools;
@@ -69,6 +70,41 @@ class RenewalRepository(LocalDbContext context) : EditableRepository<RenewalEnti
         var rows = await QueryAsync<(int RenewalId, DateTime StartSession)>(sql, new { renewal_ids = id_list });
 
         return rows.ToDictionary(row => row.RenewalId, row => row.StartSession);
+    }
+
+    public async Task<List<int>> GetLiveGrantAccountIds()
+    {
+        // a List, not a byte[]: Dapper expands an enumerable into an IN list, but
+        // sends a byte array as one binary value
+        var live = new List<byte> { (byte)RenewalState.Queued, (byte)RenewalState.Active };
+
+        return [.. await QueryAsync<int>($"""
+                   select distinct {nameof(RenewalEntity.VpnAccountId)}
+                   from {TableName}
+                   where {nameof(RenewalEntity.State)} in @live
+                   """, new { live })];
+    }
+
+    public Task<int> StampGrants(IEnumerable<GrantStamp> stamps)
+    {
+        var stamp_list = stamps.ToList();
+
+        if (stamp_list.Count == 0) return Task.FromResult(0);
+
+        // the deadline is rewritten only while the grant still waits: once the activation
+        // job has stamped the activation, the stored date is the real expiry
+        return ExecuteAsync($"""
+                   update {TableName}
+                   set    {nameof(RenewalEntity.State)} = @{nameof(GrantStamp.State)},
+                          {nameof(RenewalEntity.StartAt)} = coalesce({nameof(RenewalEntity.StartAt)}, @{nameof(GrantStamp.StartAt)}),
+                          {nameof(RenewalEntity.ExpirationDate)} = case
+                              when @{nameof(GrantStamp.PendingDeadline)} is not null
+                                   and {nameof(RenewalEntity.ActivationDate)} is null
+                              then @{nameof(GrantStamp.PendingDeadline)}
+                              else {nameof(RenewalEntity.ExpirationDate)}
+                          end
+                   where  {nameof(RenewalEntity.Id)} = @{nameof(GrantStamp.RenewalId)}
+                   """, stamp_list);
     }
 
     public async Task<List<RenewalEntity>> GetByAccountIds(IEnumerable<int> account_ids)

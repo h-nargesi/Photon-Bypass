@@ -1,5 +1,6 @@
 ﻿using PhotonBypass.Domain.Account.Model;
 using PhotonBypass.Domain.Plan.Entity;
+using PhotonBypass.Domain.Plan.Model;
 using PhotonBypass.Domain.Repository;
 
 namespace PhotonBypass.Domain.Plan;
@@ -30,6 +31,22 @@ public interface IRenewalRepository : IEditableRepository<RenewalEntity>
     /// <see cref="GetByAccountIds"/>.
     /// </summary>
     Task<List<RenewalEntity>> GetTimelineByAccount(int account_id);
+
+    /// <summary>
+    /// The accounts that hold at least one live sequential grant — a row in
+    /// <see cref="RenewalState.Queued"/> or <see cref="RenewalState.Active"/> (Docs/50 D8):
+    /// the working set of the transition service. Legacy NULL-state rows and terminal
+    /// rows need no transition.
+    /// </summary>
+    Task<List<int>> GetLiveGrantAccountIds();
+
+    /// <summary>
+    /// Writes grant transitions (Docs/50 D8) — and nothing else: only the columns the
+    /// transition service owns (<see cref="RenewalEntity.State"/>, <see cref="RenewalEntity.StartAt"/>
+    /// and a still-pending first-auth grant's deadline) change, so a concurrent usage write on
+    /// the same row is never overwritten. A start already stamped is kept.
+    /// </summary>
+    Task<int> StampGrants(IEnumerable<GrantStamp> stamps);
 
     /// <summary>
     /// Every plan purchase of a payer whose debit row carries

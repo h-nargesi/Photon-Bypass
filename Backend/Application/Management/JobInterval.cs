@@ -49,8 +49,26 @@ public class JobInterval(IServiceProvider service_provider) : IJob
             }
         }
 
-        // Docs/50 phase 4: the shadow AccountEntitlement — materialized beside the
-        // PlanState view with every divergence logged; no decision path reads it yet.
+        // Docs/50 phase 7 (D8/D13): stamp the grant transitions the timeline already
+        // knows — a queued grant that reached the head, a grant that ended — before the
+        // entitlement pass, so the materialized rows reflect them.
+        using (var scope_transition = service_provider.CreateScope())
+        {
+            var transition_srv = scope_transition.ServiceProvider.GetRequiredService<IGrantTransitionService>();
+
+            try
+            {
+                await transition_srv.Run();
+            }
+            catch (Exception error)
+            {
+                Log.Error(error, "GrantTransitionService failed; the rest of JobInterval continues.");
+            }
+        }
+
+        // Docs/50 phase 4/5: the AccountEntitlement pass — the materialized timeline of
+        // every account (divergences against the decision source logged). Since the read
+        // switch the bulk readers — monitoring, capacity, the account list — read it.
         using (var scope_entitlement = service_provider.CreateScope())
         {
             var entitlement_srv = scope_entitlement.ServiceProvider.GetRequiredService<IAccountEntitlementService>();

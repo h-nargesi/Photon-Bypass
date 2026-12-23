@@ -4,6 +4,7 @@ using PhotonBypass.Domain.Account.Entity;
 using PhotonBypass.Domain.Account.Model;
 using PhotonBypass.Domain.Plan;
 using PhotonBypass.Domain.Plan.Entity;
+using PhotonBypass.Domain.Plan.Model;
 using PhotonBypass.Test.MockOptions;
 using PhotonBypass.Tools;
 
@@ -94,6 +95,41 @@ internal class RenewalRepositoryMoq : Mock<IRenewalRepository>, IUnitLevelServic
                     .ToList();
 
                 return Task.FromResult(result);
+            });
+
+        // Docs/50 phase 7: the transition service's working set — accounts with a
+        // live sequential grant (Queued or Active)
+        Setup(repository => repository.GetLiveGrantAccountIds())
+            .Returns(() => Task.FromResult(Data
+                .Where(r => r.State is RenewalState.Queued or RenewalState.Active)
+                .Select(r => r.VpnAccountId)
+                .Distinct()
+                .ToList()));
+
+        // Docs/50 phase 7: the transition service writes only the columns it owns
+        Setup(repository => repository.StampGrants(It.IsAny<IEnumerable<GrantStamp>>()))
+            .Returns<IEnumerable<GrantStamp>>(stamps =>
+            {
+                var count = 0;
+
+                foreach (var stamp in stamps)
+                {
+                    var row = Data.FirstOrDefault(r => r.Id == stamp.RenewalId);
+
+                    if (row == null) continue;
+
+                    row.State = stamp.State;
+                    row.StartAt ??= stamp.StartAt;
+
+                    if (stamp.PendingDeadline is { } deadline && row.ActivationDate is null)
+                    {
+                        row.ExpirationDate = deadline;
+                    }
+
+                    count++;
+                }
+
+                return Task.FromResult(count);
             });
 
         // Docs/50 phase 5: the one-account timeline read (hot-path safe, queue-capped)
@@ -256,8 +292,10 @@ internal class RenewalRepositoryMoq : Mock<IRenewalRepository>, IUnitLevelServic
             // Docs/39: the first-auth lifecycle rides the clone like every axis
             FirstAuth = renewal.FirstAuth,
             ActivationDate = renewal.ActivationDate,
-            // Docs/50 phase 5: the sequential-queue state rides the clone
+            // Docs/50 phase 5/7: the sequential-queue state and its observed start ride the clone
             State = renewal.State,
+            StartAt = renewal.StartAt,
+            ActivationDeadlineDays = renewal.ActivationDeadlineDays,
             Created = renewal.Created,
         };
     }
