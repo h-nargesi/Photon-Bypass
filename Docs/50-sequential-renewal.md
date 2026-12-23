@@ -2,12 +2,12 @@
 
 > **خلاصه**: سند تصمیم معماری تمدید ترتیبی برای هر دو نوع سرور (Radius و x-ui)؛ همه‌ی تصمیم‌های مالک (D1 تا D13)، طبقه‌بندی مصرف‌کنندگان `PlanState`، ایرادهای یافت‌شده و فازبندی. پرسش ۹ به جلسه‌ی مالی موکول شده و هنوز چیزی پیاده نشده است.
 
-Status: **Execution — decisions closed (Q9 deferred to a finance session). Phase 1 (§5 quick
-fixes) landed 2026-12-23; later phases land per §7.** D1–D3 were taken by the owner on
-2026-12-21, D4–D13 on 2026-12-21/22. The design comes from the 2026-12-20 architecture session
-(summarized in the root `planstate.md`). While phases land, `AGENTS.md` and the earlier decision
-records describe the current behaviour; each record this document amends carries a forward
-pointer.
+Status: **Execution — decisions closed (Q9 deferred to a finance session). Phases 1–5 landed
+2026-12-23; the phase-7 probe/reconciler, phase-8 (D5) and phase-9 (D11) remain.** D1–D3 were
+taken by the owner on 2026-12-21, D4–D13 on 2026-12-21/22. The design comes from the
+2026-12-20 architecture session (summarized in the root `planstate.md`). While phases land,
+`AGENTS.md` and the earlier decision records describe the current behaviour; each record this
+document amends carries a forward pointer.
 
 Execution decisions taken with the owner on 2026-12-23 (before phase 1):
 
@@ -18,6 +18,34 @@ Execution decisions taken with the owner on 2026-12-23 (before phase 1):
   and `DataPlaneBinding` are new tables, so D11 becomes a state backfill instead of a data move.
 - **RefundBasis** (D5) lands with phase 8, not earlier — no dead schema while D5 waits for the
   finance session.
+
+**Phase 5 record (2026-12-23)** — the settlement appends grants and every reader went through
+the timeline engine:
+
+- `Renewal.State` (TINYINT NULL, guarded block): NULL = the legacy cohort, a set state marks
+  sequential rows. The settlement writes `Queued` behind an unconsumed head (a pending
+  first-auth head included — the Docs/39 D5 refusal is lifted per D8) or `Active` on a spent
+  timeline.
+- The merged answer survives **only as the projection on the new row** (ExpirationDate = the
+  tail end, CumulativeTrafficLeft = the tail traffic) — `LaterOf`/`StackRemainingTraffic` are
+  gone, the legacy push paths and the x-ui usage accounting keep receiving the merged lookahead
+  unchanged, and the phase-7 reconciler retires the projection. A grant never starts before its
+  purchase (the engine's `MaxOf` rule).
+- D9: `ManagementOptions:MaxQueuedGrants` (default 3) refuses a full queue at issue
+  («صف پلن‌های این حساب پر است…») and re-checks at settlement.
+- Readers: the dashboard, the credential/connection gates, staleness (D10 — a remainder never
+  forces a realm re-pick), the finish warning (D13 — the current grant finishing with an EMPTY
+  queue, per-grant percents) and abandonment (no usable grant left) evaluate the timeline
+  through `IAccountEntitlementService.EvaluateAccount`; the capacity check and the account list
+  read the materialized rows (`GetAccountsOverview` gained the `HasUsablePlan` join — the
+  materialized row wins, the view test is only the unmaterialized fallback — plus
+  `QueuedCount`/`queuedCount` on the wire and the switcher badge).
+- The dashboard answers the CURRENT grant (D3: its own remaining, percents against its own
+  window/quota — always 0–100) plus the server-formatted queue summary line
+  (`PlanStateModel.QueueTitle`).
+- The shadow contract of phase 4 became the tail check: the engine's tail (the merged lookahead)
+  must equal the decision source; the queue distributes the merged remaining across the grants
+  (`MapFacts`).
 
 ## 1. Context
 
