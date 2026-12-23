@@ -41,6 +41,8 @@ public static class ServiceFactory
         builder.Services.AddLazyTransient<ITelegramLinkRepository, TelegramLinkRepository>();
         builder.Services.AddLazyTransient<IRenewalRepository, RenewalRepository>();
         builder.Services.AddLazyTransient<ITrafficDataRepository, TrafficDataRepository>();
+        // Docs/50 phase 4: the materialized sequential-timeline read model (shadow)
+        builder.Services.AddLazyTransient<IAccountEntitlementRepository, AccountEntitlementRepository>();
         builder.Services.AddLazyTransient<IServerRepository, ServerRepository>();
         builder.Services.AddLazyTransient<IPlanStateRepository, PlanStateRepository>();
         builder.Services.AddLazyTransient<IRealmRepository, RealmRepository>();

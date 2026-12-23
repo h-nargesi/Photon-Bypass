@@ -24,6 +24,7 @@
 | 10 | `TelegramLink.sql` | `TelegramLink` | Docs/21 D2 |
 | 11 | `TrafficData.sql` | `TrafficData` | دلتا-ردیف؛ UK inline روی `SessionId` |
 | 12 | `Renewal.sql` | `Renewal` | ستون‌های x-ui (Docs/17 D6/D14) ادغام‌شده |
+| 12b | `AccountEntitlement.sql` | `AccountEntitlement` | Docs/50 فاز ۴ — read model ماده‌شده‌ی خط زمانی ترتیبی (سایه؛ FK به VpnAccount) |
 | 13 | `Invoice.sql` | `Invoice` | سابق `PaymentP2.sql` |
 | 14 | `InvoiceSequence.sql` | sequence | start ثابت ۱۰۰۰۱؛ بدون وابستگی به Wallet |
 | 15 | `Indexes.sql` | indexes | مسیرهای داغ (Docs/14 H20) |

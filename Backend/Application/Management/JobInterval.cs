@@ -49,6 +49,22 @@ public class JobInterval(IServiceProvider service_provider) : IJob
             }
         }
 
+        // Docs/50 phase 4: the shadow AccountEntitlement — materialized beside the
+        // PlanState view with every divergence logged; no decision path reads it yet.
+        using (var scope_entitlement = service_provider.CreateScope())
+        {
+            var entitlement_srv = scope_entitlement.ServiceProvider.GetRequiredService<IAccountEntitlementService>();
+
+            try
+            {
+                await entitlement_srv.Run();
+            }
+            catch (Exception error)
+            {
+                Log.Error(error, "AccountEntitlementService failed; the rest of JobInterval continues.");
+            }
+        }
+
         var plan_state_repo = scope_main.ServiceProvider.GetRequiredService<IPlanStateRepository>();
 
         var plan_state_list = await plan_state_repo.GetAll();
