@@ -118,17 +118,23 @@ class FirstAuthActivationSync(
         var matches = matched.ToList();
         if (matches.Count == 0) return;
 
-        // the entities are re-read fresh: the write only lands on a renewal that
-        // is still pending, so the correction is idempotent by its guard
-        var latest = await RenewalRepo.Value.GetLatestByAccountIds(matches.Select(pair => pair.Row.AccountId));
+        // the entities are re-read fresh BY ID (Docs/50 D8: the pending head is not
+        // necessarily the account's latest renewal once a grant is queued behind it): the
+        // write only lands on a renewal that is still pending, so the correction is
+        // idempotent by its guard
+        var fresh = (await RenewalRepo.Value.GetByIds(matches.Select(pair => pair.Row.RenewalId)))
+            .ToDictionary(renewal => renewal.Id);
 
         var changed = new List<(RenewalEntity Renewal, string Source)>();
 
         foreach (var (row, stamps) in matches)
         {
-            var renewal = latest.GetValueOrDefault(row.AccountId);
+            var renewal = fresh.GetValueOrDefault(row.RenewalId);
 
-            if (renewal is not { FirstAuth: true, ActivationDate: null } || renewal.Id != row.RenewalId) continue;
+            if (renewal is not { FirstAuth: true, ActivationDate: null }) continue;
+
+            // a grant that left the head meanwhile (expired, consumed) is never activated
+            if (renewal.State is not (null or RenewalState.Active)) continue;
 
             if (renewal.TimeLimitInDays is not short days)
             {
@@ -180,5 +186,6 @@ class FirstAuthActivationSync(
         TrafficBytes = row.TrafficBytes,
         Rate = row.Rate,
         Burst = row.Burst,
+        Connections = row.Connections,
     };
 }

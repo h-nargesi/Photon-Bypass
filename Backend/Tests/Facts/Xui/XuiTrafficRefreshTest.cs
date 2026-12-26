@@ -64,10 +64,21 @@ public class XuiTrafficRefreshTest : UnitLevelServiceInitializer
         var renewal = scope.ServiceProvider.GetRequiredService<RenewalRepositoryMoq>()
             .Data.Single(r => r.VpnAccountId == account_id);
 
-        renewal.LastSeenCounter = counter;
-        renewal.LastPollTime = polled;
         renewal.TrafficUsed = counter;
         renewal.LastActiveTime = null;
+
+        // Docs/50 phase 6: the counter anchor lives on the account's data-plane
+        // binding, never on the renewal
+        var binding_moq = scope.ServiceProvider.GetRequiredService<DataPlaneBindingRepositoryMoq>();
+
+        binding_moq.Data.RemoveAll(binding => binding.AccountId == account_id);
+        binding_moq.Data.Add(new DataPlaneBindingEntity
+        {
+            AccountId = account_id,
+            ServerId = XuiServer.Id,
+            CounterAnchor = counter,
+            LastPollAt = polled,
+        });
 
         return renewal;
     }
@@ -89,7 +100,8 @@ public class XuiTrafficRefreshTest : UnitLevelServiceInitializer
         scope.ServiceProvider.GetRequiredService<XuiApiMoq>().AddClient("User4", "uuid-2", 700, 300);
 
         Anchor(scope, 3, 500, DateTime.Now.AddMinutes(-5));
-        var other = Anchor(scope, 4, 1000, DateTime.Now.AddMinutes(-5));
+        var other_binding_poll = DateTime.Now.AddMinutes(-5);
+        Anchor(scope, 4, 1000, other_binding_poll);
 
         var traffic_moq = scope.ServiceProvider.GetRequiredService<TrafficDataRepositoryMoq>();
         var before_rows = traffic_moq.Data.Count;
@@ -99,14 +111,20 @@ public class XuiTrafficRefreshTest : UnitLevelServiceInitializer
         outcome.Should().Be(TrafficRefreshOutcome.Refreshed);
 
         var stored = scope.ServiceProvider.GetRequiredService<RenewalRepositoryMoq>().Data.Single(r => r.VpnAccountId == 3);
-        stored.LastSeenCounter.Should().Be(1000);
         stored.TrafficUsed.Should().Be(1000);
-        stored.LastPollTime.Should().BeAfter(DateTime.Now.AddMinutes(-1));
+
+        var binding = scope.ServiceProvider.GetRequiredService<DataPlaneBindingRepositoryMoq>()
+            .Data.Single(b => b.AccountId == 3);
+        binding.CounterAnchor.Should().Be(1000);
+        binding.LastPollAt.Should().BeAfter(DateTime.Now.AddMinutes(-1));
 
         var untouched = scope.ServiceProvider.GetRequiredService<RenewalRepositoryMoq>().Data.Single(r => r.VpnAccountId == 4);
-        untouched.LastSeenCounter.Should().Be(1000);
         untouched.TrafficUsed.Should().Be(1000);
-        untouched.LastPollTime.Should().Be(other.LastPollTime);
+
+        var untouched_binding = scope.ServiceProvider.GetRequiredService<DataPlaneBindingRepositoryMoq>()
+            .Data.Single(b => b.AccountId == 4);
+        untouched_binding.CounterAnchor.Should().Be(1000);
+        untouched_binding.LastPollAt.Should().Be(other_binding_poll);
 
         traffic_moq.Data.Count.Should().Be(before_rows + 1);
 
@@ -136,7 +154,11 @@ public class XuiTrafficRefreshTest : UnitLevelServiceInitializer
 
         var stored = scope.ServiceProvider.GetRequiredService<RenewalRepositoryMoq>().Data.Single(r => r.VpnAccountId == 3);
         stored.TrafficUsed.Should().Be(500);
-        stored.LastPollTime.Should().Be(polled);
+
+        var binding = scope.ServiceProvider.GetRequiredService<DataPlaneBindingRepositoryMoq>()
+            .Data.Single(b => b.AccountId == 3);
+        binding.CounterAnchor.Should().Be(500);
+        binding.LastPollAt.Should().Be(polled);
     }
 
     [Fact]
@@ -146,9 +168,11 @@ public class XuiTrafficRefreshTest : UnitLevelServiceInitializer
 
         UseXuiServer(scope);
 
-        scope.ServiceProvider.GetRequiredService<XuiApiMoq>().AddClient("User2", "uuid-2", 400, 600);
+        scope.ServiceProvider.GetRequiredService<XuiApiMoq>().AddClient("User7", "uuid-7", 400, 600);
 
-        var account = new VpnAccountEntity { Id = 2, UserId = 2, RealmId = 1, Username = "User2", Status = VpnAccountStatus.Active };
+        // Docs/50 phase 5: account 7 carries no renewal row in the fixture —
+        // an account without a grant answers Fresh without a remote read
+        var account = new VpnAccountEntity { Id = 7, UserId = 7, RealmId = 1, Username = "User7", Status = VpnAccountStatus.Active };
 
         var outcome = await scope.ServiceProvider.GetRequiredService<IXuiTrafficSync>().RefreshAccount(XuiServer, account);
 
@@ -179,7 +203,10 @@ public class XuiTrafficRefreshTest : UnitLevelServiceInitializer
 
         var stored = scope.ServiceProvider.GetRequiredService<RenewalRepositoryMoq>().Data.Single(r => r.VpnAccountId == 3);
         stored.TrafficUsed.Should().Be(500);
-        stored.LastPollTime.Should().Be(polled);
+
+        var binding = scope.ServiceProvider.GetRequiredService<DataPlaneBindingRepositoryMoq>()
+            .Data.Single(b => b.AccountId == 3);
+        binding.LastPollAt.Should().Be(polled);
     }
 
     [Fact]
@@ -231,7 +258,10 @@ public class XuiTrafficRefreshTest : UnitLevelServiceInitializer
 
         var stored = scope.ServiceProvider.GetRequiredService<RenewalRepositoryMoq>().Data.Single(r => r.VpnAccountId == 3);
         stored.TrafficUsed.Should().Be(500);
-        stored.LastSeenCounter.Should().Be(500);
+
+        var binding = scope.ServiceProvider.GetRequiredService<DataPlaneBindingRepositoryMoq>()
+            .Data.Single(b => b.AccountId == 3);
+        binding.CounterAnchor.Should().Be(500);
     }
 
     [Fact]

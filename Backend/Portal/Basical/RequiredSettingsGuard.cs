@@ -30,7 +30,7 @@ public static class RequiredSettingsGuard
     ];
 
     // Docs/28: the wallet threshold moved from this key to UserGroup.Threshold.
-    // Kept for one release (Architecture/TODO.md): a value left behind would
+    // Kept for one release (Archive/TODO.md): a value left behind would
     // silently switch the hourly sweep off, so it is named in the boot log.
     private static readonly (string Key, string Advice)[] RetiredKeys =
     [

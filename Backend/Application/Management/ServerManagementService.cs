@@ -31,6 +31,7 @@ partial class ServerManagementService(
     Lazy<IServerRepository> server_repo,
     Lazy<IVpnAccountRepository> vpn_account_repo,
     Lazy<ISocialMediaService> social_srv,
+    Lazy<IAccountEntitlementRepository> entitlement_repo,
     Lazy<IJobContext> job_context,
     IOptions<ManagementOptions> options)
     : IServerManagementService
@@ -46,6 +47,7 @@ partial class ServerManagementService(
     private Lazy<IPlanStateRepository> PlanStateRepo { get; } = plan_state_repo;
     private Lazy<ISessionRadiusSyncService> SessionRadiusSrv { get; } = session_radius_srv;
     private Lazy<IServerRepository> ServerRepo { get; } = server_repo;
+    private Lazy<IAccountEntitlementRepository> EntitlementRepo { get; } = entitlement_repo;
     private Lazy<IVpnAccountRepository> VpnAccountRepo { get; } = vpn_account_repo;
     private Lazy<ISocialMediaService> SocialSrv { get; } = social_srv;
     private Lazy<IJobContext> JobContext { get; } = job_context;
@@ -314,10 +316,21 @@ partial class ServerManagementService(
     {
         var now = DateTime.Now;
 
+        // Docs/50 phase 5: the timeline decides which accounts hold a usable grant
+        // — the materialized entitlement rows (the hourly materializer runs
+        // before the capacity check in JobInterval) filter on Current*. The view
+        // keeps supplying the axes (the latest renewal's own limits — the
+        // current grant's shape for every account without a queue; a queued
+        // account demands by its newest purchase's shape).
+        var usable = (await EntitlementRepo.Value.GetAll())
+            .Where(row => row.CurrentGrantId != null &&
+                          (row.EffectiveExpiry == null || row.EffectiveExpiry > now) &&
+                          (row.EffectiveTrafficLeft == null || row.EffectiveTrafficLeft > 0))
+            .Select(row => row.Id)
+            .ToHashSet();
+
         return (await PlanStateRepo.Value.GetAll())
-            .Where(plan => plan.Status == VpnAccountStatus.Active &&
-                           (plan.ExpirationDate == null || plan.ExpirationDate > now) &&
-                           (plan.TrafficLeft == null || plan.TrafficLeft > 0))
+            .Where(plan => plan.Status == VpnAccountStatus.Active && usable.Contains(plan.Id))
             .ToList();
     }
 

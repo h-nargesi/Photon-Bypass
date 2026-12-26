@@ -4,8 +4,9 @@
 > time window starts at the user's **first successful authentication** (`starts-when=first-auth`).
 > The activation-**deadline** interpretation was chosen over an unbounded window: the settlement
 > writes the deadline as the renewal's initial `ExpirationDate` (D1), RouterOS enforces the real
-> window, and the hourly job corrects the date once from the router's `user-profile.end-time`
-> (D7 — a second writer to the D16 column). A never-activated account rides the existing
+> window, and the hourly job corrects the date once (D7 — a second writer to the D16 column;
+> D13 — the matching renewal assignment's `end-time`, else the earliest persisted
+> post-purchase `TrafficData.StartSession`, never `PlanState.LastConnectTime`). A never-activated account rides the existing
 > abandonment lifecycle with **no new enforcement code** (D6). The flag lives on the plan
 > (`PricingPlan.StartsOnFirstAuth` + `ActivationDeadlineDays`) and travels the established
 > quote-snapshot pipeline; the UM profile name gets an `-fa` suffix (D4); x-ui refuses the flag
@@ -55,6 +56,8 @@ limitation-assignment های name-keyed؛ ساخت زیر قفل `user-manager-c
 `NameForUsers` پسوند `", starts on first use"` می‌گیرد تا اپراتور دوقلوها را اشتباه نگیرد.
 
 ### D5 — تمدید/تخمین روی pending رد می‌شود ✅
+
+> **Amended by [Docs/50](50-sequential-renewal.md) D8 (implemented 2026-12-23 … 2026-12-26):** the refusal is lifted; a purchase on a pending activation is queued behind it. A queued first-auth grant waits at the head for its first session, its deadline counted from the actual end of the previous grant; an elapsed deadline expires the grant and starts the next one. D4's profile name gains the `-u{n}` segment of Docs/50 D6. Since 2026-12-26 a first-auth grant is assigned to the router ahead of time once every grant in front of it is applied (the Docs/50 D8 push rule), and an activated first-auth grant's window starts at its `ActivationDate`.
 
 اگر آخرین renewal اکانت fa و `ActivationDate IS NULL` باشد: «پلن شما هنوز شروع نشده؛
 ابتدا اتصال برقرار کنید» — در issue (`Renewal`/`Estimate`) و دفاعی در `RenewalCore`.
@@ -160,6 +163,8 @@ fallback بررسی می‌شود؛ تاریخ انقضای گذشته به‌خ
 ردیف روتر هم‌نام، اولین session صفر-ترافیک، reconnect دیرتر، session قبل از خرید، و انقضای
 گذشته اما معتبر را پوشش می‌دهند.
 
+> **Sibling probe — [Docs/50](50-sequential-renewal.md) D8 (2026-12-24).** `UserManagerQueueProbeTest` on the same VM answers what this section left open for ordinary profiles: two ordinary profiles assigned to one user through the production path are both `running` at assignment, each ending at assignment + its own validity, and the session lifecycle moves neither row — User Manager does not run assigned profiles one after another, so the sequential push carries the head only. With at most one assignment per user the grant-to-row identity question of D13 loses its sting. The same probe pins that the user-level `shared-users` answers the latest purchase (Docs/50 D6).
+
 ## ۳. زنجیره‌ی ستون‌ها
 
 ```
@@ -174,13 +179,15 @@ PricingPlan(StartsOnFirstAuth, ActivationDeadlineDays)
 
 ## ۴. بازخوانی ساعتی
 
-`IRenewalRepository.GetPendingFirstAuth()` (آخرین renewal هر اکانت: fa و pending، join
+> **English (amended 2026-12-26, Docs/50 D8):** the candidate is the pending first-auth **head** of an active account — `FirstAuth = 1`, `ActivationDate IS NULL`, and `State = Active` or the legacy NULL row — never a `Queued` row and never simply the account's latest renewal. The adapter looks the `-u{n}` profile name up and falls back to the pre-D6 name. The session fallback counts sessions from `COALESCE(StartAt, Created)`, so the head's earlier sessions never activate a grant that was queued behind it. The correction re-reads the row by its id and stamps it only while it is still pending.
+
+`IRenewalRepository.GetPendingFirstAuth()` (سرِ صفِ first-auth و pending هر اکانت، join
 VpnAccount برای Status=Active و RealmId) → گروه per realm → `SessionRadiusSrv` متد جدید →
-آداپتور UM با `user`+`profile` و شناسه‌ی renewal در `comment` ردیف دقیق را می‌خواند؛
+آداپتور UM با `user`+`profile` ردیف دقیق را می‌خواند؛
 ردیف یکتای legacy بدون comment هم پذیرفته می‌شود. اگر `end-time` معتبر به‌دست نیاید،
-`GetFirstTrafficSessionStarts` کمینه‌ی `StartSession` ذخیره‌شده پس از `Renewal.Created` را
-در یک query گروهی می‌خواند. سپس renewal فقط اگر هنوز همان renewal آخر و
-`ActivationDate IS NULL` باشد، در تراکنش با هر دو تاریخ stamp می‌شود. ترتیب در
+`GetFirstTrafficSessionStarts` کمینه‌ی `StartSession` ذخیره‌شده پس از رسیدن grant به سرِ صف را
+در یک query گروهی می‌خواند. سپس renewal فقط اگر هنوز pending باشد، با شناسه‌ی خودش
+در تراکنش با هر دو تاریخ stamp می‌شود. ترتیب در
 `JobInterval` بعد از `UpdateTrafficData` است.
 
 ## ۵. خارج از دامنه

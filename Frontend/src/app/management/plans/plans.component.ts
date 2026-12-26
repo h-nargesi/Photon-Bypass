@@ -110,10 +110,6 @@ export class PlansComponent implements OnInit {
   test_days = '';
   test_traffic = '';
   test_bandwidth = '';
-  test_state_users = '';
-  test_state_days = '';
-  test_state_traffic = '';
-  test_state_bandwidth = '';
 
   /// the plan the delete confirmation is about; the delete is sent on the
   /// modal's button only — the row button just asks
@@ -261,10 +257,6 @@ export class PlansComponent implements OnInit {
       // bytes on the wire, GB in the form (Docs/24 D8)
       trafficBytes: gigabytes_axis(this.test_traffic),
       bandwidth: axis(this.test_bandwidth),
-      stateUsers: axis(this.test_state_users),
-      stateDays: axis(this.test_state_days),
-      stateTrafficBytes: gigabytes_axis(this.test_state_traffic),
-      stateBandwidth: axis(this.test_state_bandwidth),
     };
 
     this.testing = true;
@@ -340,10 +332,6 @@ export class PlansComponent implements OnInit {
     this.test_days = '';
     this.test_traffic = '';
     this.test_bandwidth = '';
-    this.test_state_users = '';
-    this.test_state_days = '';
-    this.test_state_traffic = '';
-    this.test_state_bandwidth = '';
   }
 }
 

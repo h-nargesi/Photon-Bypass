@@ -68,7 +68,7 @@
 
                 <c-form-feedback class="rtl" *ngIf="submitted || ctrl.invalid" [valid]="!(submitted || ctrl.invalid)">
                   <ng-container *ngIf="ctrl.errors as errors">
-                    <!-- Docs/43 D4: the pair rule replaces the unconditional
+                    <!-- Docs/49 D4: the pair rule replaces the unconditional
                       email requirement (the backend accepts mobile-only) -->
                     <div *ngIf="errors['emailOrMobile']">
                       {{ "global.validations.email-or-mobile" | translate }}
@@ -101,7 +101,7 @@
                       ValidatorValues.mobile.minLength.toString(),
                       ValidatorValues.mobile.maxLengh.toString()] }}
                     </div>
-                    <!-- Docs/43 D1: the strict backend shape gets its own
+                    <!-- Docs/49 D1: the strict backend shape gets its own
                       message instead of the generic invalid one -->
                     <div *ngIf="errors['pattern']">
                       {{ "global.validations.mobile" | translate }}
@@ -165,7 +165,7 @@
               <!-- CAPTCHA (adaptive: after a 428, register mode only) -->
               @if (!isEdit && captcha_required) {
                 <div class="mb-4">
-                  <!-- Docs/43 D7: the empty-code feedback renders inside
+                  <!-- Docs/49 D7: the empty-code feedback renders inside
                     the component, beside its input -->
                   <app-captcha-input #captcha prefix="register" [submitted]="submitted" />
                 </div>

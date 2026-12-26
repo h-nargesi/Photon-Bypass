@@ -1,6 +1,6 @@
 # 44 — خرید اول ازطرف: فرم new-account برای target خارجی
 
-> **English summary**: Decision record for the on-behalf first purchase (root `TODO.md:28`): the renewal
+> **English summary**: Decision record for the on-behalf first purchase (`Archive/todo-done.md` — «دسترسی ساختن اکانت جدید باید روی actor بررسی شود»): the renewal
 > form's new-account mode opens for a foreign target when the acting user may create — the UI gate is the
 > derived `isManager` flag (an admin included; a manager serves its dependents, Docs/40 D5) plus the
 > global-freeze exemption of the admin, and the target must carry a prefix (D2). The purchase endpoints
@@ -11,13 +11,13 @@
 > bases the suggestion on the on-behalf owner's prefix. The payer, the D11 floor and the payment view
 > follow the existing on-behalf renewal semantics unchanged (D5). Implemented 2026-12-09.
 
-منبع: `TODO.md` ریشه خط ۲۸ (کامیت `94dbfad`) + بررسی همان روز (گیت‌های بک‌اند از Docs/40 D5 و Docs/42
+منبع: قلمِ «دسترسی ساختن اکانت جدید باید روی actor بررسی شود» در `Archive/todo-done.md` (کامیت `94dbfad`) + بررسی همان روز (گیت‌های بک‌اند از Docs/40 D5 و Docs/42
 از ۲۰۲۶-۱۲-۰۷ actor-محور و کامل بودند؛ شکاف، نبودِ جریان UI بود). سند اجرا:
 plan `.kilo/plans/1796801768152-onbehalf-new-account-flow.md`.
 
 ## ۱. زمینه — چرا
 
-TODO:28: «دسترسی ساختن اکانت جدید باید روی actor بررسی شود و نه روی target. الان با ادمین نمی‌توان
+قلمِ «دسترسی ساختن اکانت جدید باید روی actor بررسی شود» در `Archive/todo-done.md`: «دسترسی ساختن اکانت جدید باید روی actor بررسی شود و نه روی target. الان با ادمین نمی‌توان
 برای شخص دیگری اکانت جدید ساخت.» بررسی: دسترسی (نردبان Docs/40 D5 + کلید سراسری Docs/42 D10) از قبل
 روی actor است و مسیر خرید ازطرف در بک‌اند کامل و تست‌شده؛ آنچه نبود **جریان UI** بود — فرم خرید اول
 عمداً self-only ساخته شده بود (Docs/42 D8) و پیشوندِ هدف هیچ‌جا به فرم نمی‌رسید (مدل `Target` فقط

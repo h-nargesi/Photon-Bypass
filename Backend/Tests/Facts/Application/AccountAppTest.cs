@@ -311,7 +311,7 @@ public class AccountAppTest : UnitLevelServiceInitializer
             Title = "امنیت",
         });
 
-        // a plain customer (Docs/43 D2)
+        // a plain customer (Docs/48 D2)
         provider.GetRequiredService<IJobContext>().InjectJobContext(4, "User4", "User4");
         (await Assert.ThrowsAsync<UserException>(() => account_app.GetAllHistory(1, null, null, null)))
             .HttpCode.Should().Be(403);
@@ -327,7 +327,7 @@ public class AccountAppTest : UnitLevelServiceInitializer
         provider.GetRequiredService<IJobContext>().InjectJobContext(99, "User99", "User99");
         (await account_app.GetAllHistory(1, null, null, null)).Code.Should().Be(200);
 
-        // page validation mirrors the wallet history (Docs/43 D5)
+        // page validation mirrors the wallet history (Docs/48 D5)
         await Assert.ThrowsAsync<UserException>(() => account_app.GetAllHistory(0, null, null, null));
     }
 
@@ -360,7 +360,7 @@ public class AccountAppTest : UnitLevelServiceInitializer
                 Title = "مالی",
                 Description = "رسید ثبت شد.",
             },
-            // a system row (no issuer) of a deactivated user — stays visible (Docs/43 D2)
+            // a system row (no issuer) of a deactivated user — stays visible (Docs/48 D2)
             new HistoryEntity
             {
                 Id = 2,
@@ -422,7 +422,7 @@ public class AccountAppTest : UnitLevelServiceInitializer
         second.Items.Should().HaveCount(5);
         second.Items[0].Id.Should().Be(5);
 
-        // the search narrows the listing to the matching row (Docs/43 D4)
+        // the search narrows the listing to the matching row (Docs/48 D4)
         var searched = (await account_app.GetAllHistory(1, null, null, "ویژه")).Data!;
         searched.TotalCount.Should().Be(1);
         searched.Items.Single().Id.Should().Be(25);

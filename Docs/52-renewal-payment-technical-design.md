@@ -1,10 +1,10 @@
-# 47 — طراحی فنی تمدید و پرداخت (مکمل سند محصول ۴۵)
+# 52 — طراحی فنی تمدید و پرداخت (مکمل سند محصول ۵۱)
 
-> **English summary**: Technical companion to [Docs/45-renewal-payment-scenarios.md](45-renewal-payment-scenarios.md). It specifies persistence, calculations, state transitions, transaction boundaries, API work and tests for the product rules in that record. Unapproved customer receipts are excluded from all financial calculations and cannot deliver a purchase; admin-entered deposits start approved; a previously approved receipt can be rejected, which reverses its credit and may trigger debt enforcement. This is a proposed design, not an implementation report.
+> **English summary**: Technical companion to [Docs/51-renewal-payment-scenarios.md](51-renewal-payment-scenarios.md). It specifies persistence, calculations, state transitions, transaction boundaries, API work and tests for the product rules in that record. Unapproved customer receipts are excluded from all financial calculations and cannot deliver a purchase; admin-entered deposits start approved; a previously approved receipt can be rejected, which reverses its credit and may trigger debt enforcement. This is a proposed design, not an implementation report.
 
-وضعیت: **طراحی فنی برای پیاده‌سازی؛ قواعد محصول در سند ۴۵ مرجع است.**
+وضعیت: **طراحی فنی برای پیاده‌سازی؛ قواعد محصول در سند ۵۱ مرجع است.**
 
-این سند از سند محصول ۴۵ جدا شده تا نیازمندی و طراحی فنی با هم مخلوط نشوند. هر اشاره به رفتار جاری صرفاً توصیف خط مبناست؛ کد فعلی هنوز این تصمیم‌های جدید را اجرا نمی‌کند. پیش از پیاده‌سازی، موارد فنیِ باز باید بسته شوند و اسناد کد-محور دیگر باید هم‌سو شوند. یادداشت قبلی درباره‌ی mismatch نام‌های پنل نقطه‌دار با شکل نام VPN خارج از این تصمیم مالی است؛ آن را در اسناد مربوط به prefix/username پیگیری کنید.
+این سند از سند محصول ۵۱ جدا شده تا نیازمندی و طراحی فنی با هم مخلوط نشوند. هر اشاره به رفتار جاری صرفاً توصیف خط مبناست؛ کد فعلی هنوز این تصمیم‌های جدید را اجرا نمی‌کند. پیش از پیاده‌سازی، موارد فنیِ باز باید بسته شوند و اسناد کد-محور دیگر باید هم‌سو شوند. یادداشت قبلی درباره‌ی mismatch نام‌های پنل نقطه‌دار با شکل نام VPN خارج از این تصمیم مالی است؛ آن را در اسناد مربوط به prefix/username پیگیری کنید.
 
 ---
 
@@ -137,7 +137,7 @@ stateDiagram-v2
 قواعد لغو و ویرایش:
 
 - لغو یعنی کل فاکتور `Canceled` شود. payer یا ادمین می‌توانند `Pending`، `Verifying` یا `Delivered` را لغو کنند. لغو `Verifying` رسید را از بررسی خارج می‌کند. بازگشت از `Verifying` به `Pending` لغو نیست و در این طراحی وجود ندارد.
-- ویرایش رسید یعنی تصویر و متن در همان `Verifying` درجا جایگزین می‌شوند. مبلغ ویرایش‌شده هم باید برابر `Payable` بماند. نسخه‌ی قبلی فایل نگهداری نمی‌شود. ثبت actor و زمان این ویرایش در History هنوز باز است (Docs/45).
+- ویرایش رسید یعنی تصویر و متن در همان `Verifying` درجا جایگزین می‌شوند. مبلغ ویرایش‌شده هم باید برابر `Payable` بماند. نسخه‌ی قبلی فایل نگهداری نمی‌شود. ثبت actor و زمان این ویرایش در History هنوز باز است (Docs/51).
 - لغو قبض `Delivered` فقط ابزار وصول را برمی‌دارد. دبیت حذف نمی‌شود. badge آن قبض حذف می‌شود و بدهی در موجودی منفی دیده می‌شود.
 - برای مبلغی غیر از `Payable`، فاکتور لغو و فاکتور جدید صادر می‌شود.
 
@@ -242,7 +242,7 @@ stateDiagram-v2
 
 **تست‌ها (real-database کنار `ReceiptReviewRepositoryTest` + واحد):** رگرسیون‌های کلیدی — (۱) ثبت/ویرایش `Verifying` هیچ balance یا خریدی را تغییر نمی‌دهد و فاکتور را به `Pending` برنمی‌گرداند؛ (۲) تأیید پیش‌پرداخت دقیقاً یک‌بار تمدید را اجرا می‌کند؛ (۳) رد پیش از تأیید هیچ اعتبار/آبشاری ندارد؛ (۴) رد رسید تأییدشده و Gift اعتبار را دقیقاً یک‌بار خارج و cascade را اجرا می‌کند؛ (۵) رد Gift بدون `ReceiptAt` مجاز و رد فاکتور `Completed` عادی بدون مجوز ممنوع است؛ (۶) علت رد اجباری و در History حفظ می‌شود؛ (۷) `ReceiptAmount` نابرابر با `Payable` رد می‌شود و تغییر مبلغ فقط با لغو و صدور مجدد ممکن است؛ (۸) A2 خودکار و فقط با `B − E ≥ T` اجرا می‌شود؛ (۹) نمونه‌ی پیش‌پرداخت `B=−۱۰۰۰`, `T=−۵۰۰`, `E=۱۰۰` فاکتور ۱۱۰۰ می‌سازد و تا تأیید تمدید نمی‌کند؛ (۱۰) Blocked می‌تواند فاکتور پیش‌پرداخت بگیرد ولی سرویس تا تسویه خاموش می‌ماند؛ (۱۱) sweep برای همه‌ی گروه‌ها کار می‌کند، اکانت‌های خود payer و زیردستِ بدون قدرت تمدید را Blocked می‌کند، زیردستِ دارای قدرت تمدید را با همین sweep نمی‌بندد، و هیچ علت مالی دیگری را نادیده نمی‌گیرد؛ (۱۲) رسید بانکی ادمین با مدرک از ابتدا `Completed` و Gift بدون رسید ثبت می‌شود؛ (۱۳) فقط payer/admin قادر به لغو کل فاکتور هستند؛ (۱۴) تغییر آستانه به‌تنهایی sweep فوری ندارد؛ (۱۵) `NewAccount` همان `T` تمدید را دارد و کف جداگانه‌ی خرید اول ندارد؛ (۱۶) خطای A1/A2/B قابل بازیابی و idempotent است؛ (۱۷) صدور جدید `Pending` و `Delivered` را لغو می‌کند و در صورت وجود `Verifying` هیچ فاکتوری صادر نمی‌شود و در حالت B تمدید پیش نمی‌رود؛ (۱۸) رد رسید قبض، پلن و دبیت را نگه می‌دارد؛ (۱۹) رد خرید تحویل‌شده دبیت را از موجودی خارج می‌کند و پلن را از سرور برمی‌دارد. تست‌های منع زیر کف و `Renewal_BlockedAccount_IsRefusedWithTheDebtMessage` باید با اجازه‌ی مسیر پیش‌پرداخت بازنویسی شوند. پارامترهای TINYINT با `byte`.
 
-**مستندات همراه پیاده‌سازی:** هم‌راستا کردن Docs/15، Docs/28، Docs/34، Docs/44، AGENTS.md، Docs/00 و ماتریس Docs/18 با قواعد محصولی Docs/45 و جزئیات فنی این سند؛ بستن تعارض D11. تصمیم مبلغ رسید، فاکتور بازِ یگانه، رد رسید در برابر رد خرید، و محدوده‌ی sweep در همین سند بسته شده است؛ کامیت‌های خرد موضوعی.
+**مستندات همراه پیاده‌سازی:** هم‌راستا کردن Docs/15، Docs/28، Docs/34، Docs/44، AGENTS.md، Docs/00 و ماتریس Docs/18 با قواعد محصولی Docs/51 و جزئیات فنی این سند؛ بستن تعارض D11. تصمیم مبلغ رسید، فاکتور بازِ یگانه، رد رسید در برابر رد خرید، و محدوده‌ی sweep در همین سند بسته شده است؛ کامیت‌های خرد موضوعی.
 
 **موارد فنی باز** که انتخاب محصولی ندارند: طراحی retry پس از خطای provisioning به‌نحوی که اعتبار دوباره مصرف نشود؛ مرز transaction میان Invoice/Wallet و side effectهای Radius/History؛ enum جدا برای وضعیت فاکتور یا افزودن `Delivered` به enum مشترک؛ ذخیره/بی‌اعتبارسازی cache آستانه‌ی شخصی؛ مهاجرت گروه‌های قدیمی به `Threshold = 0` و اجرای نخستین sweep امن؛ و ثبت History برای ویرایش رسید بدون نگهداری نسخه‌ی قبلی.
 

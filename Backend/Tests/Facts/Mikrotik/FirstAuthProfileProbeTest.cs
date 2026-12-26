@@ -84,7 +84,7 @@ public class FirstAuthProfileProbeTest(ITestOutputHelper output) : OutSourceLeve
 
             using var connection = await scope.ServiceProvider.GetRequiredService<ITik4NetHandler>().ConnectTo(router);
 
-            var fa_profile_name = UserManagerHelper.ProfileNameOf(10, Traffic25G, null, null, first_auth: true);
+            var fa_profile_name = UserManagerHelper.ProfileNameOf(10, Traffic25G, null, null, first_auth: true, 1);
             A("profile_name", fa_profile_name);
 
             var rows = await RowsAsync(connection, username);

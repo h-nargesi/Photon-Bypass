@@ -35,9 +35,13 @@ public class XuiPanelTrafficSyncIntegrationTest : OutSourceLevelServiceInitializ
             await scope.ServiceProvider.GetRequiredService<IXuiTrafficSync>().Run();
 
             var renewal = await ReloadRenewal(scope, fixture);
+            var binding = await ReloadBinding(scope, fixture);
 
-            renewal.LastSeenCounter.Should().Be(0);
-            renewal.LastPollTime.Should().NotBeNull();
+            // Docs/50 phase 6: the first poll anchors the binding to the live
+            // counter (still zero) and stamps its poll time
+            binding.CounterAnchor.Should().Be(0);
+            binding.LastPollAt.Should().NotBeNull();
+            binding.ServerId.Should().Be(fixture.Server.Id);
             renewal.TrafficUsed.Should().Be(0);
 
             // D7: a zero row proves the collector saw the account (liveness),
@@ -118,8 +122,7 @@ public class XuiPanelTrafficSyncIntegrationTest : OutSourceLevelServiceInitializ
 
             // … and the ghost client produced no rows for anyone (it has no
             // account id to attach them to) while the run stayed healthy
-            var renewal = await ReloadRenewal(scope, fixture);
-            renewal.LastPollTime.Should().NotBeNull();
+            (await ReloadBinding(scope, fixture)).LastPollAt.Should().NotBeNull();
         }
         finally
         {
@@ -139,6 +142,19 @@ public class XuiPanelTrafficSyncIntegrationTest : OutSourceLevelServiceInitializ
         var renewal_repo = scope.ServiceProvider.GetRequiredService<IRenewalRepository>();
 
         return (await renewal_repo.GetLatestByAccountIds([fixture.Account.Id]))[fixture.Account.Id];
+    }
+
+
+    /// <summary>
+    /// Docs/50 phase 6: the counter anchor lives on the account's data-plane binding —
+    /// the renewal keeps only the usage truth.
+    /// </summary>
+    private static async Task<Domain.Plan.Entity.DataPlaneBindingEntity> ReloadBinding(
+        IServiceScope scope, XuiLiveAccount fixture)
+    {
+        var binding_repo = scope.ServiceProvider.GetRequiredService<IDataPlaneBindingRepository>();
+
+        return (await binding_repo.GetByAccount(fixture.Account.Id))!;
     }
 
     private static async Task<List<Domain.Plan.Entity.TrafficDataEntity>> TodayRows(

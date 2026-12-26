@@ -29,6 +29,8 @@ public partial class ServerManagementServiceTest : UnitLevelServiceInitializer
     public async Task GetAvailableRealm_Check()
     {
         using var scope = App.Services.CreateScope();
+
+        await MaterializeEntitlements(scope);
         var manager = scope.ServiceProvider.GetRequiredService<IServerManagementService>();
 
         var realm = await manager.GetAvailableRealm();
@@ -91,7 +93,7 @@ public partial class ServerManagementServiceTest : UnitLevelServiceInitializer
 
         UsePlanStates(scope,
             NewPlan(realm_id: 1, traffic_limit: 100 * BytesInGigLong, days: 30),
-            NewPlan(realm_id: 3, traffic_limit: BytesInGigLong, days: 30, username: "User3"));
+            NewPlan(realm_id: 3, traffic_limit: BytesInGigLong, days: 30, username: "User3", id: 13));
 
         var realm = await manager.GetAvailableRealm();
 
@@ -117,9 +119,9 @@ public partial class ServerManagementServiceTest : UnitLevelServiceInitializer
 
         UsePlanStates(scope,
             NewPlan(realm_id: 1, traffic_limit: 100 * BytesInGigLong, days: 30),
-            NewPlan(realm_id: 3, traffic_limit: BytesInGigLong, days: 30, username: "User3"),
-            NewPlan(realm_id: 3, traffic_limit: BytesInGigLong, days: 30, username: "User4"),
-            NewPlan(realm_id: 3, traffic_limit: BytesInGigLong, days: 30, username: "User5"));
+            NewPlan(realm_id: 3, traffic_limit: BytesInGigLong, days: 30, username: "User3", id: 13),
+            NewPlan(realm_id: 3, traffic_limit: BytesInGigLong, days: 30, username: "User4", id: 14),
+            NewPlan(realm_id: 3, traffic_limit: BytesInGigLong, days: 30, username: "User5", id: 15));
 
         var realm = await manager.GetAvailableRealm();
 
@@ -155,8 +157,8 @@ public partial class ServerManagementServiceTest : UnitLevelServiceInitializer
 
             UsePlanStates(scope,
                 NewPlan(realm_id: 1, traffic_limit: 100 * BytesInGigLong, days: 30),
-                NewPlan(realm_id: 3, traffic_limit: BytesInGigLong, days: 30, username: "User3"),
-                NewPlan(realm_id: 3, traffic_limit: BytesInGigLong, days: 30, username: "User4"));
+                NewPlan(realm_id: 3, traffic_limit: BytesInGigLong, days: 30, username: "User3", id: 13),
+                NewPlan(realm_id: 3, traffic_limit: BytesInGigLong, days: 30, username: "User4", id: 14));
 
             var states = (await manager.GetRealmsCapacityState()).ToDictionary(s => s.RealmId);
 
@@ -382,11 +384,12 @@ public partial class ServerManagementServiceTest : UnitLevelServiceInitializer
                 [1] = [NewNas(11, 1, capacity_bytes: 110)],
             });
 
-        // 9 accounts on a cap of 10 = exactly the 90% threshold
+        // 9 accounts on a cap of 10 = exactly the 90% threshold (distinct
+        // account ids — the entitlement join keys plans per account, Docs/50 phase 5)
         var plans = new List<PlanStateEntity>
-            { NewPlan(realm_id: 1, traffic_limit: BytesInGigLong, days: 30, username: "UserR1") };
+            { NewPlan(realm_id: 1, traffic_limit: BytesInGigLong, days: 30, username: "UserR1", id: 21) };
         plans.AddRange(Enumerable.Range(1, 9)
-            .Select(i => NewPlan(realm_id: 3, traffic_limit: BytesInGigLong, days: 30, username: $"User{i}")));
+            .Select(i => NewPlan(realm_id: 3, traffic_limit: BytesInGigLong, days: 30, username: $"User{i}", id: 30 + i)));
 
         UsePlanStates(scope, [.. plans]);
 
@@ -416,11 +419,11 @@ public partial class ServerManagementServiceTest : UnitLevelServiceInitializer
                 [1] = [NewNas(11, 1, capacity_bytes: 110)],
             });
 
-        // 8 accounts on a cap of 10 = 80% — below the threshold
+        // 8 accounts on a cap of 10 = 80% — below the threshold (distinct ids, Docs/50 phase 5)
         var plans = new List<PlanStateEntity>
-            { NewPlan(realm_id: 1, traffic_limit: BytesInGigLong, days: 30, username: "UserR1") };
+            { NewPlan(realm_id: 1, traffic_limit: BytesInGigLong, days: 30, username: "UserR1", id: 21) };
         plans.AddRange(Enumerable.Range(1, 8)
-            .Select(i => NewPlan(realm_id: 3, traffic_limit: BytesInGigLong, days: 30, username: $"User{i}")));
+            .Select(i => NewPlan(realm_id: 3, traffic_limit: BytesInGigLong, days: 30, username: $"User{i}", id: 30 + i)));
 
         UsePlanStates(scope, [.. plans]);
 
@@ -591,7 +594,7 @@ public partial class ServerManagementServiceTest : UnitLevelServiceInitializer
         // VpnAccount.RealmId — each client is counted once, under its own realm
         UsePlanStates(scope,
             NewPlan(realm_id: 1, traffic_limit: BytesInGigLong, days: 30),
-            NewPlan(realm_id: 3, traffic_limit: BytesInGigLong, days: 30, username: "User3"));
+            NewPlan(realm_id: 3, traffic_limit: BytesInGigLong, days: 30, username: "User3", id: 13));
 
         var states = (await manager.GetRealmsCapacityState()).ToDictionary(s => s.RealmId);
 
@@ -626,10 +629,10 @@ public partial class ServerManagementServiceTest : UnitLevelServiceInitializer
         var manager = scope.ServiceProvider.GetRequiredService<IServerManagementService>();
 
         UsePlanStates(scope,
-            NewPlan(realm_id: 3, traffic_limit: BytesInGigLong, days: 30, expired: true),
-            NewPlan(realm_id: 3, traffic_limit: BytesInGigLong, days: 30, traffic_left: 0),
-            NewPlan(realm_id: 3, traffic_limit: BytesInGigLong, days: 30, inactive: true),
-            NewPlan(realm_id: 3, traffic_limit: BytesInGigLong, days: 30));
+            NewPlan(realm_id: 3, traffic_limit: BytesInGigLong, days: 30, expired: true, id: 11),
+            NewPlan(realm_id: 3, traffic_limit: BytesInGigLong, days: 30, traffic_left: 0, id: 12),
+            NewPlan(realm_id: 3, traffic_limit: BytesInGigLong, days: 30, inactive: true, id: 13),
+            NewPlan(realm_id: 3, traffic_limit: BytesInGigLong, days: 30, id: 14));
 
         var states = (await manager.GetRealmsCapacityState()).ToDictionary(s => s.RealmId);
 
@@ -701,6 +704,8 @@ public partial class ServerManagementServiceTest : UnitLevelServiceInitializer
     public async Task SetRealmCapacityOverride_ZeroValue_ClosesRealm()
     {
         using var scope = App.Services.CreateScope();
+
+        await MaterializeEntitlements(scope);
         var manager = scope.ServiceProvider.GetRequiredService<IServerManagementService>();
 
         var result = await manager.SetRealmCapacityOverride(3, 0);
@@ -870,15 +875,47 @@ public partial class ServerManagementServiceTest : UnitLevelServiceInitializer
         scope.ServiceProvider.GetRequiredService<PlanStateRepositoryMoq>()
             .Setup(repo => repo.GetAll())
             .ReturnsAsync([.. plans]);
+
+        // Docs/50 phase 5: LoadActivePlans filters on the materialized
+        // AccountEntitlement rows — seed what the hourly materializer would
+        // write for these same view rows (the join mirror of the SQL). A
+        // repeated UsePlanStates call replaces its own rows, never duplicates.
+        var entitlement_moq = scope.ServiceProvider.GetRequiredService<AccountEntitlementRepositoryMoq>();
+
+        foreach (var plan in plans)
+        {
+            entitlement_moq.Data.RemoveAll(row => row.Id == plan.Id);
+
+            entitlement_moq.Data.Add(new AccountEntitlementEntity
+            {
+                Id = plan.Id,
+                CurrentGrantId = plan.RenewalId ??
+                    ((plan.ExpirationDate == null || plan.ExpirationDate > DateTime.Now) &&
+                     (plan.TrafficLeft == null || plan.TrafficLeft > 0) ? 1 : null),
+                EffectiveExpiry = plan.ExpirationDate,
+                EffectiveTrafficLeft = plan.TrafficLeft,
+            });
+        }
+    }
+
+    /// <summary>
+    /// Docs/50 phase 5: the default-fixture capacity reads need the materialized
+    /// entitlement rows — JobInterval runs the materializer before the capacity
+    /// check, so the tests do the same.
+    /// </summary>
+    private static Task MaterializeEntitlements(IServiceScope scope)
+    {
+        return scope.ServiceProvider.GetRequiredService<PhotonBypass.Application.Plan.IAccountEntitlementService>()
+            .Run();
     }
 
     private static PlanStateEntity NewPlan(int realm_id, long? traffic_limit = null, short? days = null,
         int? rate_limit_meg = null, byte? users = 1, bool expired = false, long? traffic_left = null,
-        bool inactive = false, string username = "User1")
+        bool inactive = false, string username = "User1", int id = 1)
     {
         return new PlanStateEntity
         {
-            Id = 1,
+            Id = id,
             Username = username,
             Status = inactive ? VpnAccountStatus.Deactivated : VpnAccountStatus.Active,
             SimultaneousUser = users,

@@ -308,10 +308,6 @@ class PricingPlanApplication(
             Days = model.Days,
             TrafficBytes = model.TrafficBytes,
             Bandwidth = model.Bandwidth,
-            StateUsers = model.StateUsers,
-            StateDays = model.StateDays,
-            StateTrafficBytes = model.StateTrafficBytes,
-            StateBandwidth = model.StateBandwidth,
         });
 
         return ApiResult<PlanQuote>.Success(quote);

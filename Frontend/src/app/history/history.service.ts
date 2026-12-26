@@ -13,7 +13,7 @@ export class HistoryService extends ApiBaseService {
     return this.getData<HistoryRecord[]>(`${ACCOUNT_API_URL}/history`, { target, from, to });
   }
 
-  /// Admin all-records listing (Docs/43 D1): server-paged, newest first,
+  /// Admin all-records listing (Docs/48 D1): server-paged, newest first,
   /// with the optional search term and date window (null/undefined are not sent).
   loadAll(
     page: number,

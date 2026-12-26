@@ -27,7 +27,7 @@ class AccountApplication(
     /// <summary>Lifetime of a Telegram link code (D2: one-time, short-lived).</summary>
     private static readonly TimeSpan TelegramLinkLifetime = TimeSpan.FromMinutes(15);
 
-    /// <summary>Server page size of the admin all-records listing (Docs/43 D5).</summary>
+    /// <summary>Server page size of the admin all-records listing (Docs/48 D5).</summary>
     private const int AllHistoryPageSize = 20;
 
     private IPanelUserRepository PanelUserRepo { get; } = panel_user_repo;
@@ -248,7 +248,7 @@ class AccountApplication(
         if (!actor.Type.AtLeast(PanelUserType.Admin))
         {
             throw new UserException("مشاهده‌ی همه رکوردها فقط برای ادمین مجاز است!",
-                $"All-records history is admin-only (Docs/43 D2): actor={actor.Username}, type={actor.Type}", 403);
+                $"All-records history is admin-only (Docs/48 D2): actor={actor.Username}, type={actor.Type}", 403);
         }
 
         var (records, total) = await HistoryRepo.Value.GetAllHistory(from, to, search, page, AllHistoryPageSize);

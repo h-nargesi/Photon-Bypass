@@ -2,7 +2,7 @@ import { AbstractControl, ValidationErrors, ValidatorFn } from '@angular/forms';
 
 /**
  * Mobile-number validation shared by every profile form (create user, user
- * card, register — Docs/43). The pattern is the backend rule
+ * card, register — Docs/49). The pattern is the backend rule
  * (`AccountBusiness.MobileNumberPattern`): `+` + country code + 10 digits,
  * or a leading `0` + 10 digits. Persian (U+06F0..06F9) and Arabic-Indic
  * (U+0660..0669) digits are normalized to ASCII before validation — a

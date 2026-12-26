@@ -47,7 +47,8 @@ public class XuiPanelTrafficSyncDataPlaneTest : OutSourceLevelServiceInitializer
 
             var after_first = await ReloadRenewal(scope, fixture);
 
-            after_first.LastSeenCounter.Should().Be(first);
+            // Docs/50 phase 6: the anchor is the binding's, the usage the renewal's
+            (await ReloadBinding(scope, fixture)).CounterAnchor.Should().Be(first);
             after_first.TrafficUsed.Should().Be(first);
             after_first.LastActiveTime.Should().NotBeNull();
             (await TodayRows(scope, fixture)).Should().ContainSingle()
@@ -63,7 +64,7 @@ public class XuiPanelTrafficSyncDataPlaneTest : OutSourceLevelServiceInitializer
 
             var after_second = await ReloadRenewal(scope, fixture);
 
-            after_second.LastSeenCounter.Should().Be(second);
+            (await ReloadBinding(scope, fixture)).CounterAnchor.Should().Be(second);
             after_second.TrafficUsed.Should().Be(second);
             (await TodayRows(scope, fixture)).Should().ContainSingle()
                 .Which.TotalData.Should().Be(second);
@@ -113,7 +114,7 @@ public class XuiPanelTrafficSyncDataPlaneTest : OutSourceLevelServiceInitializer
 
             var renewal = await ReloadRenewal(scope, fixture);
 
-            renewal.LastSeenCounter.Should().Be(rebased);
+            (await ReloadBinding(scope, fixture)).CounterAnchor.Should().Be(rebased);
             renewal.TrafficUsed.Should().Be(anchor + rebased);
             (await TodayRows(scope, fixture)).Should().ContainSingle()
                 .Which.TotalData.Should().Be(anchor + rebased);
@@ -189,6 +190,19 @@ public class XuiPanelTrafficSyncDataPlaneTest : OutSourceLevelServiceInitializer
         var renewal_repo = scope.ServiceProvider.GetRequiredService<IRenewalRepository>();
 
         return (await renewal_repo.GetLatestByAccountIds([fixture.Account.Id]))[fixture.Account.Id];
+    }
+
+
+    /// <summary>
+    /// Docs/50 phase 6: the counter anchor lives on the account's data-plane binding —
+    /// the renewal keeps only the usage truth.
+    /// </summary>
+    private static async Task<Domain.Plan.Entity.DataPlaneBindingEntity> ReloadBinding(
+        IServiceScope scope, XuiLiveAccount fixture)
+    {
+        var binding_repo = scope.ServiceProvider.GetRequiredService<IDataPlaneBindingRepository>();
+
+        return (await binding_repo.GetByAccount(fixture.Account.Id))!;
     }
 
     private static async Task<List<Domain.Plan.Entity.TrafficDataEntity>> TodayRows(

@@ -56,5 +56,42 @@ public class RenewalEntity : IRenewalEntity, IBaseEntity
     /// <summary>The first observed activation time; NULL = activation pending (Docs/39 D13).</summary>
     public DateTime? ActivationDate { get; set; }
 
+    /// <summary>
+    /// The row's place in the sequential queue (Docs/50 D1, phase 5): NULL = the
+    /// legacy cohort (the last NULL row of an account is its head with the
+    /// stacked merged limits, earlier ones are consumed — D11); a set state marks
+    /// rows written by the sequential settlement, mapped with their own limits.
+    /// </summary>
+    public RenewalState? State { get; set; }
+
+    /// <summary>
+    /// Docs/50 D8 (phase 7): the observed start of the grant — stamped by the transition
+    /// service when a queued grant reaches the head. NULL = never needed one (a head at
+    /// purchase starts at <see cref="Created"/>). The timeline takes it over its
+    /// prediction, so a grant promoted by a traffic boundary does not slide forward.
+    /// </summary>
+    public DateTime? StartAt { get; set; }
+
+    /// <summary>
+    /// Docs/50 D8: the first-auth activation deadline in days, snapshotted beside the flag
+    /// at settlement. NULL for an ordinary grant (and for a first-auth grant settled before
+    /// phase 7 — none of those was ever queued, the Docs/39 D5 refusal held).
+    /// </summary>
+    public short? ActivationDeadlineDays { get; set; }
+
+    /// <summary>
+    /// Docs/50 D8 (phase 7, 2026-12-26): when this grant was pushed to its data plane.
+    /// NULL = not pushed yet. The push rule reads it: a live grant without it is pushed when
+    /// it is the head, or when it is first-auth and every grant ahead of it is applied.
+    /// </summary>
+    public DateTime? AppliedAt { get; set; }
+
+    /// <summary>
+    /// Docs/50 phase 7 (2026-12-26): the account's cumulative usage when this grant started.
+    /// The grant's own usage is the cumulative total minus this offset. NULL on a queued
+    /// grant and on the legacy cohort (whose head keeps the stacked mapping).
+    /// </summary>
+    public long? UsageAtStart { get; set; }
+
     public DateTime Created { get; init; } = DateTime.Now;
 }

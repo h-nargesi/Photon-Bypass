@@ -17,7 +17,7 @@ import { TranslationPipe, TranslationService } from '../../@services';
 import { UsersService } from '../../management/users/users.service';
 
 /**
- * Searchable panel-user picker (Docs/40): a CoreUI-styled text input with a
+ * Searchable panel-user picker (Docs/47): a CoreUI-styled text input with a
  * Material autocomplete panel over the server-side user search
  * (`GET /api/user/list?search=` — first page only, never a full client list).
  *

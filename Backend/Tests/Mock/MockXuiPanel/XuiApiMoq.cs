@@ -46,6 +46,12 @@ internal class XuiApiMoq : Mock<IXuiApi>, IUnitLevelService
             .Returns<ServerEntity, string>((_, email) => Task.FromResult(
                 Clients.FirstOrDefault(client => client.Email == email) is { } found ? Clone(found) : null));
 
+        Setup(api => api.GetClientTraffic(It.IsAny<ServerEntity>(), It.IsAny<string>()))
+            .Returns<ServerEntity, string>((_, email) => Task.FromResult(
+                Counters.TryGetValue(email, out var counter)
+                    ? new XuiClientTrafficModel { Email = email, Up = counter.Up, Down = counter.Down }
+                    : null));
+
         Setup(api => api.GetInbound(It.IsAny<ServerEntity>()))
             .Returns<ServerEntity>(_ => Task.FromResult(new XuiInboundModel
             {

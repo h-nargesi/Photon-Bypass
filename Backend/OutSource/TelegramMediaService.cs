@@ -63,6 +63,26 @@ internal sealed class TelegramMediaService(
             """);
     }
 
+    public async Task NextGrantStarted(PanelUserEntity account, string vpn_username, string plan_title)
+    {
+        if (account.TelegramChatId is not long chat_id) return;
+
+        var branding = branding_options.Value;
+        var fullname = string.IsNullOrWhiteSpace(account.Fullname) ? account.Username : account.Fullname;
+
+        await SendToUserChat(account, chat_id, $"""
+            {fullname} عزیز،
+            پلن بعدی سرویس {vpn_username} شما شروع شد.
+
+            پلن جاری: {plan_title}
+
+            نیازی به اقدامی نیست؛ این پیام فقط برای اطلاع شماست.
+
+            تیم پشتیبانی | {branding.Title}
+            {branding.SiteUrl}
+            """);
+    }
+
     public async Task FinishServiceAlert(PanelUserEntity account, string plan_title, string remains_title)
     {
         if (account.TelegramChatId is not long chat_id) return;

@@ -46,7 +46,7 @@ LOG_DIR="$SCRIPT_DIR/logs"
 # listed here, so new scripts cannot silently miss production deploys.
 MANIFEST="Database.sql Realm.sql Price.sql UserGroup.sql PricingPlan.sql PanelUser.sql Server.sql VpnAccount.sql \
 Wallet.sql History.sql ResetPassword.sql TelegramLink.sql TrafficData.sql Renewal.sql \
-Invoice.sql InvoiceSequence.sql Indexes.sql TotalPlanState.sql PlanState.sql"
+AccountEntitlement.sql DataPlaneBinding.sql Invoice.sql InvoiceSequence.sql Indexes.sql TotalPlanState.sql PlanState.sql"
 
 # Remote paths a future publish/ftp stage must never overwrite or delete
 # (Docs/19 §د; full ownership table in Database/LocalDatabase/README.md):

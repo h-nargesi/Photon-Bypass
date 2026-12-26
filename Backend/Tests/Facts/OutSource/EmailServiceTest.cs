@@ -88,6 +88,46 @@ public class EmailServiceTest : UnitLevelServiceInitializer
         sent.PlainTextBody.Should().Contain("<b>Ali</b> & Co");
     }
 
+    /// <summary>
+    /// Docs/50 D13: the next-grant notice — both views render, the values are encoded in
+    /// the HTML view only, and no placeholder leaks into a delivered body.
+    /// </summary>
+    [Fact]
+    public async Task NextGrantStarted_RendersBothViewsAndEncodesValues()
+    {
+        using var scope = App.Services.CreateScope();
+
+        var email_service = scope.ServiceProvider.GetRequiredService<IEmailService>();
+        var email_handler_moq = scope.ServiceProvider.GetRequiredService<EmailHandlerMoq>();
+
+        EmailMessage? sent = null;
+        email_handler_moq.OnSend += mail => sent = mail;
+
+        await email_service.NextGrantStarted(
+            "<b>Ali</b> & Co", "user1", "one@test.com", "100 گیگی <و> دو روزه");
+
+        sent.Should().NotBeNull();
+        sent!.Subject.Should().Contain("شروع پلن بعدی");
+        sent.ToAddress.Should().Be("one@test.com");
+
+        sent.HtmlBody.Should().Contain("&lt;b&gt;Ali&lt;/b&gt; &amp; Co");
+        sent.HtmlBody.Should().Contain("100 گیگی &lt;و&gt; دو روزه");
+        sent.HtmlBody.Should().Contain("user1");
+
+        sent.PlainTextBody.Should().Contain("پلن بعدی سرویس user1 شما شروع شد");
+
+        // the plain-text view keeps the raw values
+        sent.PlainTextBody.Should().Contain("<b>Ali</b> & Co");
+
+        // no placeholder may leak into a delivered body
+        foreach (var body in new[] { sent.HtmlBody!, sent.PlainTextBody! })
+        {
+            Assert.DoesNotContain("{fullname}", body);
+            Assert.DoesNotContain("{username}", body);
+            Assert.DoesNotContain("{type}", body);
+        }
+    }
+
     [Fact]
     public async Task SendConnectionEmail_VlessOnly_RendersTheLinkAndStripsMissingSections()
     {

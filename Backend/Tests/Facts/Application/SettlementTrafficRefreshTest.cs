@@ -91,8 +91,10 @@ public class SettlementTrafficRefreshTest : UnitLevelServiceInitializer
         // the sync runs before the settlement's first plan-state read
         order.Should().HaveElementAt(0, "sync");
 
-        // 5 remaining + 25 new share — the stale input would have stacked 45
-        pushed_renewal!.CumulativeTrafficLeft.Should().Be(30 * Gig);
+        // the fresh input still leaves the head 5 GB: the new grant queues behind it and is
+        // not pushed (the stale input would have done the same here — the head stays usable)
+        NewestRenewal(scope).State.Should().Be(RenewalState.Queued);
+        pushed_renewal.Should().BeNull();
     }
 
     [Fact]
@@ -145,7 +147,7 @@ public class SettlementTrafficRefreshTest : UnitLevelServiceInitializer
         var result = await Settle(scope);
 
         result.Code.Should().BeLessThan(300);
-        pushed_renewal!.CumulativeTrafficLeft.Should().Be(45 * Gig);
+        NewestRenewal(scope).State.Should().Be(RenewalState.Queued);
     }
 
     [Fact]
@@ -160,7 +162,7 @@ public class SettlementTrafficRefreshTest : UnitLevelServiceInitializer
         var result = await Settle(scope);
 
         result.Code.Should().BeLessThan(300);
-        pushed_renewal!.CumulativeTrafficLeft.Should().Be(45 * Gig);
+        NewestRenewal(scope).State.Should().Be(RenewalState.Queued);
     }
 
     [Fact]
@@ -178,7 +180,9 @@ public class SettlementTrafficRefreshTest : UnitLevelServiceInitializer
         var result = await scope.ServiceProvider.GetRequiredService<IPlanApplication>().RefreshPlanState(2);
 
         result.Code.Should().BeLessThan(300);
-        result.Data!.RemainsTrafficPercent.Should().Be((int)plan.TrafficLeftPercent);
+        // Docs/50 D3: the current grant's own percent — remaining over its
+        // allowance (the reader knows no usage, so the grant reads full)
+        result.Data!.RemainsTrafficPercent.Should().Be(100);
         result.Data.SimultaneousUserCount.Should().Be(1);
 
         session_moq.Verify(x => x.RefreshAccountTraffic(It.Is<VpnAccountEntity>(account => account.Id == 2)), Times.Once);
@@ -214,6 +218,12 @@ public class SettlementTrafficRefreshTest : UnitLevelServiceInitializer
         (await action.Should().ThrowAsync<UserException>()).Which.UserMessage.Should().Be(FailureMessage);
     }
 
+    private static RenewalEntity NewestRenewal(IServiceScope scope)
+    {
+        return scope.ServiceProvider.GetRequiredService<RenewalRepositoryMoq>().Data
+            .Where(row => row.VpnAccountId == 2).MaxBy(row => row.Id)!;
+    }
+
     private void AssertNothingWritten(IServiceScope scope)
     {
         pushed_renewal.Should().BeNull();
@@ -224,8 +234,10 @@ public class SettlementTrafficRefreshTest : UnitLevelServiceInitializer
         scope.ServiceProvider.GetRequiredService<WalletRepositoryMoq>().Data[99]
             .Should().ContainSingle().Which.Amount.Should().Be(1500);
 
+        // no settlement-written row (Docs/50 phase 5): account 2's fixture
+        // renewal row stays — the timeline seed — but nothing new is saved
         scope.ServiceProvider.GetRequiredService<RenewalRepositoryMoq>().Data
-            .Should().NotContain(renewal => renewal.VpnAccountId == 2);
+            .Should().NotContain(renewal => renewal.VpnAccountId == 2 && renewal.Id > 100);
     }
 
     private static PlanStateEntity CurrentPlan(long traffic_left)

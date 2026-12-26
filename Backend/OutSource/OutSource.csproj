@@ -31,6 +31,12 @@
 	  <None Update="EmailTemplates\FinishServiceAlert.txt">
 	    <CopyToOutputDirectory>Always</CopyToOutputDirectory>
 	  </None>
+	  <None Update="EmailTemplates\NextGrantStarted.html">
+	    <CopyToOutputDirectory>Always</CopyToOutputDirectory>
+	  </None>
+	  <None Update="EmailTemplates\NextGrantStarted.txt">
+	    <CopyToOutputDirectory>Always</CopyToOutputDirectory>
+	  </None>
 	  <None Update="EmailTemplates\ResetPassword.html">
 	    <CopyToOutputDirectory>Always</CopyToOutputDirectory>
 	  </None>

@@ -413,6 +413,8 @@ export class FakeDataService {
         remainsTimePercent: value,
         remainsTrafficPercent: value,
         simultaneousUserCount: 1 + Math.floor(Math.random() * 5),
+        // Docs/50 D3: the dev payload shows a queue summary line
+        queueTitle: '2 پلن در صف و 60 روز و 50 گیگابایت — حداکثر تا ۱۴۰۵/۱۰/۱۰',
       },
     } as ApiResultData<PlanState>);
   }

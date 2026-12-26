@@ -1,6 +1,6 @@
 # Docs/15-payment-p2.md — طراحی فاز P2: پرداخت کارت‌به‌کارت و کیف پول
 
-> **English summary**: Final design and implementation spec for audit phase P2, replacing the original "fix frontend payment contract" scope with the product owner's design (`Architecture/peyment-P2.md`). Two payment paths (wallet top-up, direct plan payment), manual card-to-card with receipt registration as the only money-in channel (no gateway, no OCR in P2), a `Verifying` transaction state whose credit counts immediately, invoice netting against wallet balance, and a backend-only wallet-threshold deactivation rule. The admin approval/rejection that P2 deferred landed later as the receipt-review phase (IDEAS 6 — the last section of this file: receipt queue, approve/reject, and the debt cascade). All findings below were verified against code on 1405/07 (2026-10).
+> **English summary**: Final design and implementation spec for audit phase P2, replacing the original "fix frontend payment contract" scope with the product owner's design (`Archive/peyment-P2.md`). Two payment paths (wallet top-up, direct plan payment), manual card-to-card with receipt registration as the only money-in channel (no gateway, no OCR in P2), a `Verifying` transaction state whose credit counts immediately, invoice netting against wallet balance, and a backend-only wallet-threshold deactivation rule. The admin approval/rejection that P2 deferred landed later as the receipt-review phase (IDEAS 6 — the last section of this file: receipt queue, approve/reject, and the debt cascade). All findings below were verified against code on 1405/07 (2026-10).
 >
 > **فارسی**: طراحی نهایی و مشخصات اجرایی فاز P2 ممیزی. دامنه از «اصلاح قرارداد API پرداخت فرانتند» به طرح جدید صاحب محصول ارتقا یافت. مسیرهای پرداخت، مدل داده، قرارداد API، حسابداری هر مسیر، تست‌ها و دیپلوی اینجا ثبت شده است.
 
@@ -8,7 +8,7 @@
 
 | سند | نقش |
 |---|---|
-| `Architecture/peyment-P2.md` | سند طراحی اولیه صاحب محصول (متن اصلی + تصمیمات جلسه ۱۴۰۵/۰۷ در انتهای آن) |
+| `Archive/peyment-P2.md` | سند طراحی اولیه صاحب محصول (متن اصلی + تصمیمات جلسه ۱۴۰۵/۰۷ در انتهای آن) |
 | این فایل | مشخصات فنی قابل اجرا + تصمیمات قطعی + یافته‌های راستی‌آزمایی‌شده |
 | `Docs/14-defects-audit.md` | فاز P0–P5 ممیزی؛ آیتم‌های C3 و M25 داخل همین فاز حل می‌شوند |
 

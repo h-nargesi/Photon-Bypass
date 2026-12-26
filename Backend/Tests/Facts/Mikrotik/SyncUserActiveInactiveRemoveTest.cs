@@ -91,7 +91,7 @@ public class SyncUserActiveInactiveRemoveTest : OutSourceLevelServiceInitializer
         }
 
         result = connection.GetProfile(renewal.TimeLimitInDays, renewal.TrafficLimit, renewal.RateLimitInMeg,
-            renewal.RateLimitBurstInMeg, first_auth: false, out var profile);
+            renewal.RateLimitBurstInMeg, first_auth: false, renewal.SimultaneousUser, out var profile);
         Assert.True(result);
         Assert.NotNull(profile);
 
@@ -181,7 +181,7 @@ public class SyncUserActiveInactiveRemoveTest : OutSourceLevelServiceInitializer
         }
 
         result = connection.GetProfile(renewal.TimeLimitInDays, renewal.TrafficLimit, renewal.RateLimitInMeg,
-            renewal.RateLimitBurstInMeg, first_auth: false, out var profile);
+            renewal.RateLimitBurstInMeg, first_auth: false, renewal.SimultaneousUser, out var profile);
         Assert.True(result);
         Assert.NotNull(profile);
 
@@ -313,9 +313,9 @@ public class SyncUserActiveInactiveRemoveTest : OutSourceLevelServiceInitializer
         // the profile carries the same labels and both limitations are assigned
         var limitation_names = new HashSet<string> { speed_limitation.Name, traffic_limitation.Name };
 
-        Assert.True(connection.GetProfile(renewal.TimeLimitInDays, renewal.TrafficLimit, renewal.RateLimitInMeg, renewal.RateLimitBurstInMeg, first_auth: false, out var profile));
+        Assert.True(connection.GetProfile(renewal.TimeLimitInDays, renewal.TrafficLimit, renewal.RateLimitInMeg, renewal.RateLimitBurstInMeg, first_auth: false, renewal.SimultaneousUser, out var profile));
         Assert.NotNull(profile);
-        Assert.Equal("profile-tr40G-ex10d-sp16M-as", profile.Name);
+        Assert.Equal("profile-u1-tr40G-ex10d-sp16M-as", profile.Name);
 
         connection.GetLimitationAssignment(profile.Name, limitation_names, out var adding_list, out var removing_list);
         Assert.Empty(adding_list);
@@ -336,7 +336,7 @@ public class SyncUserActiveInactiveRemoveTest : OutSourceLevelServiceInitializer
         };
 
         // base 4 / burst 8: the shape of the operator's limit-speed-open-8to4
-        // row in Architecture/limitation-14050913-example.rsc (Docs/37 D6)
+        // row in Archive/limitation-14050913-example.rsc (Docs/37 D6)
         var renewal = new RenewalEntity
         {
             SimultaneousUser = 1,
@@ -368,9 +368,9 @@ public class SyncUserActiveInactiveRemoveTest : OutSourceLevelServiceInitializer
 
         // the profile carries the burst suffix and the limitation is assigned
         Assert.True(connection.GetProfile(renewal.TimeLimitInDays, renewal.TrafficLimit,
-            renewal.RateLimitInMeg, renewal.RateLimitBurstInMeg, first_auth: false, out var profile));
+            renewal.RateLimitInMeg, renewal.RateLimitBurstInMeg, first_auth: false, renewal.SimultaneousUser, out var profile));
         Assert.NotNull(profile);
-        Assert.Equal("profile-ex30d-sp8M4M-as", profile.Name);
+        Assert.Equal("profile-u1-ex30d-sp8M4M-as", profile.Name);
 
         connection.GetLimitationAssignment(profile.Name, [limitation.Name], out var adding_list, out var removing_list);
         Assert.Empty(adding_list);

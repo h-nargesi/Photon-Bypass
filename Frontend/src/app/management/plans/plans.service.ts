@@ -58,7 +58,8 @@ export interface SavePricingPlan {
 
 /// Calculator tester payload (`TestPricingPlanModel`, Docs/33 D10): the
 /// draft script of the textarea plus the input to probe it with. Traffic is
-/// bytes on the wire; null means unset.
+/// bytes on the wire; null means unset. The current plan state is not an
+/// input (Docs/50 D12).
 export interface TestCalculatorModel {
   calculatorCode: string;
   groupId: number;
@@ -68,10 +69,6 @@ export interface TestCalculatorModel {
   days?: number | null;
   trafficBytes?: number | null;
   bandwidth?: number | null;
-  stateUsers?: number | null;
-  stateDays?: number | null;
-  stateTrafficBytes?: number | null;
-  stateBandwidth?: number | null;
 }
 
 /// Calculator tester result (`PlanQuote`, Docs/33 D10). Traffic is bytes on

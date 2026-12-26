@@ -25,7 +25,7 @@ public interface IAccountApplication
     Task<ApiResult<IList<HistoryModel>>> GetHistory(string target, DateTime? from, DateTime? to);
 
     /// <summary>
-    /// Admin all-records listing (Docs/43): every user's history rows,
+    /// Admin all-records listing (Docs/48): every user's history rows,
     /// newest-first and server-paged, with an optional search over the row
     /// text and the target user's username. Admin-only — a 403 UserException
     /// for anyone below Admin on the type ladder.

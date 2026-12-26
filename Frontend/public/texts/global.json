@@ -25,7 +25,8 @@
       "search": "جستجو"
     },
     "accounts": {
-      "title": "اکانت"
+      "title": "اکانت",
+      "queued": "پلن‌های در صف پشت پلن جاری"
     }
   },
   "messages": {

@@ -409,7 +409,7 @@ export class UsersComponent implements OnInit {
   submitCreate(): void {
     this.create_submitted = true;
     // a Persian-digit or pasted mobile is normalized before the guard so a
-    // valid number is never silently refused (Docs/43 D1)
+    // valid number is never silently refused (Docs/49 D1)
     MobileValidators.normalizeControl(this.create_form.controls['mobile']);
     if (this.create_form.invalid || this.busy) return;
 
@@ -447,13 +447,13 @@ export class UsersComponent implements OnInit {
   }
 
   /// Blur of the mobile field: the Persian/pasted shape becomes the wire
-  /// shape before submit is ever pressed (Docs/43 D1).
+  /// shape before submit is ever pressed (Docs/49 D1).
   normalizeMobile(): void {
     MobileValidators.normalizeControl(this.create_form.controls['mobile']);
   }
 
   /// The email feedback text: the pair rule («ایمیل یا موبایل») when both
-  /// fields are empty, the plain invalid message otherwise (Docs/43 D4).
+  /// fields are empty, the plain invalid message otherwise (Docs/49 D4).
   get emailFeedback(): string {
     return this.create_form.controls['email'].hasError('emailOrMobile')
       ? this.translation.translate('global.validations.email-or-mobile')
@@ -468,7 +468,7 @@ export class UsersComponent implements OnInit {
   }
 
   /// The CoreUI display state of one create-form field (the register
-  /// pattern, Docs/43 D7): `false` paints is-invalid on the input — the
+  /// pattern, Docs/49 D7): `false` paints is-invalid on the input — the
   /// CSS that actually reveals the `<c-form-feedback>` — `true` paints
   /// is-valid on a touched valid non-empty field, undefined stays neutral.
   fieldValid(name: string): boolean | undefined {
@@ -731,7 +731,7 @@ export class UsersComponent implements OnInit {
           ],
         ],
         // email is no longer unconditionally required — the group validator
-        // mirrors the backend rule «ایمیل یا موبایل» (Docs/43 D4)
+        // mirrors the backend rule «ایمیل یا موبایل» (Docs/49 D4)
         email: ['', [Validators.email]],
         mobile: ['', [Validators.pattern(MobileValidators.Pattern)]],
         firstname: [''],
@@ -743,7 +743,7 @@ export class UsersComponent implements OnInit {
 
   /// A pipeline error (the message-handler chain) must never leave `busy`
   /// stuck true — every action and button of this page guards on it
-  /// (Docs/43 D5).
+  /// (Docs/49 D5).
   private onActionFailed(error: unknown): void {
     console.error(error);
     this.busy = false;

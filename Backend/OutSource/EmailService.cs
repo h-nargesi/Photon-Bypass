@@ -176,6 +176,22 @@ class EmailService(IEmailHandler handler, IOptions<BrandingOptions> branding_opt
         await handler.Send(message);
     }
 
+    public async Task NextGrantStarted(string fullname, string username, string email, string plan_title)
+    {
+        if (string.IsNullOrWhiteSpace(fullname))
+        {
+            fullname = username;
+        }
+
+        var message = await CreateMessageAsync(fullname, email, $"شروع پلن بعدی | {username}",
+            RenderPair(await LoadTemplatePairAsync("NextGrantStarted"),
+                ("{fullname}", fullname, true),
+                ("{username}", username, true),
+                ("{type}", plan_title, true)));
+
+        await handler.Send(message);
+    }
+
     public async Task SendConnectionEmail(string fullname, string email, ConnectionEmailContext context)
     {
         var bodies = await LoadTemplatePairAsync("ConnectionEmail");

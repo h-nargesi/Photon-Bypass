@@ -2,6 +2,7 @@ using Microsoft.Extensions.Options;
 using PhotonBypass.Domain.Account;
 using PhotonBypass.Domain.Account.Entity;
 using PhotonBypass.Domain.Plan;
+using PhotonBypass.Domain.Plan.Business;
 using PhotonBypass.Domain.Plan.Entity;
 using PhotonBypass.Domain.Plan.Model;
 using PhotonBypass.Domain.Servers;
@@ -27,6 +28,9 @@ public class XuiTrafficSync(
     Lazy<IRenewalRepository> renewal_repo,
     Lazy<ITrafficDataRepository> traffic_data_repo,
     Lazy<IRealmRepository> realm_repo,
+    Lazy<IDataPlaneBindingRepository> binding_repo,
+    Lazy<IGrantHeadReader> head_reader,
+    Lazy<IGrantTransitionRunner> transition_runner,
     IOptions<XuiTrafficOptions> options,
     ResourceSynchronization synchronization) : IXuiTrafficSync
 {
@@ -45,6 +49,9 @@ public class XuiTrafficSync(
     private Lazy<IRenewalRepository> RenewalRepo { get; } = renewal_repo;
     private Lazy<ITrafficDataRepository> TrafficDataRepo { get; } = traffic_data_repo;
     private Lazy<IRealmRepository> RealmRepo { get; } = realm_repo;
+    private Lazy<IDataPlaneBindingRepository> BindingRepo { get; } = binding_repo;
+    private Lazy<IGrantHeadReader> HeadReader { get; } = head_reader;
+    private Lazy<IGrantTransitionRunner> TransitionRunner { get; } = transition_runner;
     private IOptions<XuiTrafficOptions> Options { get; } = options;
     private ResourceSynchronization Synchronization { get; } = synchronization;
 
@@ -69,7 +76,11 @@ public class XuiTrafficSync(
             {
                 using var token = await Synchronization.GetToken(TokenKey(server));
 
-                await Collect(server, DateTime.Now);
+                var polled = await Collect(server, DateTime.Now);
+
+                // Docs/50 D7 as amended: the x-ui transition runs right after the poll, under
+                // the same realm token — a boundary costs at most one poll interval
+                await TransitionRunner.Value.RunForAccounts(polled);
             }
             catch (Exception error)
             {
@@ -104,23 +115,35 @@ public class XuiTrafficSync(
             // the wait may have ended right behind the worker's own poll of this realm
             if (await IsFresh(account.Id)) return TrafficRefreshOutcome.Fresh;
 
-            await Collect(server, DateTime.Now, [account.Id]);
+            var polled = await Collect(server, DateTime.Now, [account.Id]);
+
+            await TransitionRunner.Value.RunForAccounts(polled);
         }
 
         return TrafficRefreshOutcome.Refreshed;
     }
 
     /// <summary>
-    /// Docs/43 D6: <c>LastPollTime</c> is the freshness signal — no new state. An
-    /// account without a renewal has nothing to sync and counts as fresh.
+    /// Docs/43 D6: the last poll time is the freshness signal — no new state. An account
+    /// without a renewal has nothing to sync and counts as fresh (it also has no binding).
+    /// Docs/50 phase 6: <see cref="DataPlaneAnchor.Of"/> names the poll that governs the
+    /// account, so a poll by the previous release during the deploy window still
+    /// debounces the dashboard button, and a push reset makes the account stale again.
     /// </summary>
     private async Task<bool> IsFresh(int account_id)
     {
-        var renewal = (await RenewalRepo.Value.GetLatestByAccountIds([account_id])).GetValueOrDefault(account_id);
+        var renewal = (await HeadReader.Value.GetHeadByAccountIds([account_id])).GetValueOrDefault(account_id);
 
-        return renewal == null ||
-               (renewal.LastPollTime is { } polled &&
-                DateTime.Now - polled < TimeSpan.FromSeconds(Options.Value.RefreshMinAgeSeconds));
+        if (renewal == null) return true;
+
+        var binding = await BindingRepo.Value.GetByAccount(account_id);
+
+        // the poll time that governs this account — the binding's, or the renewal's
+        // transitional column when the previous release polled after the copy
+        var polled = DataPlaneAnchor.Of(binding, renewal).LastPoll;
+
+        return polled is { } value &&
+               DateTime.Now - value < TimeSpan.FromSeconds(Options.Value.RefreshMinAgeSeconds);
     }
 
     private static string TokenKey(ServerEntity server)
@@ -128,7 +151,8 @@ public class XuiTrafficSync(
         return TrafficSyncTokenPrefix + server.RealmId;
     }
 
-    private async Task Collect(ServerEntity server, DateTime now, IEnumerable<int>? only_accounts = null)
+    /// <summary>Polls the server and writes the usage; answers the account ids it polled.</summary>
+    private async Task<List<int>> Collect(ServerEntity server, DateTime now, IEnumerable<int>? only_accounts = null)
     {
         var only = only_accounts?.ToHashSet();
 
@@ -153,9 +177,14 @@ public class XuiTrafficSync(
                 .ToDictionary(pair => pair.Key, pair => pair.Value);
         }
 
-        if (known_accounts.Count == 0) return;
+        if (known_accounts.Count == 0) return [];
 
-        var renewal_dictionary = await RenewalRepo.Value.GetLatestByAccountIds(known_accounts.Values);
+        // Docs/50 phase 7: usage is charged to the head grant, never to a queued latest row
+        var renewal_dictionary = await HeadReader.Value.GetHeadByAccountIds(known_accounts.Values);
+
+        // Docs/50 phase 6: the counter anchors of the accounts — the binding rows, with the
+        // renewal's pre-phase columns as the transitional source during the deploy window
+        var binding_dictionary = await BindingRepo.Value.GetByAccountIds(known_accounts.Values);
 
         var stats_by_account = stats_list
             .Where(stats => known_accounts.TryGetValue(stats.Email, out var account_id) &&
@@ -163,7 +192,7 @@ public class XuiTrafficSync(
             .GroupBy(stats => known_accounts[stats.Email])
             .ToDictionary(group => group.Key, group => group.First());
 
-        if (stats_by_account.Count == 0) return;
+        if (stats_by_account.Count == 0) return [];
 
         var today_session_ids = stats_by_account.Keys
             .Select(account_id => XuiTrafficRow.SessionId(account_id, renewal_dictionary[account_id].Id, now))
@@ -180,23 +209,30 @@ public class XuiTrafficSync(
         {
             var rows = new List<TrafficDataEntity>();
             var changed_renewals = new List<RenewalEntity>();
+            var changed_bindings = new List<DataPlaneBindingEntity>();
 
             foreach (var pair in stats_by_account)
             {
                 var renewal = renewal_dictionary[pair.Key];
+                var binding = binding_dictionary.GetValueOrDefault(pair.Key);
+
+                // the anchor that governs this poll (Docs/50 phase 6): the binding, or —
+                // during the deploy window of the D11 copy — the fresher renewal columns
+                var (counter_anchor, last_poll) = DataPlaneAnchor.Of(binding, renewal);
 
                 var result = XuiTrafficAccounting.Compute(
                     server.Id, now, pair.Value, renewal,
                     today_rows.GetValueOrDefault(XuiTrafficRow.SessionId(pair.Key, renewal.Id, now)),
                     last_nas_ids.TryGetValue(pair.Key, out var last_nas_id) ? last_nas_id : null,
-                    await LoadDailyHistory(pair.Key, renewal.LastPollTime, now));
+                    counter_anchor, last_poll,
+                    await LoadDailyHistory(pair.Key, last_poll, now));
 
                 if (result.EpochAlarm)
                 {
                     Log.Error("XUI-EPOCH-ALARM: the x-ui counter dropped below the anchor " +
                               "(manual reset/restore suspected): (server={0}, account-id={1}, renewal-id={2}, " +
                               "anchor={3}, current={4}, charged={5})",
-                        server.Name, pair.Key, renewal.Id, renewal.LastSeenCounter,
+                        server.Name, pair.Key, renewal.Id, counter_anchor,
                         result.NewSeenCounter, result.Delta);
                 }
 
@@ -207,8 +243,8 @@ public class XuiTrafficSync(
                                 server.RealmId, pair.Key);
                 }
 
-                renewal.LastSeenCounter = result.NewSeenCounter;
-                renewal.LastPollTime = now;
+                // the usage truth stays on the renewal; the anchor and the poll
+                // time live on the binding (one per account, Docs/50 phase 6)
                 renewal.TrafficUsed = result.NewTrafficUsed;
 
                 if (result.NewLastActiveTime is { } last_active)
@@ -217,11 +253,25 @@ public class XuiTrafficSync(
                 }
 
                 changed_renewals.Add(renewal);
+
+                if (binding == null)
+                {
+                    binding = new DataPlaneBindingEntity { AccountId = pair.Key };
+                    binding_dictionary[pair.Key] = binding;
+                }
+
+                binding.ServerId = server.Id;
+                binding.CounterAnchor = result.NewSeenCounter;
+                binding.LastPollAt = now;
+                binding.UpdatedAt = now;
+                changed_bindings.Add(binding);
+
                 rows.AddRange(result.Rows);
             }
 
             await TrafficDataRepo.Value.Save(rows);
             await RenewalRepo.Value.Save(changed_renewals);
+            await BindingRepo.Value.Save(changed_bindings);
 
             await RenewalRepo.Value.DbContext.CommitAsync();
 
@@ -254,6 +304,8 @@ public class XuiTrafficSync(
 
             throw;
         }
+
+        return [.. stats_by_account.Keys];
     }
 
     private async Task<IReadOnlyDictionary<DateTime, long>?> LoadDailyHistory(

@@ -76,13 +76,21 @@ class PriceCalculator : IPriceCalculator
     /// <summary>
     /// The contract of a calculator's output: a null axis is unlimited, a set
     /// one is a real limit within what the renewal columns can hold. A burst
-    /// only exists on top of a base (Docs/37 D2).
+    /// only exists on top of a base (Docs/37 D2). A fully unlimited grant is
+    /// rejected (Docs/50 D4): it would never end, so nothing queued behind it
+    /// could start.
     /// </summary>
     private static void EnsureValid(PlanQuote quote)
     {
         if (quote.Price < 0)
         {
             throw new UserException("قیمت محاسبه‌گر نمی‌تواند منفی باشد!");
+        }
+
+        if (quote.Days is null && quote.TrafficBytes is null)
+        {
+            throw new UserException("پلن باید زمان یا ترافیک محدود داشته باشد!",
+                "The calculator returned neither Days nor TrafficBytes; a fully unlimited grant never ends and blocks the queue (Docs/50 D4).");
         }
 
         if (quote.Days is <= 0) Invalid("Days", quote.Days);

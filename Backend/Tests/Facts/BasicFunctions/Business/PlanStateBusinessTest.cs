@@ -116,4 +116,55 @@ public class PlanStateBusinessTest
         title.Should().StartWith("شروع با اولین اتصال");
         title.Should().Contain("مهلت");
     }
+
+    // Docs/50 §5.1: the merged policy stacks the remaining numerators while
+    // the denominators stay the latest renewal's own limits — both percents
+    // clamp into 0..100 so the dashboard bars and IsFinishing keep reading
+    // sane values until the sequential model replaces the formula
+    [Theory]
+    [InlineData(2_000, 1_000, 100)]   // stacked remaining, twice the own limit
+    [InlineData(1_000, 1_000, 100)]   // exactly full
+    [InlineData(500, 1_000, 50)]      // a plain value passes through
+    [InlineData(-5, 1_000, 0)]        // consumed past the quota
+    [InlineData(0, 1_000, 0)]         // exhausted
+    public void TrafficLeftPercent_ClampsIntoTheBarRange(long traffic_left, long traffic_limit, double expected)
+    {
+        var entity = new PlanStateEntity
+        {
+            TrafficLeft = traffic_left,
+            TrafficLimit = traffic_limit,
+        };
+
+        entity.TrafficLeftPercent.Should().Be(expected);
+    }
+
+    [Theory]
+    [InlineData(250, 100, 100)]   // stacked time, 2.5x the own limit
+    [InlineData(50, 100, 50)]     // a plain value passes through
+    [InlineData(-2, 100, 0)]      // already expired
+    public void TimeLeftPercent_ClampsIntoTheBarRange(double days_left, short time_limit_in_days, double expected)
+    {
+        var entity = new PlanStateEntity
+        {
+            ExpirationDate = DateTime.Now.AddDays(days_left),
+            TimeLimitInDays = time_limit_in_days,
+        };
+
+        entity.TimeLeftPercent.Should().BeApproximately(expected, 0.01);
+    }
+
+    [Fact]
+    public void Percent_UnlimitedAxis_StaysNull()
+    {
+        var entity = new PlanStateEntity
+        {
+            TrafficLeft = 1_000,
+            TrafficLimit = null,
+            ExpirationDate = DateTime.Now.AddDays(10),
+            TimeLimitInDays = null,
+        };
+
+        entity.TrafficLeftPercent.Should().BeNull();
+        entity.TimeLeftPercent.Should().BeNull();
+    }
 }

@@ -1,10 +1,10 @@
-# 45 — قواعد محصولی تمدید و پرداخت با آستانه
+# 51 — قواعد محصولی تمدید و پرداخت با آستانه
 
-> **English summary**: Product requirements for threshold-based renewals, payment review, wallet credit and debt collection. The technical implementation design is in [Docs/47-renewal-payment-technical-design.md](47-renewal-payment-technical-design.md).
+> **English summary**: Product requirements for threshold-based renewals, payment review, wallet credit and debt collection. The technical implementation design is in [Docs/52-renewal-payment-technical-design.md](52-renewal-payment-technical-design.md).
 
 وضعیت: **مشخصات محصول برای پیاده‌سازی؛ این سند تصمیم‌های بسته و باز را از هم جدا می‌کند. رفتار فعلی کد هنوز با همه‌ی این قواعد منطبق نیست.**
 
-این سند رفتار مورد انتظار کاربر و سیاست مالی را مشخص می‌کند. جزئیات وضعیت‌های پایگاه داده، تراکنش‌ها، APIها، قفل هم‌زمانی و تست‌ها در سند فنی ۴۷ است. در صورت تعارض، این سند برای رفتار محصول و سند ۴۷ برای نحوه‌ی پیاده‌سازی مرجع است.
+این سند رفتار مورد انتظار کاربر و سیاست مالی را مشخص می‌کند. جزئیات وضعیت‌های پایگاه داده، تراکنش‌ها، APIها، قفل هم‌زمانی و تست‌ها در سند فنی ۵۲ است. در صورت تعارض، این سند برای رفتار محصول و سند ۵۲ برای نحوه‌ی پیاده‌سازی مرجع است.
 
 ## ۱. واژه‌ها و قواعد پایه
 
@@ -124,6 +124,6 @@
 
 ## ۷. تقسیم مسئولیت اسناد
 
-- این سند (۴۵) مالک نیازمندی‌های محصول، سناریوها، پیامدهای قابل‌مشاهده و تصمیم‌های باز است.
-- سند [Docs/47-renewal-payment-technical-design.md](47-renewal-payment-technical-design.md) مالک مدل داده، گذار وضعیت‌ها، محاسبات، مرز تراکنش، API، الگوریتم آبشار و sweep، تست‌ها و فهرست کارهای پیاده‌سازی است.
-- سندهای Docs/15، Docs/28، Docs/34، Docs/44، AGENTS.md و کد فعلی هنوز ممکن است قواعد قبلی را توصیف کنند. آن‌ها در مرحله‌ی پیاده‌سازی باید به‌روزرسانی شوند؛ این سند و سند ۴۷، پیش از آن، مشخصات تغییر هستند.
+- این سند (۵۱) مالک نیازمندی‌های محصول، سناریوها، پیامدهای قابل‌مشاهده و تصمیم‌های باز است.
+- سند [Docs/52-renewal-payment-technical-design.md](52-renewal-payment-technical-design.md) مالک مدل داده، گذار وضعیت‌ها، محاسبات، مرز تراکنش، API، الگوریتم آبشار و sweep، تست‌ها و فهرست کارهای پیاده‌سازی است.
+- سندهای Docs/15، Docs/28، Docs/34، Docs/44، AGENTS.md و کد فعلی هنوز ممکن است قواعد قبلی را توصیف کنند. آن‌ها در مرحله‌ی پیاده‌سازی باید به‌روزرسانی شوند؛ این سند و سند ۵۲، پیش از آن، مشخصات تغییر هستند.

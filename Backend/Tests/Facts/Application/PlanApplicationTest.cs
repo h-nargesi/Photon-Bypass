@@ -158,7 +158,10 @@ public class PlanApplicationTest : UnitLevelServiceInitializer
         Assert.Equal(2, plan_state.Code / 100);
         Assert.NotNull(plan_state.Data);
         Assert.Equal(1, plan_state.Data.SimultaneousUserCount);
-        Assert.Equal(99, plan_state.Data.RemainsTrafficPercent);
+        // Docs/50 D3: the current grant's own percent — remaining over its
+        // allowance; the fixture account has no recorded usage, so the grant
+        // reads full. Time: 111 of the [now-9, now+111] window = 92.5%.
+        Assert.Equal(100, plan_state.Data.RemainsTrafficPercent);
         Assert.Equal(92, plan_state.Data.RemainsTimePercent); // real value is 92.5%
     }
 
@@ -212,6 +215,9 @@ public class PlanApplicationTest : UnitLevelServiceInitializer
             LastSeenCounter = traffic_used,
             LastPollTime = null,
             ExpirationDate = expiration,
+            // Docs/50 D3: the grant's own window [created, expiry] is the time
+            // percent basis — a 30-day window with 20 left
+            Created = DateTime.Now.AddDays(-10),
         });
 
         plan_state.TrafficLimit = traffic_limit;
@@ -551,26 +557,6 @@ public class PlanApplicationTest : UnitLevelServiceInitializer
     }
 
     [Fact]
-    public async Task Estimate_PassesTheCurrentPlanState()
-    {
-        using var scope = App.Services.CreateScope();
-        var plan_app = scope.ServiceProvider.GetRequiredService<IPlanApplication>();
-        var job_context = scope.ServiceProvider.GetRequiredService<IJobContext>();
-
-        // a calculator that prices from StateDays: only the live plan state
-        // of the account (the renewal's input, Docs/34 D3) produces its 120
-        AddStatePricedPlan(scope.ServiceProvider);
-
-        job_context.InjectJobContext(2, "User2", "User2");
-
-        var estimate = await plan_app.Estimate(account_id: 2, plan_id: StatePricedPlanId, days: 60);
-
-        Assert.Equal(2, estimate.Code / 100);
-        Assert.Equal(120, estimate.Data!.Price);
-        Assert.Equal(60, estimate.Data.Days);
-    }
-
-    [Fact]
     public async Task Renewal_NonStaleAccount_DropsTheSentRealm()
     {
         using var scope = App.Services.CreateScope();
@@ -588,6 +574,178 @@ public class PlanApplicationTest : UnitLevelServiceInitializer
         // so the dropped realm never reaches the action either
         var invoice = invoice_moq.Data.Single(i => i.Code == result.Data!.InvoiceCode);
         Assert.Equal("User2t", invoice.Action);
+    }
+
+    /// <summary>
+    /// Docs/50 D9: the queue cap — a purchase behind a full queue (the default
+    /// <c>MaxQueuedGrants</c> of 3) is refused at issue with a friendly message.
+    /// </summary>
+    [Fact]
+    public async Task Renewal_FullQueue_IsRefusedWithTheCapMessage()
+    {
+        using var scope = App.Services.CreateScope();
+        var plan_app = scope.ServiceProvider.GetRequiredService<IPlanApplication>();
+        var job_context = scope.ServiceProvider.GetRequiredService<IJobContext>();
+        var renewal_moq = scope.ServiceProvider.GetRequiredService<RenewalRepositoryMoq>();
+        var invoice_moq = scope.ServiceProvider.GetRequiredService<InvoiceRepositoryMoq>();
+
+        job_context.InjectJobContext(2, "User2", "User2");
+
+        // a live legacy head (the fixture row 50) plus a full sequential queue
+        renewal_moq.Data.AddRange(Enumerable.Range(1, 3).Select(i => new RenewalEntity
+        {
+            Id = 900 + i,
+            VpnAccountId = 2,
+            State = RenewalState.Queued,
+            SimultaneousUser = 1,
+            TimeLimitInDays = 30,
+            TrafficLimit = 25 * StaticValues.BytesInGigLong,
+            WalletDebit = 90100 + i,
+            Created = DateTime.Now,
+        }));
+
+        (await Assert.ThrowsAsync<UserException>(() => plan_app.Renewal(2, 2, 120, 25, realm_id: null)))
+            .UserMessage.Should().Contain("صف پلن");
+
+        Assert.Empty(invoice_moq.Data.Where(invoice => invoice.VpnAccountId == 2));
+    }
+
+    /// <summary>
+    /// Docs/50 D8 lifts the Docs/39 D5 refusal: a purchase on a pending first-auth
+    /// activation is no longer refused — it queues behind the waiting grant.
+    /// </summary>
+    [Fact]
+    public async Task Renewal_PendingActivation_QueuesBehindIt()
+    {
+        using var scope = App.Services.CreateScope();
+        var plan_app = scope.ServiceProvider.GetRequiredService<IPlanApplication>();
+        var job_context = scope.ServiceProvider.GetRequiredService<IJobContext>();
+        var renewal_moq = scope.ServiceProvider.GetRequiredService<RenewalRepositoryMoq>();
+        var plan_state_moq = scope.ServiceProvider.GetRequiredService<PlanStateRepositoryMoq>();
+
+        job_context.InjectJobContext(2, "User2", "User2");
+
+        // the waiting first-auth head: its deadline runs (Docs/39 D1), the new
+        // purchase must queue instead of the old «پلن شما هنوز شروع نشده» refusal
+        renewal_moq.Setup(repo => repo.GetTimelineByAccount(2))
+            .ReturnsAsync([new RenewalEntity
+            {
+                Id = 900,
+                VpnAccountId = 2,
+                SimultaneousUser = 1,
+                TimeLimitInDays = 30,
+                TrafficLimit = 25 * StaticValues.BytesInGigLong,
+                FirstAuth = true,
+                ExpirationDate = DateTime.Now.AddDays(14),
+                WalletDebit = 90001,
+                Created = DateTime.Now.AddDays(-2),
+            }]);
+
+        plan_state_moq.Setup(repo => repo.GetPlanState(2))
+            .ReturnsAsync(new PlanStateEntity
+            {
+                Id = 2,
+                Username = "User2",
+                Status = VpnAccountStatus.Active,
+                SimultaneousUser = 1,
+                RealmId = 1,
+                TrafficLimit = 25 * StaticValues.BytesInGigLong,
+                TimeLimitInDays = 30,
+                FirstAuth = true,
+                ExpirationDate = DateTime.Now.AddDays(14),
+                TrafficLeft = 25 * StaticValues.BytesInGigLong,
+            });
+
+        var result = await plan_app.Renewal(2, 2, 120, 25, realm_id: null);
+
+        Assert.Equal(2, result.Code / 100);
+    }
+
+    /// <summary>
+    /// Docs/50 D3: the dashboard describes the CURRENT grant and a queue summary — the
+    /// queued count, their total days and traffic, and the queue's end as an upper bound.
+    /// </summary>
+    [Fact]
+    public async Task GetPlanState_WithQueue_ShowsTheQueueSummary()
+    {
+        using var scope = App.Services.CreateScope();
+        var plan_app = scope.ServiceProvider.GetRequiredService<IPlanApplication>();
+        var renewal_moq = scope.ServiceProvider.GetRequiredService<RenewalRepositoryMoq>();
+        var plan_state_moq = scope.ServiceProvider.GetRequiredService<PlanStateRepositoryMoq>();
+
+        var head_end = DateTime.Now.AddDays(30);
+        var gig = StaticValues.BytesInGigLong;
+
+        renewal_moq.Setup(repo => repo.GetTimelineByAccount(2))
+            .ReturnsAsync(
+            [
+                new RenewalEntity
+                {
+                    Id = 900,
+                    VpnAccountId = 2,
+                    SimultaneousUser = 1,
+                    TimeLimitInDays = 120,
+                    TrafficLimit = 25 * gig,
+                    ExpirationDate = head_end,
+                    CumulativeTrafficLeft = 90 * gig,
+                    WalletDebit = 90001,
+                    Created = DateTime.Now.AddDays(-90),
+                },
+                new RenewalEntity
+                {
+                    Id = 901,
+                    VpnAccountId = 2,
+                    State = RenewalState.Queued,
+                    SimultaneousUser = 2,
+                    TimeLimitInDays = 30,
+                    TrafficLimit = 50 * gig,
+                    WalletDebit = 90101,
+                    Created = DateTime.Now,
+                },
+                new RenewalEntity
+                {
+                    Id = 902,
+                    VpnAccountId = 2,
+                    State = RenewalState.Queued,
+                    SimultaneousUser = 1,
+                    TimeLimitInDays = 45,
+                    TrafficLimit = 20 * gig,
+                    WalletDebit = 90102,
+                    Created = DateTime.Now,
+                },
+            ]);
+
+        // the merged remaining covers the whole queue: 20 GB of the head plus
+        // the queued grants' 70 GB (the projection semantics of phase 5)
+        plan_state_moq.Setup(repo => repo.GetPlanState(2))
+            .ReturnsAsync(new PlanStateEntity
+            {
+                Id = 2,
+                Username = "User2",
+                Status = VpnAccountStatus.Active,
+                SimultaneousUser = 1,
+                RealmId = 1,
+                TrafficLimit = 25 * gig,
+                TimeLimitInDays = 120,
+                ExpirationDate = head_end,
+                TrafficLeft = 90 * gig,
+            });
+
+        var result = await plan_app.GetPlanState(2);
+
+        Assert.Equal(2, result.Code / 100);
+
+        // the current grant: its own remaining (20 of its 20 GB allowance) and count
+        Assert.Equal(1, result.Data!.SimultaneousUserCount);
+        Assert.Equal(100, result.Data.RemainsTrafficPercent);
+        // the time window [now-90, now+30] — a quarter left
+        Assert.InRange(result.Data.RemainsTimePercent!.Value, 24, 26);
+
+        // the queue summary (D3): the count, the days, the traffic, the upper bound
+        result.Data.QueueTitle.Should().Contain("2 پلن در صف");
+        result.Data.QueueTitle.Should().Contain("75 روز");
+        result.Data.QueueTitle.Should().Contain("70 گیگابایت");
+        result.Data.QueueTitle.Should().Contain("حداکثر تا");
     }
 
     [Fact]
@@ -629,42 +787,6 @@ public class PlanApplicationTest : UnitLevelServiceInitializer
             ConnectionsCeiling = 8,
         });
         plans_moq.Realms[id] = [realm];
-    }
-
-    private const int StatePricedPlanId = 30;
-
-    /// <summary>A plan whose price is the account's current plan days — pins the State* input (Docs/34 D3).</summary>
-    private static void AddStatePricedPlan(IServiceProvider provider)
-    {
-        provider.GetRequiredService<PricingPlanRepositoryMoq>().Data.Add(new PricingPlanEntity
-        {
-            Id = StatePricedPlanId,
-            GroupId = 1,
-            Name = "state-priced",
-            Title = "روز مؤثر",
-            Description = "",
-            CalculatorCode = """
-                using PhotonBypass.Domain.Plan;
-
-                public class Calculator : IPlanCalculator
-                {
-                    public PlanQuote Compute(PlanCalcInput input)
-                    {
-                        return new PlanQuote
-                        {
-                            Price = input.StateDays ?? 0,
-                            Days = (short?)input.Days,
-                            TrafficBytes = input.TrafficBytes,
-                            Connections = (byte?)input.Users,
-                            Bandwidth = null,
-                            BandwidthBurst = null,
-                        };
-                    }
-                }
-                """,
-            DaysBase = 30,
-            DaysCeiling = 360,
-        });
     }
 
     private const int BurstPlanId = 31;
@@ -1612,8 +1734,12 @@ public class PlanApplicationTest : UnitLevelServiceInitializer
         // monthly pricing derives the expiry from the traffic share (Docs/17):
         // 25GB/1u → 60 + 30 - 0 = 90 days
         Assert.Equal((short)90, renewal.TimeLimitInDays);
-        Assert.NotNull(renewal.ExpirationDate);
-        Assert.Equal(25, renewal.CumulativeTrafficLeft / StaticValues.BytesInGigLong);
+        // Docs/50 phase 7 (2026-12-26): no merged projection — an ordinary grant's window
+        // derives from its start + days, and the head starts counting usage from now
+        Assert.Null(renewal.ExpirationDate);
+        Assert.Null(renewal.CumulativeTrafficLeft);
+        Assert.NotNull(renewal.UsageAtStart);
+        Assert.NotNull(renewal.AppliedAt);
         Assert.Equal(4, renewal.RateLimitInMeg);
         Assert.Equal(8, renewal.RateLimitBurstInMeg);
 

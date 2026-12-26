@@ -85,7 +85,7 @@ export class WalletComponent implements OnInit {
   result?: PagedResult<WalletTransaction>;
 
   target = '';
-  /// The target of the last loaded page (Docs/40 D8): `applyTarget` no-ops when
+  /// The target of the last loaded page (Docs/47 D8): `applyTarget` no-ops when
   /// unchanged, so an Enter-pick (selected + keyup.enter) loads history once.
   private loaded_target?: string;
 

@@ -141,7 +141,7 @@ describe('UserDetailModalComponent (IDEAS 5 D7 — the user card)', () => {
     expect(component.canSave).toBeFalse();
   });
 
-  // --- Docs/43 D6: the card lifecycle (the 2026-12-11 second report) ---
+  // --- Docs/49 D6: the card lifecycle (the 2026-12-11 second report) ---
 
   /// Types into a rendered field the way a real browser does — through the
   /// value accessor, which is what marks the form dirty.
@@ -249,9 +249,9 @@ describe('UserDetailModalComponent (IDEAS 5 D7 — the user card)', () => {
     http.expectNone(req => req.method === 'POST');
   });
 
-  // --- Docs/43: the silent-refusal fix of TODO.md:29 ---
+  // --- Docs/49: the silent-refusal fix of Archive/todo-done.md — «ویرایش و ثبت کاربر جدید انجام نمی‌شود» ---
 
-  it('a stored non-conforming mobile shows its feedback on open and keeps save disabled (Docs/43 D3)', () => {
+  it('a stored non-conforming mobile shows its feedback on open and keeps save disabled (Docs/49 D3)', () => {
     open(row({ mobile: '+98 912 345' }));
     fixture.detectChanges();
 
@@ -261,13 +261,13 @@ describe('UserDetailModalComponent (IDEAS 5 D7 — the user card)', () => {
     expect(element().textContent).toContain('شماره موبایل');
     http.expectNone(req => req.method === 'POST');
 
-    // Docs/43 D7: the message is actually displayed — the input carries
+    // Docs/49 D7: the message is actually displayed — the input carries
     // is-invalid (the CSS precondition), not just the hidden element
     const mobile_input = element().querySelector('input[formcontrolname="mobile"]');
     expect(mobile_input?.classList).toContain('is-invalid');
   });
 
-  it('fixing the stored mobile enables save and posts the edit (Docs/43 D3)', async () => {
+  it('fixing the stored mobile enables save and posts the edit (Docs/49 D3)', async () => {
     await primeUser(false);
     open(row({ mobile: '+98 912 345' }));
     fixture.detectChanges();
@@ -285,7 +285,7 @@ describe('UserDetailModalComponent (IDEAS 5 D7 — the user card)', () => {
     expect(component.saving).toBeFalse();
   });
 
-  it('a mobile-only row (no email) is savable — the backend pair rule (Docs/43 D4)', async () => {
+  it('a mobile-only row (no email) is savable — the backend pair rule (Docs/49 D4)', async () => {
     await primeUser(false);
     open(row({ email: undefined }));
     fixture.detectChanges();
@@ -302,7 +302,7 @@ describe('UserDetailModalComponent (IDEAS 5 D7 — the user card)', () => {
     request.flush({ code: 200, message: 'ذخیره شد' }, { status: 200, statusText: 'OK' });
   });
 
-  it('a pipeline error resets the saving flag (Docs/43 D5)', async () => {
+  it('a pipeline error resets the saving flag (Docs/49 D5)', async () => {
     await primeUser(false);
     open(row());
 

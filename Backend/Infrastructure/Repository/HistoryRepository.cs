@@ -9,7 +9,7 @@ class HistoryRepository(LocalDbContext context, Lazy<IPanelUserRepository> panel
 {
     public async Task<List<HistoryEntity>> GetHistory(int user_id, DateTime? from, DateTime? to)
     {
-        // newest first — the listing order of the all-records read (Docs/43 D5)
+        // newest first — the listing order of the all-records read (Docs/48 D5)
         var result = await FindAsync(statement => statement
             .Where($"""
                     {nameof(HistoryEntity.Target)} = @user_id
@@ -24,7 +24,7 @@ class HistoryRepository(LocalDbContext context, Lazy<IPanelUserRepository> panel
 
     public async Task<(List<HistoryEntity> Rows, int TotalCount)> GetAllHistory(DateTime? from, DateTime? to, string? search, int page, int page_size)
     {
-        // the join is part of the search contract (Docs/43 D4): the target
+        // the join is part of the search contract (Docs/48 D4): the target
         // user's username is a searchable column, and a row of a deactivated
         // user stays visible here (no status filter, no GetActiveUser)
         var where = $"""

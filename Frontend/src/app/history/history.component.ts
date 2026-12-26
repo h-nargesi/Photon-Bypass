@@ -74,13 +74,13 @@ export class HistoryComponent implements AfterViewInit {
   readonly icons = ICON_SUBSET;
   /// the transaction price is money: the shared Toman formatter, never raw
   readonly printMoney = printMoney;
-  /// server page size of the admin all-records listing (Docs/43 D5)
+  /// server page size of the admin all-records listing (Docs/48 D5)
   readonly pageSize = 20;
-  /// the admin text search fires at most one request per pause (Docs/43 D4)
+  /// the admin text search fires at most one request per pause (Docs/48 D4)
   private readonly searchDebounceMs = 300;
 
   /// user mode columns — the issuer column replaces the old mislabeled
-  /// target column (Docs/43 D3): the per-row target exists only admin-side
+  /// target column (Docs/48 D3): the per-row target exists only admin-side
   private readonly userColumns: string[] = [
     'eventTimeTitle',
     'issuer',
@@ -123,7 +123,7 @@ export class HistoryComponent implements AfterViewInit {
 
   private readonly destroy_ref = inject(DestroyRef);
 
-  /// Docs/43 D2: an admin viewing no other user (the default self view)
+  /// Docs/48 D2: an admin viewing no other user (the default self view)
   /// sees every user's records — any picked target, and every non-admin,
   /// keeps the per-target listing of today.
   get allMode(): boolean {
@@ -170,7 +170,7 @@ export class HistoryComponent implements AfterViewInit {
   }
 
   /// every header control (dates, search, target switch) funnels here:
-  /// re-decide the mode and restart from the first page (Docs/43 D5)
+  /// re-decide the mode and restart from the first page (Docs/48 D5)
   loadWithFilter() {
     const from = this.fromDate ? this.fromDate.getTime() : undefined;
     const to = this.toDate
@@ -199,7 +199,7 @@ export class HistoryComponent implements AfterViewInit {
       });
   }
 
-  /// admin all-records page read (Docs/43 D5): server-side paging, newest
+  /// admin all-records page read (Docs/48 D5): server-side paging, newest
   /// first, with the current date window and the debounced search term
   loadPage(page: number) {
     const from = this.fromDate ? this.fromDate.getTime() : undefined;

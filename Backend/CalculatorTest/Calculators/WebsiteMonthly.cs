@@ -1,0 +1,20 @@
+﻿using PhotonBypass.Domain.Plan;
+public class WebsiteMonthly : IPlanCalculator
+{
+    public PlanQuote Compute(PlanCalcInput input)
+    {
+        var monthes = Monthes(input.Days ?? 30);
+        var users = input.Users ?? 1;
+        return new PlanQuote
+        {
+            Price = Price(users, monthes) * 1000,
+            Connections = checked((byte)users),
+            Days = checked((short)(30 * monthes)),
+            TrafficBytes = null,
+            Bandwidth = 4,
+            BandwidthBurst = 8,
+        };
+    }
+    private static int Price(int users, int monthes) => 400 * users * monthes;
+    private static int Monthes(int days) => (int)Math.Ceiling(days / 30.0);
+}

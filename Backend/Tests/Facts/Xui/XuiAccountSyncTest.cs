@@ -2,6 +2,7 @@ using FluentAssertions;
 using Moq;
 using PhotonBypass.Domain.Account.Business;
 using PhotonBypass.Domain.Account.Entity;
+using PhotonBypass.Domain.Plan.Business;
 using PhotonBypass.Domain.Plan.Entity;
 using PhotonBypass.Domain.Servers.Entity;
 using PhotonBypass.Domain.Servers.Types;
@@ -28,7 +29,7 @@ public class XuiAccountSyncTest : UnitLevelServiceInitializer
     };
 
     [Fact]
-    public async Task SyncUserAndActive_NewClient_AddsResetsAndPushesRenewalLimits()
+    public async Task SyncUserAndActive_ExistingClient_PushesCounterPlusRemainingWithoutReset()
     {
         using var scope = App.Services.CreateScope();
 
@@ -57,28 +58,88 @@ public class XuiAccountSyncTest : UnitLevelServiceInitializer
 
         api_moq.AddClient("User3", "old-uuid", 400, 600);
 
+        // Docs/50 phase 6: the account's anchor lives on its data-plane binding — the
+        // push resets the x-ui counter, so it re-bases the binding too
+        var binding_moq = scope.ServiceProvider.GetRequiredService<DataPlaneBindingRepositoryMoq>();
+        binding_moq.Data.Add(new DataPlaneBindingEntity
+        {
+            AccountId = 3,
+            ServerId = 99,
+            CounterAnchor = 5000,
+            LastPollAt = DateTime.Now.AddHours(-1),
+        });
+
         var service = scope.ServiceProvider.GetRequiredKeyedService<IInfraAccountRadiusSyncService>(RadiusType.Xui);
 
         await service.SyncUserAndActive(Server, account, renewal);
 
-        api_moq.Calls.Should().Equal("update:User3", "reset:User3");
+        api_moq.Calls.Should().Equal("update:User3");
 
         var pushed = api_moq.Clients.Single();
         pushed.Email.Should().Be("User3");
         pushed.Uuid.Should().Be(account.VpnPassword);
         pushed.Enable.Should().BeTrue();
-        // pre-D16 renewal row (no stacked columns): the push falls back to the
-        // renewal's own share and now+days expiry
-        pushed.TotalTrafficBytes.Should().Be(renewal.TrafficLimit);
+        // Docs/50 D7 as amended (2026-12-26): total = live counter (400 + 600) + the legacy
+        // head's remaining (its own share minus TrafficUsed 5000); no reset
+        pushed.TotalTrafficBytes.Should().Be(1000 + renewal.TrafficLimit!.Value - 5000);
         pushed.LimitIp.Should().Be(2);
         pushed.ExpiryTime.Should().BeGreaterThan(0);
+        pushed.Reset.Should().Be(0);
 
-        renewal.LastSeenCounter.Should().BeNull();
-        renewal.LastPollTime.Should().BeNull();
+        // the adapter touches neither the renewal nor its legacy anchor columns —
+        // the columns are read-only, consulted by DataPlaneAnchor.Of alone ...
+        renewal.LastSeenCounter.Should().Be(5000);
+        renewal.LastPollTime.Should().NotBeNull();
 
-        renewal_moq.Verify(repository => repository.Save(
-                It.Is<RenewalEntity>(saved => saved.LastSeenCounter == null && saved.LastPollTime == null)),
-            Times.Once);
+        renewal_moq.Verify(repository => repository.Save(It.IsAny<RenewalEntity>()), Times.Never);
+
+        // ... and the push never touches an anchored binding: the counter was not reset
+        var binding = binding_moq.Data.Should().ContainSingle(b => b.AccountId == 3).Which;
+        binding.CounterAnchor.Should().Be(5000);
+        binding.ServerId.Should().Be(99);
+    }
+
+    /// <summary>
+    /// Docs/50 phase 6: an account that was never polled or pushed has no binding — the
+    /// first push creates it, already re-based.
+    /// </summary>
+    [Fact]
+    public async Task SyncUserAndActive_ExistingClientWithoutABinding_AnchorsItToTheLiveCounter()
+    {
+        using var scope = App.Services.CreateScope();
+
+        var api_moq = scope.ServiceProvider.GetRequiredService<XuiApiMoq>();
+        var binding_moq = scope.ServiceProvider.GetRequiredService<DataPlaneBindingRepositoryMoq>();
+
+        var account = new VpnAccountEntity
+        {
+            Id = 3,
+            RealmId = Server.RealmId,
+            Username = "User3",
+            VpnPassword = "4c1f3b2a-1111-2222-3333-444455556666",
+        };
+
+        var renewal = new RenewalEntity
+        {
+            Id = 11,
+            VpnAccountId = 3,
+            SimultaneousUser = 2,
+            TrafficLimit = 25 * StaticValues.BytesInGigLong,
+            TimeLimitInDays = 30,
+        };
+
+        api_moq.AddClient("User3", "old-uuid", 400, 600);
+
+        var service = scope.ServiceProvider.GetRequiredKeyedService<IInfraAccountRadiusSyncService>(RadiusType.Xui);
+
+        binding_moq.Data.Should().BeEmpty();
+
+        await service.SyncUserAndActive(Server, account, renewal);
+
+        // the counter was not reset, so the first poll must not charge the lifetime counter
+        var binding = binding_moq.Data.Should().ContainSingle(b => b.AccountId == 3).Which;
+        binding.CounterAnchor.Should().Be(1000);
+        binding.ServerId.Should().Be(Server.Id);
     }
 
     [Fact]
@@ -109,7 +170,7 @@ public class XuiAccountSyncTest : UnitLevelServiceInitializer
 
         await service.SyncUserAndActive(Server, account, renewal);
 
-        api_moq.Calls.Should().Equal("add:User3", "reset:User3");
+        api_moq.Calls.Should().Equal("add:User3");
 
         var added = api_moq.Clients.Single();
         added.Uuid.Should().NotBeNullOrEmpty();
@@ -118,7 +179,7 @@ public class XuiAccountSyncTest : UnitLevelServiceInitializer
     }
 
     [Fact]
-    public async Task SyncUserAndActive_StackedRenewal_PushesCumulativeQuotaAndStoredExpiry()
+    public async Task SyncUserAndActive_LegacyStackedHead_PushesCounterPlusStackedRemainingAndStoredExpiry()
     {
         using var scope = App.Services.CreateScope();
 
@@ -154,7 +215,8 @@ public class XuiAccountSyncTest : UnitLevelServiceInitializer
         await service.SyncUserAndActive(Server, account, renewal);
 
         var pushed = api_moq.Clients.Single();
-        pushed.TotalTrafficBytes.Should().Be(45 * StaticValues.BytesInGigLong);
+        // no live client in this test: counter 0 + stacked 45G minus TrafficUsed 5000
+        pushed.TotalTrafficBytes.Should().Be(45 * StaticValues.BytesInGigLong - 5000);
         pushed.ExpiryTime.Should().Be(new DateTimeOffset(stacked_expiry).ToUnixTimeMilliseconds());
         pushed.LimitIp.Should().Be(2);
     }

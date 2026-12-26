@@ -30,6 +30,8 @@
 | Portal | endpointهای `GET/POST/DELETE /api/account/telegram-link` با `target` (والد می‌تواند زیرمجموعه را متصل کند؛ دیپ‌لینک در کنترلر کامل می‌شود چون فقط همان `BotUsername` را می‌بیند) — `AccountController.cs:90-115`؛ گسترش `ProductionSecretsGuard` (فیکسچر توکن + قواعد شرطی کانال)؛ ثبت poller |
 | Frontend | کارت «اتصال تلگرام» در `RegisterComponent` حالت ویرایش (دریافت کد → دیپ‌لینک + کد + کپی، وضعیت در load، قطع اتصال)، `RegisterService` (سه متد + primitive جدید `remove` در `HttpClientHandler`)، ورودی «ایمیل / نام کاربری» در forgot-password، i18n (`register.json` بخش `telegram`، `forgot-password.json`) |
 
+> **Amended by [Docs/50](50-sequential-renewal.md) D13 (2026-12-24).** The channel carries one more user notification: `NextGrantStarted(account, vpn_username, plan_title)` — «پلن بعدی سرویس … شما شروع شد», sent by `GrantNoticeService` when a queued grant reaches the head (the email twin is `EmailService.NextGrantStarted` with the `NextGrantStarted` template pair). It follows D5: social first, email on a failed social send, a History row per delivered notice.
+
 ## چرا poller در `AddPortalServices` ثبت شده نه در OutSource؟
 
 هاست Admin سرویس‌های OutSource را کلون می‌کند؛ ثبت poller آنجا یعنی دو حلقه‌ی `getUpdates` همزمان = خطای 409 تلگرام. `AddPortalServices` متعلق به پورتال است (`Portal/ServiceFactory.cs:85`). توجه: Admin فعلاً `AddPortalServices` را هم صدا می‌زند (اسکلت است و deploy نمی‌شود)؛ اگر روزی هر دو هاست همزمان بالا آمدند، poller دومی با 409 و backoff لاگ می‌خورد (degraded، نه فاجعه). poller وقتی `Channel != Telegram` است بلافاصله idle می‌شود.

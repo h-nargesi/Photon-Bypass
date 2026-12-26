@@ -78,6 +78,16 @@ public class UserAccountOverviewModel
     /// </summary>
     public bool HasPlan { get; set; }
 
+    /// <summary>
+    /// Docs/50 phase 5: the timeline holds a usable current grant (the AccountEntitlement
+    /// join; falls back to the view test while a row has not been materialized yet).
+    /// Drives the «اتمام پلن» badge, never the stored status.
+    /// </summary>
+    public bool HasUsablePlan { get; set; }
+
+    /// <summary>Docs/50 D3: the grants queued behind the current one (0 without a queue).</summary>
+    public int QueuedCount { get; set; }
+
     public byte? SimultaneousUser { get; set; }
 
     public DateTime? ExpirationDate { get; set; }

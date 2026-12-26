@@ -21,6 +21,9 @@ public interface ISocialMediaService
 
     Task FinishServiceAlert(PanelUserEntity account, string plan_title, string remains_title);
 
+    /// <summary>Docs/50 D13: a queued grant of the account started; no action is needed.</summary>
+    Task NextGrantStarted(PanelUserEntity account, string vpn_username, string plan_title);
+
     /// <summary>Receipt rejected by the admin (Docs/15 review phase, D9); unblocking sends nothing.</summary>
     Task ReceiptRejected(PanelUserEntity account, ReceiptRejectedNotice notice);
 

@@ -160,9 +160,9 @@ describe('RegisterComponent', () => {
       );
     });
 
-    // --- Docs/43: shared mobile/email validation ---
+    // --- Docs/49: shared mobile/email validation ---
 
-    it('rejects an empty email/mobile pair before any request (Docs/43 D4)', () => {
+    it('rejects an empty email/mobile pair before any request (Docs/49 D4)', () => {
       fillValidForm();
       component.form.controls['email'].setValue('');
       component.form.controls['mobile'].setValue('');
@@ -175,7 +175,7 @@ describe('RegisterComponent', () => {
       );
     });
 
-    it('a mobile-only registration posts — the backend pair rule (Docs/43 D4)', fakeAsync(() => {
+    it('a mobile-only registration posts — the backend pair rule (Docs/49 D4)', fakeAsync(() => {
       fillValidForm();
       component.form.controls['email'].setValue('');
 
@@ -194,7 +194,7 @@ describe('RegisterComponent', () => {
       tick(1000);
     }));
 
-    it('a Persian-digit mobile is normalized on submit and posts (Docs/43 D1)', fakeAsync(() => {
+    it('a Persian-digit mobile is normalized on submit and posts (Docs/49 D1)', fakeAsync(() => {
       fillValidForm();
       component.form.controls['mobile'].setValue('۰۹۱۲۰۰۰۰۰۰۰');
 
@@ -212,7 +212,7 @@ describe('RegisterComponent', () => {
       tick(1000);
     }));
 
-    it('rejects a non-conforming mobile before any request (Docs/43 D1)', () => {
+    it('rejects a non-conforming mobile before any request (Docs/49 D1)', () => {
       fillValidForm();
       component.form.controls['mobile'].setValue('12345');
 

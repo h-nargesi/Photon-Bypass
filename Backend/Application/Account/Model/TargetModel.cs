@@ -39,8 +39,10 @@ public class UserVpnAccountModel
     public int Status { get; set; }
 
     /// <summary>
-    /// Derived «اتمام پلن» state (Docs/31 D2): true when the latest plan's
-    /// time or traffic is spent while the stored status is still Active.
+    /// Derived «اتمام پلن» state (Docs/31 D2, amended Docs/50 phase 5): true when the
+    /// timeline holds no usable current grant while the stored status is still Active —
+    /// the AccountEntitlement join decides, the view test is only the fallback of an
+    /// unmaterialized row.
     /// </summary>
     public bool PlanExhausted { get; set; }
 
@@ -49,6 +51,9 @@ public class UserVpnAccountModel
     /// and its activation is still pending.
     /// </summary>
     public bool ActivationPending { get; set; }
+
+    /// <summary>Docs/50 D3: the grants queued behind the current one (0 without a queue).</summary>
+    public int QueuedCount { get; set; }
 
     public DateTime Created { get; set; }
 
@@ -71,8 +76,9 @@ public class UserVpnAccountModel
             // RealmEntity.DisplayTitle semantics (Docs/24 D6): trimmed Title, else Name
             RealmTitle = string.IsNullOrWhiteSpace(row.RealmTitle) ? row.RealmName : row.RealmTitle.Trim(),
             Status = (int)row.Status,
-            PlanExhausted = PlanStateBusiness.IsExhausted(row.HasPlan, row.ExpirationDate, row.TrafficLeft, activation_pending),
+            PlanExhausted = row.HasPlan && !row.HasUsablePlan,
             ActivationPending = activation_pending,
+            QueuedCount = row.QueuedCount,
             Created = row.Created,
         };
     }

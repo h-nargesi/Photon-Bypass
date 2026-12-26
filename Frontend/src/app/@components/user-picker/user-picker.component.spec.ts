@@ -26,7 +26,7 @@ class PickerHost {
   picked?: string;
 }
 
-describe('UserPickerComponent (Docs/40)', () => {
+describe('UserPickerComponent (Docs/47)', () => {
   let http: HttpTestingController;
   let fixture: ComponentFixture<UserPickerComponent>;
   let component: UserPickerComponent;

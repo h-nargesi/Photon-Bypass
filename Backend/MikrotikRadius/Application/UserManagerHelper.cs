@@ -12,7 +12,7 @@ public static class UserManagerHelper
     /// <summary>
     /// D6 (Docs/37): the burst window, mirroring the operator's
     /// <c>limit-speed-open-8to4</c> row in
-    /// <c>Architecture/limitation-14050913-example.rsc</c>.
+    /// <c>Archive/limitation-14050913-example.rsc</c>.
     /// </summary>
     private const string BurstTime = "20s";
 
@@ -36,9 +36,9 @@ public static class UserManagerHelper
     }
 
     public static bool GetProfile(this ITikConnection connection, int? days, long? traffic, int? rate, int? burst, bool first_auth,
-        out ProfileModel profile)
+        int? connections, out ProfileModel profile)
     {
-        var profile_name = ProfileNameOf(days, traffic, rate, burst, first_auth);
+        var profile_name = ProfileNameOf(days, traffic, rate, burst, first_auth, connections);
 
         profile = connection.LoadList<ProfileModel>(
                 TikParam.Equal<ProfileModel>(nameof(ProfileModel.Name), profile_name))?
@@ -57,6 +57,8 @@ public static class UserManagerHelper
             StartsWhen = first_auth
                 ? ProfileModel.StartsWhenType.FirstAuth
                 : ProfileModel.StartsWhenType.Assigned,
+            // Docs/50 D6: the connection count rides the profile, never the user row
+            OverrideSharedUsers = OverrideSharedUsersOf(connections),
         };
 
         return false;
@@ -69,9 +71,9 @@ public static class UserManagerHelper
     /// relies on it (an adopted row is never verified for its starts-when).
     /// </summary>
     public static string CheckProfile(this ITikConnection connection, int? days, long? traffic, int? rate, int? burst, bool first_auth,
-        out bool row_existed)
+        int? connections, out bool row_existed)
     {
-        if (connection.GetProfile(days, traffic, rate, burst, first_auth, out var profile))
+        if (connection.GetProfile(days, traffic, rate, burst, first_auth, connections, out var profile))
         {
             row_existed = true;
             return profile.Name;
@@ -143,7 +145,10 @@ public static class UserManagerHelper
             no_need_to_save = false;
         }
 
-        if (user.SharedUsers != shared_user)
+        // Docs/50 D6 (2026-12-26): the user-level shared-users is written only when the user
+        // is created. Every profile carries its own override; the legacy cohort's rows (no
+        // override) keep obeying the value the legacy head was pushed with.
+        if (user.Id == null && user.SharedUsers != shared_user)
         {
             user.SharedUsers = shared_user;
             no_need_to_save = false;
@@ -178,14 +183,14 @@ public static class UserManagerHelper
     public static string FirstAuthRenewalComment(int renewal_id) => $"photon-renewal:{renewal_id}";
 
     /// <summary>
-    /// D3 (Docs/37): <c>profile[-tr{GB}G][-ex{days}d][-sp[{burst}M]{rate}M]-(fa|as)</c>.
-    /// Gigabytes are integer 1024³, so two quotas inside one gigabyte share a name.
-    /// D4 (Docs/39): starts-when lives on the profile row. The assigned twin
-    /// ends <c>-as</c> and the first-auth twin <c>-fa</c> — never the same name.
+    /// D3 (Docs/37) + D6 (Docs/50): <c>profile-u{n}[-tr{GB}G][-ex{days}d][-sp[{burst}M]{rate}M]-(fa|as)</c>,
+    /// <c>-u0</c> for unlimited connections. Gigabytes are integer 1024³, so two quotas inside
+    /// one gigabyte share a name. D4 (Docs/39): starts-when lives on the profile row. The
+    /// assigned twin ends <c>-as</c> and the first-auth twin <c>-fa</c> — never the same name.
     /// </summary>
-    public static string ProfileNameOf(int? days, long? traffic, int? rate, int? burst, bool first_auth)
+    public static string ProfileNameOf(int? days, long? traffic, int? rate, int? burst, bool first_auth, int? connections)
     {
-        var profile_name = "profile";
+        var profile_name = $"profile-u{connections ?? 0}";
 
         if (traffic.HasValue)
         {
@@ -220,6 +225,46 @@ public static class UserManagerHelper
         }
 
         return profile_name;
+    }
+
+    /// <summary>
+    /// The pre-D6 name (no connection segment) of a grant assigned before 2026-12-26 — the
+    /// first-auth read-back falls back to it when the <c>-u{n}</c> name finds no row.
+    /// </summary>
+    public static string LegacyProfileNameOf(int? days, long? traffic, int? rate, int? burst, bool first_auth)
+    {
+        return "profile" + ProfileNameOf(days, traffic, rate, burst, first_auth, 0)["profile-u0".Length..];
+    }
+
+    /// <summary>
+    /// Docs/50 D6: the profile's <c>override-shared-users</c> — the grant's count, or the
+    /// RouterOS unlimited literal for a NULL count.
+    /// </summary>
+    public static string OverrideSharedUsersOf(int? connections)
+    {
+        return connections?.ToString() ?? UnlimitedSharedUsers;
+    }
+
+    /// <summary>RouterOS spells an unlimited shared-users count as the largest 32-bit value.</summary>
+    public const string UnlimitedSharedUsers = "4294967295";
+
+    /// <summary>
+    /// Removes the user's assignment of one profile (Docs/50 D8, 2026-12-26): a grant the panel
+    /// shows ended must stop answering on the router — required on versions where a first-auth
+    /// profile never leaves <c>waiting</c>. Answers how many rows were removed.
+    /// </summary>
+    public static int RemoveUserProfile(this ITikConnection connection, string username, string profile_name)
+    {
+        var rows = connection.LoadList<UserProfileModel>(
+            TikParam.Equal<UserProfileModel>(nameof(UserProfileModel.Username), username),
+            TikParam.Equal<UserProfileModel>(nameof(UserProfileModel.Profile), profile_name))?.ToList() ?? [];
+
+        foreach (var row in rows)
+        {
+            connection.Delete(row);
+        }
+
+        return rows.Count;
     }
 
     /// <summary>

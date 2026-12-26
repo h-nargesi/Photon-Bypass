@@ -14,6 +14,7 @@ using PhotonBypass.Domain.Plan;
 using PhotonBypass.Domain.Plan.Business;
 using PhotonBypass.Domain.Plan.Entity;
 using PhotonBypass.Domain.Plan.Model;
+using PhotonBypass.Domain.Plan.Timeline;
 using PhotonBypass.Domain.Static;
 using PhotonBypass.ErrorHandler;
 using PhotonBypass.Result;
@@ -40,6 +41,8 @@ class PlanApplication(
     Lazy<IXuiTrafficRebaseline> xui_traffic_rebalance,
     Lazy<IJobContext> job_context,
     Lazy<IEmailService> email_srv,
+    Lazy<IAccountEntitlementService> entitlement_srv,
+    Lazy<IGrantPushService> grant_push_srv,
     IGroupThreshold group_threshold,
     IOptions<ManagementOptions> options)
     : IPlanApplication
@@ -57,6 +60,10 @@ class PlanApplication(
     /// <summary>Docs/43 D9: the dashboard refresh could not read the account's usage.</summary>
     private const string UsageSyncFailureMessage =
         "به‌روزرسانی وضعیت مصرف در حال حاضر ممکن نیست؛ لطفاً بعداً تلاش کنید.";
+
+    /// <summary>Docs/50 D9: the sequential queue is full — the purchase is refused at issue (and re-checked at settlement).</summary>
+    private const string QueueCapMessage =
+        "صف پلن‌های این حساب پر است؛ ابتدا پلن‌های در صف مصرف شوند یا با پشتیبانی تماس بگیرید.";
 
     /// <summary>Rows of the renewal report (Docs/30 slice 4).</summary>
     private const int ReportRowLimit = 200;
@@ -78,6 +85,8 @@ class PlanApplication(
     private Lazy<ISelfServiceGuard> SelfServiceGuard { get; } = self_service_guard;
     private Lazy<IJobContext> JobContext { get; } = job_context;
     private Lazy<IEmailService> EmailSrv { get; } = email_srv;
+    private Lazy<IAccountEntitlementService> EntitlementSrv { get; } = entitlement_srv;
+    private Lazy<IGrantPushService> GrantPushSrv { get; } = grant_push_srv;
     private IOptions<ManagementOptions> Options { get; } = options;
     private IGroupThreshold GroupThreshold { get; } = group_threshold;
 
@@ -137,32 +146,78 @@ class PlanApplication(
         return ApiResult<PlanStateModel>.Success(await BuildPlanState(account_id));
     }
 
+    /// <summary>
+    /// Docs/50 phase 5 (D3): the dashboard describes the CURRENT grant — its own remaining
+    /// time and traffic, percents against the grant's own limits (always 0–100) — plus a
+    /// queue summary line when grants are queued behind it. Fresh through the timeline
+    /// engine, never the stacked view.
+    /// </summary>
     private async Task<PlanStateModel> BuildPlanState(int account_id)
     {
-        var state = await PlanRepo.Value.GetPlanState(account_id);
-
-        if (state != null)
-        {
-            var usage = await PlanUsageReader.Value.GetUsage(state);
-            state.TrafficUsed = usage.TrafficUsed;
-            state.TrafficLeft = usage.TrafficLeft;
-            state.LastConnectTime = usage.LastActiveTime;
-            state.ExpirationDate = usage.ExpirationDate;
-        }
+        var evaluation = await EntitlementSrv.Value.EvaluateAccount(account_id);
+        var current = evaluation.Current;
+        var now = DateTime.Now;
 
         Log.Information(
-            "[user: {0}] session state: (account:{1}, user-count:{2}, data-left:{3}, total-data:{4}, time-left:{5}-{6})",
-            JobContext.Value.Username, account_id, state?.SimultaneousUser,
-            state?.GetTrafficLeftInGig(), state?.GetTrafficLimitInGig(), state?.TimeLeft?.TotalDays,
-            state?.TimeLeft?.Hours);
+            "[user: {0}] session state: (account:{1}, grant:{2}, user-count:{3}, traffic-left:{4}, time-left:{5}, queue:{6})",
+            JobContext.Value.Username, account_id, current?.Id, current?.Connections,
+            current?.TrafficLeft, current?.EndAt is { } end ? (end - now).TotalDays : null,
+            evaluation.QueuedCount);
 
         return new PlanStateModel
         {
-            RemainsTitle = state?.GetRemainsTitle(),
-            SimultaneousUserCount = state?.SimultaneousUser,
-            RemainsTimePercent = (int?)state?.TimeLeftPercent,
-            RemainsTrafficPercent = (int?)state?.TrafficLeftPercent,
+            RemainsTitle = current is null ? null : GrantTitles.RemainsTitle(current, now),
+            SimultaneousUserCount = current?.Connections,
+            RemainsTimePercent = TimeLeftPercentOf(current, now),
+            RemainsTrafficPercent = TrafficLeftPercentOf(current),
+            QueueTitle = QueueTitleOf(evaluation),
         };
+    }
+
+    /// <summary>D3: the current grant's time percent (its own window).</summary>
+    private static int? TimeLeftPercentOf(GrantView? current, DateTime now)
+    {
+        return (int?)current?.TimeLeftPercent(now);
+    }
+
+    /// <summary>D3: the current grant's traffic percent (its own quota).</summary>
+    private static int? TrafficLeftPercentOf(GrantView? current)
+    {
+        return (int?)current?.TrafficLeftPercent();
+    }
+
+    /// <summary>
+    /// D3: the queue summary line — the queued grants' count, their total days and traffic,
+    /// and the whole queue's end as an upper bound («حداکثر تا …»). Null when nothing is
+    /// queued behind the current grant.
+    /// </summary>
+    private static string? QueueTitleOf(TimelineEvaluation evaluation)
+    {
+        if (evaluation.QueuedCount < 1)
+        {
+            return null;
+        }
+
+        var parts = new List<string> { $"{evaluation.QueuedCount} پلن در صف" };
+
+        if (evaluation.QueuedDays is { } days)
+        {
+            parts.Add($"{days} روز");
+        }
+
+        if (evaluation.QueuedTrafficBytes is { } traffic)
+        {
+            parts.Add($"{Math.Round(traffic / StaticValues.BytesInGigDouble)} گیگابایت");
+        }
+
+        var result = string.Join(" و ", parts);
+
+        if (evaluation.TailEndAt is { } tail_end)
+        {
+            result += $" — حداکثر تا {tail_end.ToPersianString()}";
+        }
+
+        return result;
     }
 
     public async Task<ApiResult<PlanInfoModel>> GetPlanInfo(int account_id)
@@ -250,22 +305,25 @@ class PlanApplication(
 
         if (account_id is int id)
         {
-            // Renewal's quote, exactly (Docs/34 D3): the live plan state feeds
-            // the calculator and the realm follows the stale re-pick rule.
+            // Renewal's quote, exactly (Docs/34 D3): the same gates the
+            // purchase applies and the realm follows the stale re-pick rule.
             // The payer is resolved exactly like the purchase (Docs/40 D3) so
             // an estimate never prices a purchase the renewal would refuse.
+            // Pricing itself never reads the plan state (Docs/50 D12).
             var account = await GetRenewableAccount(id);
             var owner = await GetOwner(account);
             _ = await PayingUser(actor, owner);
-            var (stale, _) = await LoadStaleness(account);
+            var evaluation = await EntitlementSrv.Value.EvaluateAccount(account.Id);
+            var (stale, _) = await LoadStaleness(account, evaluation);
+
+            // Docs/50 D9: the queue-cap refusal mirrors the purchase's
+            // (D8 lifted the pending-activation refusal — a purchase queues)
+            EnsureQueueCap(evaluation);
 
             var renewal_realm = await EffectiveRenewalRealm(account, realm_id, stale);
-            var state = await PlanRepo.Value.GetPlanState(account.Id);
-
-            EnsureNotPendingActivation(account, state);
 
             var quote = await PlanPurchase.Quote(actor, owner, renewal_realm, plan_id,
-                users, days, gigabytes, bandwidth, state);
+                users, days, gigabytes, bandwidth);
 
             await EnsurePlanSupportedByRealm(quote, renewal_realm);
 
@@ -294,7 +352,7 @@ class PlanApplication(
         await EnsureRealmSelectable(realm);
 
         var new_quote = await PlanPurchase.Quote(actor, owner_user, realm, plan_id,
-            users, days, gigabytes, bandwidth, state: null);
+            users, days, gigabytes, bandwidth);
 
         await EnsurePlanSupportedByRealm(new_quote, realm);
 
@@ -324,7 +382,9 @@ class PlanApplication(
 
         JobContext.Value.InjectJobContext(payer.Id, payer.Username, account.Username);
 
-        var (stale, _) = await LoadStaleness(account);
+        var evaluation = await EntitlementSrv.Value.EvaluateAccount(account.Id);
+
+        var (stale, _) = await LoadStaleness(account, evaluation);
 
         if (stale && realm_id == null)
         {
@@ -332,16 +392,16 @@ class PlanApplication(
                 $"Realm re-selection is required for a stale account (Docs/22 D6): account-id={account.Id}, user={account.Username}");
         }
 
-        var state = await PlanRepo.Value.GetPlanState(account.Id);
-
-        // Docs/39 D5: a pending first-auth activation is refused before the
-        // invoice exists — the settlement guard is the defensive twin
-        EnsureNotPendingActivation(account, state);
+        // Docs/50 D9: the queue cap is refused before the invoice exists — the
+        // settlement guard is the defensive twin. Docs/50 D8 lifted the
+        // pending-activation refusal (Docs/39 D5): a purchase on a pending
+        // activation queues behind it.
+        EnsureQueueCap(evaluation);
 
         var realm = await EffectiveRenewalRealm(account, realm_id, stale);
 
         var quote = await PlanPurchase.Quote(actor, owner, realm, plan_id,
-            count, days, gigabytes, bandwidth, state);
+            count, days, gigabytes, bandwidth);
 
         await EnsurePlanSupportedByRealm(quote, realm);
 
@@ -399,7 +459,7 @@ class PlanApplication(
 
         await EnsureRealmSelectable(realm_id);
 
-        var quote = await PlanPurchase.Quote(actor, owner, realm_id, plan_id, count, days, gigabytes, bandwidth, state: null);
+        var quote = await PlanPurchase.Quote(actor, owner, realm_id, plan_id, count, days, gigabytes, bandwidth);
 
         await EnsurePlanSupportedByRealm(quote, realm_id);
 
@@ -539,6 +599,11 @@ class PlanApplication(
             SimultaneousUser = limits.Users,
             WalletCredit = payment_id,
             FirstAuth = limits.StartsOnFirstAuth,
+            // Docs/50 D8: the deadline days ride the row — a queued first-auth grant's
+            // deadline counts from the moment it actually reaches the head
+            ActivationDeadlineDays = limits.StartsOnFirstAuth ? limits.ActivationDeadlineDays : null,
+            // Docs/50 D1: the first grant of a new account is born the head
+            State = RenewalState.Active,
         };
 
         EnsureFirstAuthLimits(limits);
@@ -546,12 +611,11 @@ class PlanApplication(
         // first plan of the account: expiry starts now, the quota is its own share;
         // Docs/39 D1: a first-auth plan starts as the activation deadline instead —
         // the real expiry is corrected once from the router's end-time
+        // Docs/39 D1: a first-auth plan stores its activation deadline; an ordinary grant's
+        // window derives from its start + days (no merged projection since 2026-12-26)
         renewal.ExpirationDate = renewal.FirstAuth
             ? DateTime.Now.AddDays(limits.ActivationDeadlineDays!.Value)
-            : renewal.TimeLimitInDays.HasValue
-                ? DateTime.Now.AddDays(renewal.TimeLimitInDays.Value)
-                : null;
-        renewal.CumulativeTrafficLeft = renewal.TrafficLimit;
+            : null;
 
         // the price was fixed when the invoice was issued (Docs/29): the
         // settlement never quotes again
@@ -593,9 +657,14 @@ class PlanApplication(
             renewal.VpnAccountId = account.Id;
             renewal.WalletDebit = wallet_debit.Id;
 
+            // Docs/50 phase 7: the first grant of a new account is its head — its usage
+            // offset is the account's cumulative usage (normally zero)
+            renewal.UsageAtStart = (await PlanUsageReader.Value.GetUsage(account.Id))?.TrafficUsed ?? 0;
+
             await RenewalRepo.Value.Save(renewal);
 
-            await AccountRadiusSrv.Value.SyncUserAndActive(account, renewal);
+            // Docs/50 D8: the push rule — the head is pushed and stamped AppliedAt
+            await GrantPushSrv.Value.PushEligible(account);
 
             await PanelUserRepo.Value.DbContext.CommitAsync();
         }
@@ -673,9 +742,7 @@ class PlanApplication(
         // sync that cannot be made stops the settlement before anything is written
         await EnsureFreshTrafficForSettlement(account);
 
-        var current_state = await PlanRepo.Value.GetPlanState(account.Id);
-
-        // Docs/46 D1: the traffic-remaining input of the stacking comes from the
+        // Docs/46 D1: the traffic-remaining input of the evaluation comes from the
         // per-data-plane decision source (IPlanUsageReader — the renewal columns
         // for x-ui after the settlement's fresh sync), never from the view alone:
         // a migrated renewal can carry a seeded TrafficUsed the view's TrafficData
@@ -683,9 +750,15 @@ class PlanApplication(
         // truth is the view (User Manager / RadiusDesk).
         var usage = await PlanUsageReader.Value.GetUsage(account.Id);
 
-        // Docs/39 D5, defensive: the issue-time refusal keeps a pending
-        // activation out of the invoice; this guard covers one that slipped past
-        EnsureNotPendingActivation(account, current_state);
+        // Docs/50 phase 5: the sequential timeline of the account decides the
+        // append — a purchase behind an unconsumed grant (a pending first-auth
+        // head included, D8) is QUEUED, one on a spent timeline becomes the head
+        var timeline_rows = await RenewalRepo.Value.GetTimelineByAccount(account.Id);
+        var evaluation = PlanTimeline.Evaluate(AccountEntitlementService.MapFacts(timeline_rows, usage), DateTime.Now);
+
+        // the queue cap is re-checked defensively — the queue may have grown
+        // since the invoice was issued (D9)
+        EnsureQueueCap(evaluation);
 
         var renew = new RenewalEntity
         {
@@ -697,11 +770,36 @@ class PlanApplication(
             SimultaneousUser = limits.Users,
             WalletCredit = payment_id,
             FirstAuth = limits.StartsOnFirstAuth,
+            // Docs/50 D8: the deadline days ride the row — a queued first-auth grant's
+            // deadline counts from the moment it actually reaches the head
+            ActivationDeadlineDays = limits.StartsOnFirstAuth ? limits.ActivationDeadlineDays : null,
+            State = evaluation.HasUsableGrant ? RenewalState.Queued : RenewalState.Active,
         };
 
         EnsureFirstAuthLimits(limits);
 
-        var (stale, _) = await LoadStaleness(account);
+        // the new grant's own fact, appended behind the timeline (D1): the
+        // projection answers come from the evaluation WITH the appended row
+        var now = DateTime.Now;
+        var head_end = evaluation.Current?.EndAt;
+        DateTime? fa_deadline = renew.FirstAuth
+            ? LaterOf(now, head_end).AddDays(limits.ActivationDeadlineDays!.Value)
+            : null;
+
+        // Docs/50 phase 7 (2026-12-26): the merged projection is retired — the push paths
+        // read the current grant itself. ExpirationDate keeps one meaning on a sequential
+        // row: a first-auth grant's activation deadline (Docs/39 D1, amended D8 — counted
+        // from the head's actual end while queued), corrected to the real expiry once the
+        // activation is observed. An ordinary grant's window derives from its start + days.
+        renew.ExpirationDate = fa_deadline;
+
+        // a grant that becomes the head at once starts counting usage from now
+        if (renew.State == RenewalState.Active)
+        {
+            renew.UsageAtStart = usage?.TrafficUsed ?? 0;
+        }
+
+        var (stale, _) = await LoadStaleness(account, evaluation);
 
         if (stale && realm_id == null)
         {
@@ -712,36 +810,6 @@ class PlanApplication(
         if (stale && realm_id.HasValue)
         {
             await EnsureRealmSelectable(realm_id.Value);
-        }
-
-        if (current_state != null)
-        {
-            // D16 (Docs/17): stacked plan state — both values are computed once,
-            // right here, and stored on the renewal; the x-ui push and the usage
-            // reader only read them. Expiry stacks on the still-running plan, the
-            // traffic quota on the cumulative remaining — read from the decision
-            // source (Docs/46 D1), the view only as the non-x-ui fallback; NULL
-            // means "no limit" on either axis.
-            // Docs/39 D1: a first-auth plan stacks the activation deadline
-            // instead — the real expiry is corrected once from the router's
-            // end-time after the first authentication.
-            renew.ExpirationDate = renew.FirstAuth
-                ? LaterOf(DateTime.Now, current_state.ExpirationDate).AddDays(limits.ActivationDeadlineDays!.Value)
-                : renew.TimeLimitInDays.HasValue
-                    ? LaterOf(DateTime.Now, current_state.ExpirationDate).AddDays(renew.TimeLimitInDays.Value)
-                    : null;
-            renew.CumulativeTrafficLeft = StackRemainingTraffic(current_state, usage?.TrafficLeft, renew.TrafficLimit);
-        }
-        else
-        {
-            // the first plan of an account that predates the split or lost its
-            // plan rows: treat like a fresh purchase
-            renew.ExpirationDate = renew.FirstAuth
-                ? DateTime.Now.AddDays(limits.ActivationDeadlineDays!.Value)
-                : renew.TimeLimitInDays.HasValue
-                    ? DateTime.Now.AddDays(renew.TimeLimitInDays.Value)
-                    : null;
-            renew.CumulativeTrafficLeft = renew.TrafficLimit;
         }
 
         // the price was fixed when the invoice was issued (Docs/29): the
@@ -759,14 +827,14 @@ class PlanApplication(
 [user: {0}] Plan current state:
     account=(user:{11}, balance:{9})
     purchase=(taget:{1}, connections:{2}, days:{3}, gigabytes:{4}, bandwidth:{12}, estimate:{10})
-    current=(count:{5}, left-days:{6}, left-hours:{7}, left-gigabytes:{8})
+    current=(grant:{5}, left-days:{6}, left-gigabytes:{8}, queue:{13})
 ",
             JobContext.Value.Username,
             account.Username, limits.Users, limits.Days, limits.TrafficBytes / StaticValues.BytesInGigLong,
-            current_state?.SimultaneousUser, current_state?.TimeLeft?.TotalDays, current_state?.TimeLeft?.Hours,
-            current_state?.GetTrafficLeftInGig(),
+            evaluation.Current?.Id, evaluation.Current?.EndAt is { } current_end ? (current_end - now).TotalDays : null,
+            evaluation.Current?.TrafficLeft is { } current_left ? current_left / StaticValues.BytesInGigDouble : null,
             balance, estimate,
-            payer.Username, limits.Bandwidth);
+            payer.Username, limits.Bandwidth, evaluation.QueuedCount);
 
         await VpnAccountRepo.Value.DbContext.BeginTransactionAsync();
 
@@ -816,13 +884,18 @@ class PlanApplication(
 
             if (stale && realm_id is int new_realm)
             {
-                // D6: username and stacked state migrate to the user-chosen realm
+                // D6: username and the current grant migrate to the user-chosen realm; the
+                // migrated grant counts as applied on the new realm
                 await AccountRadiusSrv.Value.MigrateUserRealm(account, new_realm, renew);
                 await VpnAccountRepo.Value.Save(account);
+                await RenewalRepo.Value.MarkApplied(renew.Id, DateTime.Now);
             }
             else
             {
-                await AccountRadiusSrv.Value.SyncUserAndActive(account, renew);
+                // Docs/50 D8 (2026-12-26): the push rule — a queued ordinary grant is not
+                // pushed; the head, and a first-auth grant whose predecessors are all
+                // applied, are pushed and stamped AppliedAt
+                await GrantPushSrv.Value.PushEligible(account);
             }
 
             await VpnAccountRepo.Value.DbContext.CommitAsync();
@@ -878,14 +951,18 @@ class PlanApplication(
         try
         {
             // compare the plans, not the request: an unlimited new plan has no
-            // connection count and never closes the user's sessions
-            if (ShrankConnections(current_state?.SimultaneousUser, renew.SimultaneousUser))
+            // connection count and never closes the user's sessions. A QUEUED
+            // grant's count applies when it runs (Docs/50 D6), so only a grant
+            // that became the head shrinks the live count — against the head
+            // it replaced (the timeline's first segment, ended or active)
+            if (renew.State != RenewalState.Queued &&
+                ShrankConnections(evaluation.Segments.FirstOrDefault()?.Connections, renew.SimultaneousUser))
             {
                 Log.Information("""
                                 [user: {0}] Plan renewal change user count: (closing connections)
                                     change=(taget:{1}, user-count:{2}, to:{3})
                                 """,
-                    JobContext.Value.Username, account.Username, current_state!.SimultaneousUser, renew.SimultaneousUser);
+                    JobContext.Value.Username, account.Username, evaluation.Segments.FirstOrDefault()?.Connections, renew.SimultaneousUser);
 
                 await SessionRadiusSrv.Value.CloseConnectionByUsername(account.RealmId, account.Username);
             }
@@ -981,18 +1058,35 @@ class PlanApplication(
     }
 
     /// <summary>
-    /// Docs/39 D5: a renewal (or its estimate) is refused while the account's
-    /// latest first-auth plan is still waiting for its activation — that plan
-    /// has not started, so stacking onto it is meaningless.
+    /// Docs/50 D9: the queue cap — a purchase that would queue more grants than
+    /// <c>ManagementOptions:MaxQueuedGrants</c> is refused with a friendly message
+    /// (cancel-and-rebuy, D5, or consuming the queue stays the way to change it).
+    /// Checked at issue time and re-checked defensively at settlement.
     /// </summary>
-    private static void EnsureNotPendingActivation(VpnAccountEntity account, PlanStateEntity? state)
+    private void EnsureQueueCap(TimelineEvaluation evaluation)
     {
-        if (state is { FirstAuth: true, ActivationDate: null })
+        if (evaluation.QueuedCount >= Options.Value.MaxQueuedGrants)
         {
-            throw new UserException("پلن شما هنوز شروع نشده؛ ابتدا اتصال برقرار کنید!",
-                $"Renewal refused while the first-auth activation is pending (Docs/39 D5): account-id={account.Id}, user={account.Username}");
+            throw new UserException(QueueCapMessage,
+                $"The sequential queue is full (Docs/50 D9): queued={evaluation.QueuedCount}, cap={Options.Value.MaxQueuedGrants}");
         }
     }
+
+    /// <summary>
+    /// The pending grant's own fact (Docs/50 D1): its own limits, a first-auth deadline
+    /// counted from the head's actual end while queued (D8), and no usage yet.
+    /// </summary>
+    private static PlanGrantFacts NewGrantFacts(RenewalEntity renew, DateTime? fa_deadline) => new()
+    {
+        Id = renew.Id,
+        Created = renew.Created,
+        Days = renew.TimeLimitInDays,
+        TrafficBytes = renew.TrafficLimit,
+        Connections = renew.SimultaneousUser,
+        Bandwidth = renew.RateLimitInMeg,
+        FirstAuth = renew.FirstAuth,
+        DeadlineAt = fa_deadline,
+    };
 
     /// <summary>
     /// Docs/39 D11: the quote snapshot must be complete for a first-auth
@@ -1028,19 +1122,28 @@ class PlanApplication(
     }
 
     /// <summary>
-    /// D6 staleness probe: recorded activity older than
-    /// <see cref="ManagementOptions.RealmReassignInactivityDays"/> days. No
-    /// recorded activity is NOT stale — a freshly purchased account must renew
-    /// without a realm re-pick (the radius-side abandonment sweep, not this
-    /// gate, owns never-used accounts).
+    /// D6 staleness probe, amended by Docs/50 D10: the realm re-pick is required only when
+    /// the account is inactive for <see cref="ManagementOptions.RealmReassignInactivityDays"/>
+    /// days AND has no unconsumed grant — a remainder never has to move between realms. No
+    /// recorded activity is NOT stale — a freshly purchased account must renew without a
+    /// realm re-pick (the radius-side abandonment sweep, not this gate, owns never-used
+    /// accounts).
     /// </summary>
     private async Task<(bool Stale, DateTime? LastActivity)> LoadStaleness(VpnAccountEntity account)
+    {
+        return await LoadStaleness(account, await EntitlementSrv.Value.EvaluateAccount(account.Id));
+    }
+
+    private async Task<(bool Stale, DateTime? LastActivity)> LoadStaleness(
+        VpnAccountEntity account, TimelineEvaluation evaluation)
     {
         var current_usage = await PlanUsageReader.Value.GetUsage(account.Id);
         var current_state = await PlanRepo.Value.GetPlanState(account.Id);
         var last_activity = current_usage?.LastActiveTime ?? current_state?.LastConnectTime;
 
-        return (last_activity < DateTime.Now.AddDays(-Options.Value.RealmReassignInactivityDays), last_activity);
+        var inactive = last_activity < DateTime.Now.AddDays(-Options.Value.RealmReassignInactivityDays);
+
+        return (inactive && !evaluation.HasUsableGrant, last_activity);
     }
 
     /// <summary>
@@ -1350,34 +1453,5 @@ class PlanApplication(
     private static DateTime LaterOf(DateTime now, DateTime? current_expiry)
     {
         return current_expiry.HasValue && current_expiry.Value > now ? current_expiry.Value : now;
-    }
-
-    /// <summary>
-    /// D16 (Docs/17), amended by Docs/46 D1: the traffic quota carried into the
-    /// new renewal — the cumulative remaining of the current plan, read from the
-    /// decision source (<paramref name="usage_remaining"/> — the renewal columns
-    /// for x-ui, the view for the other data planes; a NULL there on a limited
-    /// band means "no usage recorded yet", i.e. the full quota) plus this
-    /// renewal's share, clamped at zero for overdrawn plans. A NULL previous
-    /// remaining means an unlimited current plan, so the stack is unlimited; an
-    /// account with no plan at all starts from its own share.
-    /// </summary>
-    private static long? StackRemainingTraffic(PlanStateEntity? current_state, long? usage_remaining, long? new_share)
-    {
-        if (current_state == null)
-        {
-            return new_share;
-        }
-
-        var has_current_plan = current_state.TrafficLimit.HasValue || current_state.TimeLimitInDays.HasValue;
-
-        if (!has_current_plan)
-        {
-            return new_share;
-        }
-
-        var remaining = usage_remaining ?? current_state.TrafficLeft ?? current_state.TrafficLimit;
-
-        return remaining.HasValue ? Math.Max(0, remaining.Value) + new_share : null;
     }
 }

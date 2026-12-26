@@ -43,6 +43,10 @@ public class SettlementRollbackTest : UnitLevelServiceInitializer
 
         job_context.InjectJobContext(2, "User2", "User2");
 
+        // the push only runs for a grant that becomes the head (Docs/50 D8): end the current plan first
+        foreach (var row in scope.ServiceProvider.GetRequiredService<RenewalRepositoryMoq>().Data.Where(r => r.VpnAccountId is 2 or 3)) row.ExpirationDate = DateTime.Now.AddDays(-1);
+        foreach (var id in new[] { 2, 3 }) if (scope.ServiceProvider.GetRequiredService<PlanStateRepositoryMoq>().Data.TryGetValue(id, out var view)) view.ExpirationDate = DateTime.Now.AddDays(-1);
+
         var renewals_before = renewal_moq.Data.Count;
 
         var code = (await billing_app.IssuePlanInvoice(230, "User2t|2u|120d|75g", "پلن تست")).Data!.Value;
@@ -109,6 +113,10 @@ public class SettlementRollbackPayerSeparationTest : UnitLevelServiceInitializer
         // invoice owned by account 2, plan applied to target User3
         job_context.InjectJobContext(2, "User2", "User2");
 
+        // the push only runs for a grant that becomes the head (Docs/50 D8): end the current plan first
+        foreach (var row in scope.ServiceProvider.GetRequiredService<RenewalRepositoryMoq>().Data.Where(r => r.VpnAccountId is 2 or 3)) row.ExpirationDate = DateTime.Now.AddDays(-1);
+        foreach (var id in new[] { 2, 3 }) if (scope.ServiceProvider.GetRequiredService<PlanStateRepositoryMoq>().Data.TryGetValue(id, out var view)) view.ExpirationDate = DateTime.Now.AddDays(-1);
+
         var renewals_before = renewal_moq.Data.Count;
 
         var code = (await billing_app.IssuePlanInvoice(230, "User3t|2u|120d|75g|1r", "پلن تست")).Data!.Value;
@@ -168,6 +176,10 @@ public class SettlementRollbackCompensationFailureTest : UnitLevelServiceInitial
         var invoice_moq = scope.ServiceProvider.GetRequiredService<InvoiceRepositoryMoq>();
 
         job_context.InjectJobContext(2, "User2", "User2");
+
+        // the push only runs for a grant that becomes the head (Docs/50 D8): end the current plan first
+        foreach (var row in scope.ServiceProvider.GetRequiredService<RenewalRepositoryMoq>().Data.Where(r => r.VpnAccountId is 2 or 3)) row.ExpirationDate = DateTime.Now.AddDays(-1);
+        foreach (var id in new[] { 2, 3 }) if (scope.ServiceProvider.GetRequiredService<PlanStateRepositoryMoq>().Data.TryGetValue(id, out var view)) view.ExpirationDate = DateTime.Now.AddDays(-1);
 
         var code = (await billing_app.IssuePlanInvoice(230, "User2t|2u|120d|75g", "پلن تست")).Data!.Value;
 

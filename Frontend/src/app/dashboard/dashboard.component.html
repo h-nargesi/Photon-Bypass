@@ -42,6 +42,11 @@
                         <ng-container *ngIf="hasOperableAccount">
                             <c-progress class="mt-3 mb-0" thin white [value]="plan_info?.remainsTimePercent ?? 0" />
                             <c-progress class="mt-3 mb-0" thin white [value]="plan_info?.remainsTrafficPercent ?? 0" />
+                            <!-- Docs/50 D3: the queue summary line — the grants queued
+                                 behind the current grant, their total and the upper-bound end -->
+                            <div *ngIf="plan_info?.queueTitle" class="small text-white-50 mt-2">
+                                {{ plan_info.queueTitle }}
+                            </div>
                             <button cButton routerLink="/renewal" color="dark" class="mt-3" *ngIf="plan_info && offersRenewal">
                                 {{ "dashboard.balance.renewal" | translate }}
                             </button>

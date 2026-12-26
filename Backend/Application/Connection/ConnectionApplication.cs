@@ -1,4 +1,5 @@
 ﻿using PhotonBypass.Application.Connection.Model;
+using PhotonBypass.Application.Plan;
 using PhotonBypass.Domain;
 using PhotonBypass.Domain.Account;
 using PhotonBypass.Domain.Account.Entity;
@@ -13,7 +14,7 @@ namespace PhotonBypass.Application.Connection;
 
 class ConnectionApplication(
     Lazy<IVpnAccountRepository> vpn_account_repo,
-    Lazy<IPlanStateRepository> plan_state_repo,
+    Lazy<IAccountEntitlementService> entitlement_srv,
     ISessionRadiusSyncService session_radius_srv,
     IServerRepository server_repo,
     Lazy<IHistoryRepository> history_repo,
@@ -21,7 +22,7 @@ class ConnectionApplication(
     : IConnectionApplication
 {
     private Lazy<IVpnAccountRepository> VpnAccountRepo { get; } = vpn_account_repo;
-    private Lazy<IPlanStateRepository> PlanStateRepo { get; } = plan_state_repo;
+    private Lazy<IAccountEntitlementService> EntitlementSrv { get; } = entitlement_srv;
     private ISessionRadiusSyncService SessionRadiusSrv { get; } = session_radius_srv;
     private IServerRepository ServerRepo { get; } = server_repo;
     private Lazy<IHistoryRepository> HistoryRepo { get; } = history_repo;
@@ -97,9 +98,9 @@ class ConnectionApplication(
     /// <summary>Live-session listing requires an active plan (Docs/08 contract).</summary>
     private async Task EnsureActivePlan(VpnAccountEntity account)
     {
-        var plan = await PlanStateRepo.Value.GetPlanState(account.Id);
-
-        if (plan == null)
+        // Docs/50 phase 5: a usable current grant — the timeline engine decides,
+        // never the view row
+        if (!(await EntitlementSrv.Value.EvaluateAccount(account.Id)).HasUsableGrant)
         {
             throw new UserException("در حال حاضر هیچ پلنی برای این کاربر فعال نیست!",
                 $"There is not ant plan for user {account.Username}");

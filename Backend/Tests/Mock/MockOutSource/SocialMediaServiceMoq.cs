@@ -14,6 +14,9 @@ public class SocialMediaServiceMoq : Mock<ISocialMediaService>, IUnitLevelServic
 
     public event Action<PanelUserEntity>? OnFinishServiceAlert;
 
+    /// <summary>Docs/50 D13: the next-grant notice (the account, the VPN username, the plan title).</summary>
+    public event Action<PanelUserEntity, string, string>? OnNextGrantStarted;
+
     public event Action<PanelUserEntity>? OnInvalidPasswordAlert;
 
     public event Action<PanelUserEntity>? OnNewUserRegistrationAlert;
@@ -50,6 +53,11 @@ public class SocialMediaServiceMoq : Mock<ISocialMediaService>, IUnitLevelServic
 
         Setup(service => service.FinishServiceAlert(It.IsAny<PanelUserEntity>(), It.IsAny<string>(), It.IsAny<string>()))
             .Callback<PanelUserEntity, string, string>((account, _, _) => OnFinishServiceAlert?.Invoke(account))
+            .Returns(Task.CompletedTask);
+
+        Setup(service => service.NextGrantStarted(It.IsAny<PanelUserEntity>(), It.IsAny<string>(), It.IsAny<string>()))
+            .Callback<PanelUserEntity, string, string>((account, vpn_username, plan_title) =>
+                OnNextGrantStarted?.Invoke(account, vpn_username, plan_title))
             .Returns(Task.CompletedTask);
 
         Setup(service => service.InvalidPasswordAlert(It.IsAny<PanelUserEntity>()))

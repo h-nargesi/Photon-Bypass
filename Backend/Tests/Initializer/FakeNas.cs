@@ -27,7 +27,21 @@ internal sealed record NasAccounting(long InputOctets, long OutputOctets, uint S
 /// the secret the request was signed with, and the same for its <c>Message-Authenticator</c>
 /// (null: none sent).
 /// </summary>
-internal sealed record RadiusReply(int Code, IPAddress Address, int Port, TimeSpan RoundTrip, bool AuthenticatorValid, bool? MessageAuthenticatorValid);
+internal sealed record RadiusReply(int Code, IPAddress Address, int Port, TimeSpan RoundTrip, bool AuthenticatorValid, bool? MessageAuthenticatorValid,
+    IReadOnlyList<RadiusAttribute> Attributes);
+
+/// <summary>
+/// One attribute of a RADIUS answer (Docs/50 D8 probe): the type and the raw value. A probe
+/// reads <see cref="Describe"/> to learn which profile's limits the router applied — a
+/// four-byte value prints as a number (Session-Timeout and the like), anything else as text.
+/// </summary>
+internal sealed record RadiusAttribute(byte Type, byte[] Value)
+{
+    public string Describe()
+    {
+        return Value.Length == 4 ? $"{Type}={BinaryPrimitives.ReadUInt32BigEndian(Value)}" : $"{Type}={Encoding.UTF8.GetString(Value)}";
+    }
+}
 
 /// <summary>
 /// A minimal RADIUS client (RFC 2865/2866/2869) standing in for the NAS of a User
@@ -311,7 +325,22 @@ internal sealed class FakeNas(IPAddress nasAddress, string sharedSecret) : IDisp
                 HMACMD5.HashData(secret, signed), datagram.Slice(message_authenticator, AuthenticatorLength));
         }
 
-        return new RadiusReply(datagram[0], sender.Address, sender.Port, TimeSpan.Zero, authenticator_valid, message_authenticator_valid);
+        var attributes = new List<RadiusAttribute>();
+
+        for (var offset = HeaderLength; offset + AttributeHeaderLength <= length;)
+        {
+            var attribute_length = datagram[offset + 1];
+
+            if (attribute_length < AttributeHeaderLength || offset + attribute_length > length) break;
+
+            attributes.Add(new RadiusAttribute(datagram[offset], datagram.Slice(offset + AttributeHeaderLength,
+                attribute_length - AttributeHeaderLength).ToArray()));
+
+            offset += attribute_length;
+        }
+
+        return new RadiusReply(datagram[0], sender.Address, sender.Port, TimeSpan.Zero, authenticator_valid,
+            message_authenticator_valid, attributes);
     }
 
     // Offset of an attribute's value inside a datagram, or -1

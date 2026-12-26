@@ -256,7 +256,7 @@ public class PayerSeparationTest(ProgramLevelInitializer.Factory factory) : Http
 
         await NewAccount(username: null, realm_id: 1, users: 1, days: 120, gigs: 50);
 
-        // Docs/44 (root TODO:28): the admin's on-behalf first purchase — an
+        // Docs/44 (Archive/todo-done.md — «دسترسی ساختن اکانت جدید باید روی actor بررسی شود»): the admin's on-behalf first purchase — an
         // ownerless dependent pays from its own wallet (Docs/40 D3) and the
         // settled VPN account belongs to the target
         var target = "dep_target09";

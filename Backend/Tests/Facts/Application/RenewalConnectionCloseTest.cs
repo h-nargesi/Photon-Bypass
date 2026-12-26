@@ -73,8 +73,25 @@ public class RenewalConnectionCloseTest : UnitLevelServiceInitializer
                 RealmId = 1,
                 TrafficLimit = 25 * StaticValues.BytesInGigLong,
                 TimeLimitInDays = 30,
-                ExpirationDate = DateTime.Now.AddDays(20),
+                // Docs/50 D6: a QUEUED grant's connection count applies when it
+                // runs — the closing test needs the new grant to become the head,
+                // so the timeline's current grant has already ended
+                ExpirationDate = DateTime.Now.AddDays(-5),
             });
+
+        provider.GetRequiredService<RenewalRepositoryMoq>()
+            .Setup(repo => repo.GetTimelineByAccount(2))
+            .ReturnsAsync([new RenewalEntity
+            {
+                Id = 900,
+                VpnAccountId = 2,
+                SimultaneousUser = current_users,
+                TimeLimitInDays = 30,
+                TrafficLimit = 25 * StaticValues.BytesInGigLong,
+                ExpirationDate = DateTime.Now.AddDays(-5),
+                WalletDebit = 90001,
+                Created = DateTime.Now.AddDays(-35),
+            }]);
 
         provider.GetRequiredService<IJobContext>().InjectJobContext(2, Target, Target);
 

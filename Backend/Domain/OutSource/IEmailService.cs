@@ -10,6 +10,9 @@ public interface IEmailService
 
     Task FinishServiceAlert(string fullname, string username, string email, string type, string left);
 
+    /// <summary>Docs/50 D13: a queued grant of the account started — the email twin of the social notice.</summary>
+    Task NextGrantStarted(string fullname, string username, string email, string plan_title);
+
     Task SendWelcomeEmail(string fullname, string email, string username);
 
     Task SendRenewalSuccessEmail(string fullname, string email, string plan_title, int price, string expiration);

@@ -32,6 +32,14 @@
 
 *گزینه‌ی ردشده:* جدول `ClientCounterState` با کلید AccountId×ServerId — مقاوم‌تر برای گذار پنجره‌ای بین سرورها، اما over-engineering برای محصولی که هنوز منتشر نشده.
 
+> **Amended by [Docs/50](50-sequential-renewal.md) phase 6 (2026-12-24).** The rejected option was the right long-term home once server moves and the migration cohort arrived.
+> The anchor (`LastSeenCounter`) and the poll time (`LastPollTime`) now live on **`DataPlaneBinding`** — one row per account (`UNIQUE(AccountId)`; a realm move re-bases the anchor through the server-change path, so no AccountId×ServerId key is needed).
+> `XuiTrafficAccounting.Compute` takes the anchor and the poll time as parameters; `XuiTrafficSync` reads and writes them on the binding, in the same transaction as the traffic rows and the renewal's usage columns.
+> `AccountRadiusSyncXuiService.SyncUserAndActive` re-bases the binding on a push; `PlanUsageReader` reads the binding for the "authoritative renewal columns" signal.
+> The D11 anchor phase of `DataPlaneBinding.sql` copies each account's latest renewal anchor, idempotently.
+> Across the deploy window of that copy `XuiTrafficAccounting.AnchorOf` rules which source governs a poll: a renewal the previous release polled after the copy is the fresher truth, and a purchase it settled after the binding's last poll voids the anchor (its push reset the counter).
+> The two `Renewal` columns are one-release leftovers: read only through that rule until the copy has run on production, then dropped (root `TODO.md`).
+
 ### D7 — ردیف صفر ✅
 
 روزی یک ردیف برای هر کلاینت فعالِ pollشده حتی وقتی شمارنده تغییر نکرده (مدرک liveness + تشخیص گپ). SessionId مصنوعی باید زیر `UK_TrafficData_NasId_SessionId` یکتا بماند، از جمله تمدید وسط روز (دو ردیف همان روز، دو باند متفاوت): `xui:{accountId}:{renewalId}:{yyyyMMdd}`. **پیامد (اجرا شد):** ستون `SessionId` از `VARCHAR(8)` به `VARCHAR(64)` widening شد (اکنون داخل `TrafficData.sql`) و `LastConnectTime` ویو فقط از ردیف‌های با ترافیک مثبت پیش می‌رود (وگرنه منطق رهاشدگی می‌شکست — پچ `TotalPlanState.sql`).
@@ -88,6 +96,8 @@ reset در تمدید = بخشی از پروتکل enforcement (D13)، نه به
 هر realm دقیقاً **یک مرجع متمرکز مدیریت کاربر** دارد؛ دیتاپلین‌های اضافی فقط در صورتی مجازند که از همان مرجع تغذیه شوند (نمونه‌ی مجاز آینده: v2ray از RADIUS همان realm). تا آن زمان **realm مخلوط پشتیبانی نمی‌شود** و گارد fail-loud چرخش credential (2026-10-16، §3) سر جایش می‌ماند؛ بند ۴ §۵ به همین تصمیم ارجاع دارد. پیاده‌سازی تغذیه‌ی v2ray از RADIUS خارج از دامنه‌ی این سند است.
 
 ### D16 — انباشته واقعی پلن‌ها در x-ui ✅ (تأیید مالک 2026-10-۱۸؛ اصلاح D13/D14)
+
+> **Amended by [Docs/50](50-sequential-renewal.md) D1/D2/D7/D10 (implemented through 2026-12-26):** the merged stacking is replaced by sequential grants (a grant ends on its first exhausted axis, the other axis is forfeited). Since the 2026-12-26 amendment of D7, x-ui receives the **current grant only** and the client counter is **never reset**: the push sets `total = live counter + the grant's remaining traffic`, overrides `expiryTime` with the grant's own end and sets `limitIp` from the grant; the transition runs in the 300-second collector. The reset-at-renewal protocol of D12/D13 and the stacked `CumulativeTrafficLeft` push of D16 are retired. Item 3 (moving the remainder on a realm switch) is obsolete because the re-pick happens only when nothing is left.
 
 مشکل بند ۳ §۵ (stack شدن renewalها در برابر reset هر بار — سهمیه‌ی مصرف‌شده با هر تمدید دوباره بخشیده می‌شد) برای x-ui بسته شد:
 

@@ -19,7 +19,10 @@ public class PlanPurchaseTest : UnitLevelServiceInitializer
 
     private const int FirstAuthPlanId = 3;
 
-    /// <summary>A calculator that leaves days unlimited — the fa contract break (Docs/39 D11).</summary>
+    private const int UnlimitedPlanId = 4;
+
+    /// <summary>A calculator that leaves days unlimited — the fa contract break (Docs/39 D11).
+    /// Traffic stays set so the fully-unlimited rejection (Docs/50 D4) stays out of the way.</summary>
     private const string UnlimitedDaysScript = """
         using PhotonBypass.Domain.Plan;
 
@@ -31,7 +34,7 @@ public class PlanPurchaseTest : UnitLevelServiceInitializer
                 {
                     Price = 1000,
                     Days = null,
-                    TrafficBytes = null,
+                    TrafficBytes = 53687091200,
                     Connections = 1,
                     Bandwidth = null,
                     BandwidthBurst = null,
@@ -49,7 +52,7 @@ public class PlanPurchaseTest : UnitLevelServiceInitializer
         AddFirstAuthPlan(scope.ServiceProvider, WebsitePlanCalculator.Source);
 
         // the website calculator's days are open: the quote still carries them
-        var quote = await purchase.Quote(actor, target, null, FirstAuthPlanId, null, null, null, null, null);
+        var quote = await purchase.Quote(actor, target, null, FirstAuthPlanId, null, null, null, null);
 
         Assert.True(quote.StartsOnFirstAuth);
         Assert.Equal((short?)14, quote.ActivationDeadlineDays);
@@ -66,7 +69,7 @@ public class PlanPurchaseTest : UnitLevelServiceInitializer
 
         // Docs/39 D11: fa without a finite time window is a contract break
         var error = await Assert.ThrowsAsync<UserException>(() =>
-            purchase.Quote(actor, target, null, FirstAuthPlanId, null, null, null, null, null));
+            purchase.Quote(actor, target, null, FirstAuthPlanId, null, null, null, null));
 
         Assert.Equal("پلن «شروع با اولین اتصال» باید مدت زمان محدود داشته باشد!", error.UserMessage);
     }
@@ -78,7 +81,7 @@ public class PlanPurchaseTest : UnitLevelServiceInitializer
         var purchase = scope.ServiceProvider.GetRequiredService<IPlanPurchase>();
         var (actor, target) = Users(scope.ServiceProvider);
 
-        var quote = await purchase.Quote(actor, target, null, 1, 2, 30, 50, null, null);
+        var quote = await purchase.Quote(actor, target, null, 1, 2, 30, 50, null);
 
         Assert.False(quote.StartsOnFirstAuth);
         Assert.Null(quote.ActivationDeadlineDays);
@@ -93,7 +96,7 @@ public class PlanPurchaseTest : UnitLevelServiceInitializer
         AddConstrainedPlan(scope.ServiceProvider);
 
         // the calculator alone would say 60 days / no bandwidth for an empty traffic
-        var quote = await purchase.Quote(actor, target, null, ConstrainedPlanId, null, 90, null, 40, null);
+        var quote = await purchase.Quote(actor, target, null, ConstrainedPlanId, null, 90, null, 40);
 
         Assert.Equal(ConstrainedPlanId, quote.PlanId);
         Assert.Equal((short?)90, quote.Days);
@@ -110,7 +113,7 @@ public class PlanPurchaseTest : UnitLevelServiceInitializer
         var (actor, target) = Users(scope.ServiceProvider);
 
         // the website plan leaves days open: the sent 30 is dropped
-        var quote = await purchase.Quote(actor, target, null, 1, 2, 30, 50, null, null);
+        var quote = await purchase.Quote(actor, target, null, 1, 2, 30, 50, null);
 
         Assert.Equal((short?)100, quote.Days);
         Assert.Equal((byte?)2, quote.Connections);
@@ -139,9 +142,25 @@ public class PlanPurchaseTest : UnitLevelServiceInitializer
         AddConstrainedPlan(scope.ServiceProvider);
 
         var error = await Assert.ThrowsAsync<UserException>(() =>
-            purchase.Quote(actor, target, null, ConstrainedPlanId, null, days, null, bandwidth, null));
+            purchase.Quote(actor, target, null, ConstrainedPlanId, null, days, null, bandwidth));
 
         Assert.Equal(message, error.UserMessage);
+    }
+
+    [Fact]
+    public async Task Quote_FullyUnlimitedPlan_IsRefused()
+    {
+        using var scope = App.Services.CreateScope();
+        var purchase = scope.ServiceProvider.GetRequiredService<IPlanPurchase>();
+        var (actor, target) = Users(scope.ServiceProvider);
+        AddPlainPlan(scope.ServiceProvider, UnlimitedPlanId, FullyUnlimitedScript);
+
+        // Docs/50 D4: a grant with neither a time nor a traffic limit would
+        // never end — nothing queued behind it could start
+        var error = await Assert.ThrowsAsync<UserException>(() =>
+            purchase.Quote(actor, target, null, UnlimitedPlanId, null, null, null, null));
+
+        Assert.Equal("پلن باید زمان یا ترافیک محدود داشته باشد!", error.UserMessage);
     }
 
     [Fact]
@@ -156,7 +175,7 @@ public class PlanPurchaseTest : UnitLevelServiceInitializer
         scope.ServiceProvider.GetRequiredService<PricingPlanRepositoryMoq>().Data.Clear();
 
         var error = await Assert.ThrowsAsync<UserException>(() =>
-            purchase.Quote(actor, target, null, null, null, null, null, null, null));
+            purchase.Quote(actor, target, null, null, null, null, null, null));
 
         Assert.Equal("هیچ پلن فعالی برای گروه شما تعریف نشده است!", error.UserMessage);
     }
@@ -197,6 +216,40 @@ public class PlanPurchaseTest : UnitLevelServiceInitializer
             // Docs/39 D2: the plan carries the flag and its activation deadline
             StartsOnFirstAuth = true,
             ActivationDeadlineDays = 14,
+        });
+    }
+
+    /// <summary>A calculator quoting neither a time nor a traffic limit (Docs/50 D4).</summary>
+    private const string FullyUnlimitedScript = """
+        using PhotonBypass.Domain.Plan;
+
+        public class Calculator : IPlanCalculator
+        {
+            public PlanQuote Compute(PlanCalcInput input)
+            {
+                return new PlanQuote
+                {
+                    Price = 1000,
+                    Days = null,
+                    TrafficBytes = null,
+                    Connections = 1,
+                    Bandwidth = null,
+                    BandwidthBurst = null,
+                };
+            }
+        }
+        """;
+
+    private static void AddPlainPlan(IServiceProvider provider, int id, string calculator_code)
+    {
+        provider.GetRequiredService<PricingPlanRepositoryMoq>().Data.Add(new PricingPlanEntity
+        {
+            Id = id,
+            GroupId = 1,
+            Name = "plain-" + id,
+            Title = "پلن",
+            Description = "",
+            CalculatorCode = calculator_code,
         });
     }
 }

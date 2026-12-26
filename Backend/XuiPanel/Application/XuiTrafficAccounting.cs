@@ -22,6 +22,12 @@ public sealed class XuiAccountTrafficResult
 
 public static class XuiTrafficAccounting
 {
+    /// <summary>
+    /// The delta of one account's x-ui counter. The anchor — the epoch and the last poll —
+    /// lives on the account's data-plane binding (Docs/50 phase 6), never on the renewal;
+    /// the renewal keeps only the usage truth (TrafficUsed / LastActiveTime).
+    /// <see cref="DataPlaneAnchor.Of"/> resolves which anchor governs the poll.
+    /// </summary>
     public static XuiAccountTrafficResult Compute(
         int nas_id,
         DateTime now,
@@ -29,10 +35,12 @@ public static class XuiTrafficAccounting
         RenewalEntity renewal,
         TrafficDataEntity? today_row,
         int? last_xui_nas_id,
+        long? counter_anchor,
+        DateTime? last_poll,
         IReadOnlyDictionary<DateTime, long>? daily_history = null)
     {
         var current = stats.Total;
-        var first_poll = renewal.LastSeenCounter is null;
+        var first_poll = counter_anchor is null;
         var server_change = last_xui_nas_id > 0 && last_xui_nas_id != nas_id;
 
         long delta;
@@ -46,9 +54,9 @@ public static class XuiTrafficAccounting
         {
             delta = current;
         }
-        else if (current >= renewal.LastSeenCounter!.Value)
+        else if (current >= counter_anchor!.Value)
         {
-            delta = current - renewal.LastSeenCounter.Value;
+            delta = current - counter_anchor.Value;
         }
         else
         {
@@ -57,7 +65,7 @@ public static class XuiTrafficAccounting
         }
 
         var rows = BuildRows(nas_id, now, renewal, today_row, stats, delta,
-            single_day: first_poll || epoch_alarm || server_change, daily_history);
+            single_day: first_poll || epoch_alarm || server_change, last_poll, daily_history);
 
         return new XuiAccountTrafficResult
         {
@@ -79,14 +87,15 @@ public static class XuiTrafficAccounting
         XuiClientTrafficModel stats,
         long delta,
         bool single_day,
+        DateTime? last_poll,
         IReadOnlyDictionary<DateTime, long>? daily_history)
     {
         var rows = new List<TrafficDataEntity>();
         var today = now.Date;
 
-        var days = single_day || renewal.LastPollTime is not { } last_poll
+        var days = single_day || last_poll is null
             ? [today]
-            : DistributeDays(last_poll, today);
+            : DistributeDays(last_poll.Value, today);
 
         var shares = Distribute(delta, days, daily_history);
 
