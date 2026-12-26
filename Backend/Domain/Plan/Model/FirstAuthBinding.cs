@@ -18,6 +18,9 @@ public class FirstAuthQuery
     public int? Rate { get; set; }
 
     public int? Burst { get; set; }
+
+    /// <summary>The grant's connection count — part of the profile name since Docs/50 D6.</summary>
+    public byte? Connections { get; set; }
 }
 
 /// <summary>

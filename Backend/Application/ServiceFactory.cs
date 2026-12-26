@@ -10,6 +10,7 @@ using PhotonBypass.Application.Management.Model;
 using PhotonBypass.Application.Plan;
 using PhotonBypass.Application.Vpn;
 using PhotonBypass.Domain.Management;
+using PhotonBypass.Domain.Plan;
 using PhotonBypass.Tools;
 using Quartz;
 using Quartz.Simpl;
@@ -40,6 +41,10 @@ public static class ServiceFactory
         // Docs/50 phase 7: grant transitions (stamped states, observed starts) and the next-grant notice (D13)
         builder.Services.AddLazyTransient<IGrantTransitionService, GrantTransitionService>();
         builder.Services.AddLazyTransient<IGrantNoticeService, GrantNoticeService>();
+        // Docs/50 D8 (2026-12-26): the push rule — head, or first-auth once every grant ahead is applied
+        builder.Services.AddLazyTransient<IGrantPushService, GrantPushService>();
+        builder.Services.AddLazyTransient<IGrantHeadReader, GrantHeadReader>();
+        builder.Services.AddLazyTransient<IGrantTransitionRunner, GrantTransitionRunner>();
         // Docs/39 D7: the hourly first-auth activation read-back
         builder.Services.AddLazyTransient<IFirstAuthActivationSync, FirstAuthActivationSync>();
         builder.Services.AddLazyTransient<IBillingApplication, BillingApplication>();

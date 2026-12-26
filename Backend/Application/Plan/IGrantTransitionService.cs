@@ -21,4 +21,10 @@ namespace PhotonBypass.Application.Plan;
 public interface IGrantTransitionService
 {
     Task Run();
+
+    /// <summary>
+    /// The same pass for a subset of accounts — the x-ui collector runs it for its realm's
+    /// accounts after every poll (Docs/50 D7 as amended). Null = every live account.
+    /// </summary>
+    Task Run(IReadOnlyCollection<int>? only_accounts);
 }

@@ -28,7 +28,7 @@
 - **D7 — ظرفیت روی پایه می‌ماند.** `GetPlanDemand` و `CK`های ظرفیت (Docs/24 D9) پایه را می‌بینند؛ burst گذرا است و پنجره‌ی ۲۰ ثانیه‌ای آن بخشی از تقاضای پایدار نیست.
 - **D8 — ورودی وضعیت.** `PlanCalcInput.StateBandwidthBurst` برای تقارن با `StateBandwidth` اضافه شد و `PlanPurchase` آن را از plan state می‌خواند — محاسبه‌گر پلن بعدی می‌تواند burst جاریِ اکانت را ببیند. ورودی burst از کاربر **وجود ندارد**.
 
-> **Partly amended by [Docs/50](50-sequential-renewal.md) — D12 implemented 2026-12-23; D6 (`-u{n}` profile segment) still open:** D8's `StateBandwidthBurst` left the calculator input together with the other `State*` inputs; the D3 profile name still gains its `-u{n}` connection segment in phase 7.
+> **Amended by [Docs/50](50-sequential-renewal.md) — D12 implemented 2026-12-23; D6 (`-u{n}` profile segment) implemented 2026-12-26:** D8's `StateBandwidthBurst` left the calculator input together with the other `State*` inputs; the D3 profile name is now `profile-u{n}[-tr{G}G][-ex{d}d][-sp[{burst}M]{base}M]-(as|fa)` (`-u0` = unlimited connections) and every profile sets `override-shared-users`. Profiles assigned before that release keep their old names and no override; the first-auth read-back falls back to the old name.
 - **D9 — مقادیر seed سیمرغ** (repo جدا `panel-data`، ۲۰۲۶-۱۲-۰۴ با مالک): ترافیکی `BandwidthBurst = null`؛ ماهانه `Bandwidth = 4, BandwidthBurst = 8` (الگوی open-8to4، قیمت دست نمی‌خزد)؛ باندی ۸/۱۶ استاتیک بدون burst.
 - **D10 — سند تصمیم:** همین فایل، `Docs/37`. شمارهٔ ۳۶ هنگام merge با develop به سند محورهای فرم تمدید (`Docs/36-renewal-axis-ui`) رسید.
 

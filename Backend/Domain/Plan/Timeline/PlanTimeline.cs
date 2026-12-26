@@ -52,8 +52,12 @@ public static class PlanTimeline
 
             // a grant never starts before its purchase (D1): a queued grant
             // chains at the previous end (later than its Created), a grant
-            // bought onto an already-empty queue starts fresh at its purchase
-            var start = grant.ObservedStart ?? grant.ActivationDate ?? MaxOf(pointer, grant.Created);
+            // bought onto an already-empty queue starts fresh at its purchase.
+            // An activated first-auth grant starts at its activation (Docs/39): its stamped
+            // ObservedStart is the moment it reached the head, which only dates the deadline.
+            var start = grant.FirstAuth && grant.ActivationDate is { } activated
+                ? activated
+                : grant.ObservedStart ?? MaxOf(pointer, grant.Created);
             var end = grant.LegacyStacked ? grant.LegacyEndAt
                 : grant.Days is { } days ? start.AddDays(days)
                 : null;

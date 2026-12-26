@@ -60,7 +60,7 @@ class RenewalRepository(LocalDbContext context) : EditableRepository<RenewalEnti
                    FROM {TableName} renewal
                    JOIN {traffic_table} traffic
                      ON traffic.{nameof(TrafficDataEntity.VpnAccountId)} = renewal.{nameof(RenewalEntity.VpnAccountId)}
-                    AND traffic.{nameof(TrafficDataEntity.StartSession)} >= renewal.{nameof(RenewalEntity.Created)}
+                    AND traffic.{nameof(TrafficDataEntity.StartSession)} >= coalesce(renewal.{nameof(RenewalEntity.StartAt)}, renewal.{nameof(RenewalEntity.Created)})
                    WHERE renewal.{nameof(RenewalEntity.Id)} IN @renewal_ids
                      AND renewal.{nameof(RenewalEntity.FirstAuth)} = 1
                      AND renewal.{nameof(RenewalEntity.ActivationDate)} IS NULL
@@ -85,26 +85,41 @@ class RenewalRepository(LocalDbContext context) : EditableRepository<RenewalEnti
                    """, new { live })];
     }
 
-    public Task<int> StampGrants(IEnumerable<GrantStamp> stamps)
+    public async Task<List<int>> StampGrants(IEnumerable<GrantStamp> stamps)
     {
         var stamp_list = stamps.ToList();
 
-        if (stamp_list.Count == 0) return Task.FromResult(0);
+        if (stamp_list.Count == 0) return [];
 
         // the deadline is rewritten only while the grant still waits: once the activation
-        // job has stamped the activation, the stored date is the real expiry
-        return ExecuteAsync($"""
+        // job has stamped the activation, the stored date is the real expiry. The write is
+        // conditional on the previous state, so a second stamper that raced the first one
+        // changes nothing and gets no id back (no duplicate notice). Dapper runs a list of
+        // parameter sets one statement at a time, so each stamp is its own round trip.
+        var sql = $"""
                    update {TableName}
                    set    {nameof(RenewalEntity.State)} = @{nameof(GrantStamp.State)},
                           {nameof(RenewalEntity.StartAt)} = coalesce({nameof(RenewalEntity.StartAt)}, @{nameof(GrantStamp.StartAt)}),
+                          {nameof(RenewalEntity.UsageAtStart)} = coalesce({nameof(RenewalEntity.UsageAtStart)}, @{nameof(GrantStamp.UsageAtStart)}),
                           {nameof(RenewalEntity.ExpirationDate)} = case
                               when @{nameof(GrantStamp.PendingDeadline)} is not null
                                    and {nameof(RenewalEntity.ActivationDate)} is null
                               then @{nameof(GrantStamp.PendingDeadline)}
                               else {nameof(RenewalEntity.ExpirationDate)}
                           end
+                   output inserted.{nameof(RenewalEntity.Id)}
                    where  {nameof(RenewalEntity.Id)} = @{nameof(GrantStamp.RenewalId)}
-                   """, stamp_list);
+                      and {nameof(RenewalEntity.State)} = @{nameof(GrantStamp.FromState)}
+                   """;
+
+        var changed = new List<int>();
+
+        foreach (var stamp in stamp_list)
+        {
+            changed.AddRange(await QueryAsync<int>(sql, stamp));
+        }
+
+        return changed;
     }
 
     public async Task<List<RenewalEntity>> GetByAccountIds(IEnumerable<int> account_ids)
@@ -219,34 +234,82 @@ class RenewalRepository(LocalDbContext context) : EditableRepository<RenewalEnti
 
     public async Task<List<PendingFirstAuthRow>> GetPendingFirstAuth()
     {
-        // Docs/39 D7: the latest renewal of each account only — D5 (renewal
-        // refused while pending) makes that structural, the subquery keeps it
-        // true against a race. Active accounts only: a swept one can no longer
-        // authenticate, so its end-time never appears.
+        // Docs/39 D7, amended Docs/50 D8 (2026-12-26): the HEAD of each account — the first
+        // live row (Active, or the legacy NULL row) — when it is a pending first-auth grant.
+        // The latest renewal is no longer the head once a grant is queued behind it, and a
+        // queued first-auth grant must never be activated by the sessions of the grant ahead.
+        // Active accounts only: a swept one can no longer authenticate, so its end-time never appears.
+        var live = new List<byte> { (byte)RenewalState.Queued, (byte)RenewalState.Active };
+
         var sql = $"""
                    SELECT rn.{nameof(RenewalEntity.Id)} AS {nameof(PendingFirstAuthRow.RenewalId)}
                           , va.{nameof(VpnAccountEntity.Id)} AS {nameof(PendingFirstAuthRow.AccountId)}
                           , va.{nameof(VpnAccountEntity.Username)}
                           , va.{nameof(VpnAccountEntity.RealmId)}
-                          , rn.{nameof(RenewalEntity.Created)} AS {nameof(PendingFirstAuthRow.RenewalCreated)}
+                          , coalesce(rn.{nameof(RenewalEntity.StartAt)}, rn.{nameof(RenewalEntity.Created)}) AS {nameof(PendingFirstAuthRow.RenewalCreated)}
                           , rn.{nameof(RenewalEntity.TimeLimitInDays)} AS {nameof(PendingFirstAuthRow.Days)}
                           , rn.{nameof(RenewalEntity.TrafficLimit)} AS {nameof(PendingFirstAuthRow.TrafficBytes)}
                           , rn.{nameof(RenewalEntity.RateLimitInMeg)} AS {nameof(PendingFirstAuthRow.Rate)}
                           , rn.{nameof(RenewalEntity.RateLimitBurstInMeg)} AS {nameof(PendingFirstAuthRow.Burst)}
+                          , rn.{nameof(RenewalEntity.SimultaneousUser)} AS {nameof(PendingFirstAuthRow.Connections)}
                    FROM {TableName} rn
                    JOIN {VpnAccountRepository.TableName} va ON va.{nameof(VpnAccountEntity.Id)} = rn.{nameof(RenewalEntity.VpnAccountId)}
                    WHERE rn.{nameof(RenewalEntity.FirstAuth)} = 1
                      AND rn.{nameof(RenewalEntity.ActivationDate)} IS NULL
                      AND va.{nameof(VpnAccountEntity.Status)} = @active
-                     AND rn.{nameof(RenewalEntity.Id)} = (
-                         SELECT MAX(x.{nameof(RenewalEntity.Id)})
-                         FROM {TableName} x
-                         WHERE x.{nameof(RenewalEntity.VpnAccountId)} = rn.{nameof(RenewalEntity.VpnAccountId)})
+                     AND rn.{nameof(RenewalEntity.Id)} = coalesce(
+                         -- a sequential head wins: the first live sequential row, when it is Active
+                         (SELECT MIN(s.{nameof(RenewalEntity.Id)})
+                          FROM {TableName} s
+                          WHERE s.{nameof(RenewalEntity.VpnAccountId)} = rn.{nameof(RenewalEntity.VpnAccountId)}
+                            AND s.{nameof(RenewalEntity.State)} IN @live
+                            AND s.{nameof(RenewalEntity.State)} = @head
+                            AND NOT EXISTS (SELECT 1 FROM {TableName} q
+                                            WHERE q.{nameof(RenewalEntity.VpnAccountId)} = s.{nameof(RenewalEntity.VpnAccountId)}
+                                              AND q.{nameof(RenewalEntity.State)} IN @live
+                                              AND q.{nameof(RenewalEntity.Id)} < s.{nameof(RenewalEntity.Id)})),
+                         -- otherwise the legacy head: the account's last NULL row, while no sequential row is live
+                         (SELECT MAX(l.{nameof(RenewalEntity.Id)})
+                          FROM {TableName} l
+                          WHERE l.{nameof(RenewalEntity.VpnAccountId)} = rn.{nameof(RenewalEntity.VpnAccountId)}
+                            AND l.{nameof(RenewalEntity.State)} IS NULL
+                            AND NOT EXISTS (SELECT 1 FROM {TableName} q
+                                            WHERE q.{nameof(RenewalEntity.VpnAccountId)} = l.{nameof(RenewalEntity.VpnAccountId)}
+                                              AND q.{nameof(RenewalEntity.State)} IN @live)))
                    """;
 
-        var rows = await QueryAsync<PendingFirstAuthRow>(sql, new { active = (byte)VpnAccountStatus.Active });
+        var rows = await QueryAsync<PendingFirstAuthRow>(sql,
+            new { active = (byte)VpnAccountStatus.Active, head = (byte)RenewalState.Active, live });
 
         return [.. rows];
+    }
+
+    /// <summary>The renewals of the given ids, oldest first (Docs/50 D8: the read-back re-reads its rows by id).</summary>
+    public async Task<List<RenewalEntity>> GetByIds(IEnumerable<int> renewal_ids)
+    {
+        var id_list = renewal_ids.Distinct().ToList();
+
+        if (id_list.Count == 0) return [];
+
+        var result = await FindAsync(statement => statement
+            .Where($"{nameof(RenewalEntity.Id)} in @renewal_ids")
+            .WithParameters(new { renewal_ids = id_list }));
+
+        return [.. result.OrderBy(renewal => renewal.Id)];
+    }
+
+    /// <summary>
+    /// Stamps <see cref="RenewalEntity.AppliedAt"/> once, after a successful push (Docs/50 D8).
+    /// Column-scoped and idempotent: a row already stamped keeps its first stamp.
+    /// </summary>
+    public Task<int> MarkApplied(int renewal_id, DateTime applied_at)
+    {
+        return ExecuteAsync($"""
+                   update {TableName}
+                   set    {nameof(RenewalEntity.AppliedAt)} = @{nameof(applied_at)}
+                   where  {nameof(RenewalEntity.Id)} = @{nameof(renewal_id)}
+                      and {nameof(RenewalEntity.AppliedAt)} is null
+                   """, new { renewal_id, applied_at });
     }
 
     /// <summary>Neutralizes the LIKE wildcards in a user-typed fragment.</summary>

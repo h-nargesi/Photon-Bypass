@@ -74,9 +74,15 @@ public class AccountRadiusSyncXuiService(
 
         var client = await Api.Value.GetClient(radius, account.Username);
 
+        // Docs/50 D2/D7 as amended (2026-12-26): the counter is never reset. The total is
+        // the live counter plus the grant's remaining traffic, read right before the write.
+        var live_counter = client == null
+            ? 0
+            : (await Api.Value.GetClientTraffic(radius, account.Username))?.Total ?? 0;
+
         if (client == null)
         {
-            await Api.Value.AddClient(radius, XuiEncoding.BuildClient(account.Username, uuid, renewal));
+            await Api.Value.AddClient(radius, XuiEncoding.BuildClient(account.Username, uuid, renewal, live_counter));
         }
         else
         {
@@ -86,24 +92,57 @@ public class AccountRadiusSyncXuiService(
             // Docs/46 D5: the live client's subscription fields travel with the
             // update — x-ui replaces the stored client with the payload's
             // object, so the built client echoes them or they are wiped.
-            await Api.Value.UpdateClient(radius, client.Uuid, XuiEncoding.BuildClient(account.Username, uuid, renewal, client));
+            await Api.Value.UpdateClient(radius, client.Uuid,
+                XuiEncoding.BuildClient(account.Username, uuid, renewal, live_counter, client));
         }
 
-        await Api.Value.ResetClientTraffic(radius, account.Username);
+        // the push never voids the anchor. An existing client that has no binding yet (or
+        // one never polled) gets the live counter as its anchor, so the first poll does not
+        // charge the client's lifetime counter; a new client starts at zero and needs none.
+        var binding = await BindingRepo.Value.GetByAccount(account.Id);
 
-        // Docs/17 D6 + Docs/50 phase 6: the counter resets with the push, so the
-        // anchor re-bases on the account's data-plane binding (never the renewal):
-        // an anchor-less, never-polled binding is a push reset — the next poll
-        // charges the counter from zero, and nothing is fresher than it
-        var binding = await BindingRepo.Value.GetByAccount(account.Id) ??
-                      new DataPlaneBindingEntity { AccountId = account.Id };
+        if (client != null && binding?.CounterAnchor == null)
+        {
+            binding ??= new DataPlaneBindingEntity { AccountId = account.Id };
+            binding.ServerId = radius.Id;
+            binding.CounterAnchor = live_counter;
+            binding.LastPollAt = null;
+            binding.UpdatedAt = DateTime.Now;
 
-        binding.ServerId = radius.Id;
-        binding.CounterAnchor = null;
-        binding.LastPollAt = null;
-        binding.UpdatedAt = DateTime.Now;
+            await BindingRepo.Value.Save(binding);
+        }
+        else if (binding == null)
+        {
+            await BindingRepo.Value.Save(new DataPlaneBindingEntity
+            {
+                AccountId = account.Id,
+                ServerId = radius.Id,
+                UpdatedAt = DateTime.Now,
+            });
+        }
+    }
 
-        await BindingRepo.Value.Save(binding);
+    /// <summary>
+    /// Re-pushes the grant's total after an epoch alarm (a manual counter reset): the live
+    /// counter dropped, so the old total would grant the consumed share again.
+    /// </summary>
+    public async Task RepushGrant(ServerEntity radius, VpnAccountEntity account, RenewalEntity grant)
+    {
+        var client = await Api.Value.GetClient(radius, account.Username);
+
+        if (client == null) return;
+
+        var live_counter = (await Api.Value.GetClientTraffic(radius, account.Username))?.Total ?? 0;
+
+        await Api.Value.UpdateClient(radius, client.Uuid,
+            XuiEncoding.BuildClient(account.Username, client.Uuid, grant, live_counter, client));
+    }
+
+    /// <summary>x-ui holds one client state: an ended grant needs no retirement of its own.</summary>
+    public Task RetireGrant(ServerEntity radius, VpnAccountEntity account, RenewalEntity ended,
+        IReadOnlyCollection<RenewalEntity> keep)
+    {
+        return Task.CompletedTask;
     }
 
     public async Task<string> ChangeVpnPassword(ServerEntity radius, string username, string uuid)

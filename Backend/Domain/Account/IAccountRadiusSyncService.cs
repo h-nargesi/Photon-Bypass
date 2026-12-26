@@ -26,6 +26,12 @@ public interface IAccountRadiusSyncService
     Task SyncUserAndActive(VpnAccountEntity account, RenewalEntity renewal);
 
     /// <summary>
+    /// Docs/50 D8 (2026-12-26): retires an ended grant on every radius server of the
+    /// account's realm, keeping the profiles the <paramref name="keep"/> grants still need.
+    /// </summary>
+    Task RetireGrant(VpnAccountEntity account, RenewalEntity ended, IReadOnlyCollection<RenewalEntity> keep);
+
+    /// <summary>
     /// D6 realm migration for a stale account: deactivate the username in the
     /// old realm, pin the new realm and provision it there — username and
     /// stacked plan state travel with the account.

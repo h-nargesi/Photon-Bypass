@@ -97,7 +97,7 @@ reset در تمدید = بخشی از پروتکل enforcement (D13)، نه به
 
 ### D16 — انباشته واقعی پلن‌ها در x-ui ✅ (تأیید مالک 2026-10-۱۸؛ اصلاح D13/D14)
 
-> **Planned amendment by [Docs/50](50-sequential-renewal.md) D1/D2/D7/D10 — not implemented:** the merged stacking is replaced by sequential grants (a grant ends on its first exhausted axis, the other axis is forfeited) pushed to x-ui as a lookahead run with reducing corrections; item 3 (moving the remainder on a realm switch) becomes obsolete because the re-pick happens only when nothing is left. The merged policy also has an unbounded-expiry defect (Docs/50 §1).
+> **Amended by [Docs/50](50-sequential-renewal.md) D1/D2/D7/D10 (implemented through 2026-12-26):** the merged stacking is replaced by sequential grants (a grant ends on its first exhausted axis, the other axis is forfeited). Since the 2026-12-26 amendment of D7, x-ui receives the **current grant only** and the client counter is **never reset**: the push sets `total = live counter + the grant's remaining traffic`, overrides `expiryTime` with the grant's own end and sets `limitIp` from the grant; the transition runs in the 300-second collector. The reset-at-renewal protocol of D12/D13 and the stacked `CumulativeTrafficLeft` push of D16 are retired. Item 3 (moving the remainder on a realm switch) is obsolete because the re-pick happens only when nothing is left.
 
 مشکل بند ۳ §۵ (stack شدن renewalها در برابر reset هر بار — سهمیه‌ی مصرف‌شده با هر تمدید دوباره بخشیده می‌شد) برای x-ui بسته شد:
 

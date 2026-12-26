@@ -101,3 +101,47 @@ IF COL_LENGTH('Renewal', 'ActivationDeadlineDays') IS NULL
 ALTER TABLE Renewal ADD
 	ActivationDeadlineDays	SMALLINT		NULL
 GO
+
+-- Docs/50 phase 7 (2026-12-26): AppliedAt — when the grant was pushed to its data plane
+-- (NULL = not yet); UsageAtStart — the account's cumulative usage when the grant started
+-- (the grant's usage = the cumulative total minus this offset).
+IF COL_LENGTH('Renewal', 'AppliedAt') IS NULL
+ALTER TABLE Renewal ADD
+	AppliedAt				DATETIME		NULL,
+	UsageAtStart			BIGINT			NULL
+GO
+
+-- Backfill, idempotent (the WHERE finds nothing on a second run):
+-- 1. every non-terminal row was pushed at its settlement by the previous release
+--    (production holds no queued grant), so AppliedAt = Created;
+-- 2. a sequential head's offset keeps its current remaining. An x-ui head carries its own
+--    usage in TrafficUsed (the counter was reset at its push), so the offset is the
+--    account's TrafficData total minus TrafficUsed. A Radius head never writes TrafficUsed;
+--    its usage is the sessions since it started, so the offset is the total of the sessions
+--    before its start. Queued rows get no offset yet.
+UPDATE Renewal
+SET    AppliedAt = Created
+WHERE  AppliedAt IS NULL
+   AND (State IS NULL OR State IN (1, 2))
+GO
+
+UPDATE head
+SET    head.UsageAtStart = CASE
+           WHEN head.TrafficUsed > 0 THEN ISNULL(total.Used, 0) - head.TrafficUsed
+           ELSE ISNULL(before_start.Used, 0)
+       END
+FROM   Renewal head
+OUTER APPLY (SELECT SUM(td.DataIn + td.DataOut) AS Used
+             FROM   TrafficData td
+             WHERE  td.VpnAccountId = head.VpnAccountId) total
+OUTER APPLY (SELECT SUM(td.DataIn + td.DataOut) AS Used
+             FROM   TrafficData td
+             WHERE  td.VpnAccountId = head.VpnAccountId
+               AND  td.StartSession < COALESCE(head.StartAt, head.Created)) before_start
+WHERE  head.State = 2
+   AND head.UsageAtStart IS NULL
+   AND NOT EXISTS (SELECT 1 FROM Renewal ahead
+                   WHERE ahead.VpnAccountId = head.VpnAccountId
+                     AND ahead.Id < head.Id
+                     AND ahead.State IN (1, 2))
+GO

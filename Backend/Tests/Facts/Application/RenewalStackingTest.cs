@@ -15,11 +15,11 @@ using PhotonBypass.Tools;
 namespace PhotonBypass.Test.Facts.Application;
 
 /// <summary>
-/// Docs/50 phase 5 — the sequential settlement: a purchase behind an unconsumed grant is
-/// QUEUED (D1); the merged-lookahead projection (expiry = the tail end, quota = the tail
-/// traffic) still lands on the new renewal row for the legacy push paths, so the pushed
-/// values keep the merged answers. D2: a grant that ended by its first exhausted axis
-/// forfeits the other axis's remainder — nothing carries into the new grant.
+/// Docs/50 phase 5 + phase 7 — the sequential settlement: a purchase behind an unconsumed
+/// grant is QUEUED (D1) and, since 2026-12-26, carries no merged projection and is not
+/// pushed; a purchase on a spent timeline becomes the head, counts usage from now and is
+/// pushed. D2: a grant that ended by its first exhausted axis forfeits the other axis's
+/// remainder — nothing carries into the new grant.
 /// </summary>
 public class RenewalStackingTest : UnitLevelServiceInitializer
 {
@@ -42,52 +42,45 @@ public class RenewalStackingTest : UnitLevelServiceInitializer
     }
 
     [Fact]
-    public async Task EarlyRenewalWithRemaining_QueuesAndProjectsTheMergedLookahead()
+    public async Task EarlyRenewalWithRemaining_QueuesBehindTheHead_AndPushesNothing()
     {
-        var current_expiry = DateTime.Now.AddDays(10);
-
         var renewal = await BuyPlan(CurrentPlan(
-            trafficLeft: 20 * Gig, trafficLimit: 25 * Gig, expiration: current_expiry));
+            trafficLeft: 20 * Gig, trafficLimit: 25 * Gig, expiration: DateTime.Now.AddDays(10)));
 
-        // the new row queues behind the live legacy head (D1)...
+        // the new row queues behind the live legacy head (D1) and carries no projection
         renewal.State.Should().Be(RenewalState.Queued);
-        // ...and carries the merged-lookahead projection: the head's remaining
-        // plus the new share (the push keeps the merged answer, phase 5 design)
-        renewal.CumulativeTrafficLeft.Should().Be(45 * Gig);
-        renewal.ExpirationDate.Should().Be(current_expiry.AddDays(renewal.TimeLimitInDays!.Value));
+        renewal.CumulativeTrafficLeft.Should().BeNull();
+        renewal.ExpirationDate.Should().BeNull("an ordinary grant's window derives from its start + days");
+        renewal.AppliedAt.Should().BeNull();
+        renewal.UsageAtStart.Should().BeNull();
 
-        // the radius push carries the stacked renewal itself (D16 push path)
-        pushed_renewal.Should().BeSameAs(renewal);
-        pushed_renewal!.CumulativeTrafficLeft.Should().Be(45 * Gig);
+        // the legacy head is still current, so nothing new reaches the server
+        pushed_renewal.Should().BeNull("a queued ordinary grant is never pushed");
     }
 
     [Fact]
     public async Task ExpiredGrant_ForfeitsItsRemainder_TheNewGrantStartsFresh()
     {
-        DateTime before = DateTime.Now;
-
         var renewal = await BuyPlan(CurrentPlan(
             trafficLeft: 3 * Gig, trafficLimit: 25 * Gig, expiration: DateTime.Now.AddDays(-5)));
 
-        // Docs/50 D2: the head grant ended by time five days ago — its 3 GB
-        // remainder is forfeited, the new grant starts from its own share
+        // Docs/50 D2: the head grant ended by time five days ago — its 3 GB remainder is
+        // forfeited, the new grant starts from its own share and is pushed as the head
         renewal.State.Should().Be(RenewalState.Active);
-        renewal.CumulativeTrafficLeft.Should().Be(25 * Gig);
-        renewal.ExpirationDate.Should().BeOnOrAfter(before.AddDays(renewal.TimeLimitInDays!.Value))
-            .And.BeOnOrBefore(DateTime.Now.AddDays(renewal.TimeLimitInDays!.Value));
+        renewal.CumulativeTrafficLeft.Should().BeNull();
+        renewal.UsageAtStart.Should().NotBeNull("a head at settlement counts usage from now");
+        pushed_renewal!.Id.Should().Be(renewal.Id);
     }
 
     [Fact]
-    public async Task UnlimitedCurrentPlan_MakesStackedQuotaUnlimitedButStacksExpiry()
+    public async Task UnlimitedCurrentPlan_QueuesTheNewGrant()
     {
-        var current_expiry = DateTime.Now.AddDays(3);
-
         var renewal = await BuyPlan(CurrentPlan(
-            trafficLeft: null, trafficLimit: null, timeLimitInDays: 30, expiration: current_expiry));
+            trafficLeft: null, trafficLimit: null, timeLimitInDays: 30, expiration: DateTime.Now.AddDays(3)));
 
         renewal.State.Should().Be(RenewalState.Queued);
         renewal.CumulativeTrafficLeft.Should().BeNull();
-        renewal.ExpirationDate.Should().Be(current_expiry.AddDays(renewal.TimeLimitInDays!.Value));
+        renewal.ExpirationDate.Should().BeNull();
     }
 
     [Fact]
@@ -99,18 +92,16 @@ public class RenewalStackingTest : UnitLevelServiceInitializer
             migrated_realm: 3);
 
         // Docs/50 D10: stale needs BOTH inactivity and no unconsumed grant — the
-        // ended head opens the re-pick, and the forfeited remainder (D2) does not
-        // travel: the new grant migrates with its own share
+        // ended head opens the re-pick, and the forfeited remainder (D2) does not travel
         migrated_account!.RealmId.Should().Be(3);
         renewal.State.Should().Be(RenewalState.Active);
-        renewal.CumulativeTrafficLeft.Should().Be(25 * Gig);
+        renewal.CumulativeTrafficLeft.Should().BeNull();
+        renewal.AppliedAt.Should().NotBeNull("the migrated grant counts as applied on the new realm");
     }
 
     [Fact]
-    public async Task FirstPurchase_StacksNothingButTheOwnShare()
+    public async Task FirstPurchase_IsTheHeadAndIsPushed()
     {
-        DateTime before = DateTime.Now;
-
         var current_plan = new PlanStateEntity
         {
             Id = 2,
@@ -121,27 +112,27 @@ public class RenewalStackingTest : UnitLevelServiceInitializer
         var renewal = await BuyPlan(current_plan);
 
         renewal.State.Should().Be(RenewalState.Active);
-        renewal.CumulativeTrafficLeft.Should().Be(25 * Gig);
-        renewal.ExpirationDate.Should().BeOnOrAfter(before.AddDays(renewal.TimeLimitInDays!.Value))
-            .And.BeOnOrBefore(DateTime.Now.AddDays(renewal.TimeLimitInDays!.Value));
+        renewal.CumulativeTrafficLeft.Should().BeNull();
+        renewal.AppliedAt.Should().NotBeNull();
+        pushed_renewal!.Id.Should().Be(renewal.Id);
     }
 
     [Fact]
-    public async Task OverdrawnTraffic_ClampsAtZeroBeforeStacking()
+    public async Task OverdrawnTraffic_EndsTheHead_TheNewGrantStartsFresh()
     {
         var renewal = await BuyPlan(CurrentPlan(
             trafficLeft: -5 * Gig, trafficLimit: 25 * Gig, expiration: DateTime.Now.AddDays(10)));
 
-        renewal.CumulativeTrafficLeft.Should().Be(25 * Gig);
+        renewal.State.Should().Be(RenewalState.Active);
+        renewal.CumulativeTrafficLeft.Should().BeNull();
     }
 
     [Fact]
-    public async Task MigratedXuiRenewal_StacksFromTheRenewalColumnsNotTheView()
+    public async Task MigratedXuiRenewal_ReadsTheRenewalColumnsNotTheView()
     {
         // Docs/46 D1: a migrated renewal carries a seeded TrafficUsed that the
-        // view's TrafficData sum has never seen — the stacking must read the
-        // decision source (the renewal columns for x-ui), so only the real
-        // remaining travels into the new plan, not the view's full quota
+        // view's TrafficData sum has never seen — the decision reads the renewal
+        // columns for x-ui, so the head still has 20 GB left and the new grant queues
         var renewal = await BuyPlan(
             CurrentPlan(trafficLeft: 25 * Gig, trafficLimit: 25 * Gig, expiration: DateTime.Now.AddDays(10)),
             arrange: scope =>
@@ -166,8 +157,8 @@ public class RenewalStackingTest : UnitLevelServiceInitializer
                 });
             });
 
-        // (25 - 5) + 25 — the real remaining, not the view's 25 GB
-        renewal.CumulativeTrafficLeft.Should().Be(45 * Gig);
+        renewal.State.Should().Be(RenewalState.Queued);
+        renewal.CumulativeTrafficLeft.Should().BeNull();
     }
 
     private static PlanStateEntity CurrentPlan(
@@ -216,15 +207,7 @@ public class RenewalStackingTest : UnitLevelServiceInitializer
             .Setup(repository => repository.GetPlanState(2))
             .ReturnsAsync(current_plan);
 
-        // the "first purchase" case has no renewal row either — the timeline of
-        // the account is what decides the append, never the view row alone
-        if (current_plan.TrafficLimit == null && current_plan.TimeLimitInDays == null &&
-            current_plan.ExpirationDate == null && current_plan.TrafficLeft == null)
-        {
-            scope.ServiceProvider.GetRequiredService<RenewalRepositoryMoq>()
-                .Setup(repository => repository.GetTimelineByAccount(2))
-                .ReturnsAsync([]);
-        }
+        await SeedHead(scope, current_plan);
 
         arrange?.Invoke(scope);
 
@@ -251,7 +234,38 @@ public class RenewalStackingTest : UnitLevelServiceInitializer
         result.Code.Should().BeGreaterThanOrEqualTo(200);
         result.Code.Should().BeLessThan(300);
 
-        return pushed_renewal ?? throw new InvalidOperationException("the radius push never ran");
+        // the settled row is the account's newest renewal — a queued grant is never pushed
+        return scope.ServiceProvider.GetRequiredService<RenewalRepositoryMoq>().Data
+            .Where(row => row.VpnAccountId == 2).MaxBy(row => row.Id)!;
+    }
+
+    /// <summary>
+    /// The timeline decides the append, so the account's head renewal is seeded from the
+    /// plan the test describes: a legacy head whose stacked limits are the plan's. The
+    /// "first purchase" case seeds nothing.
+    /// </summary>
+    private static async Task SeedHead(IServiceScope scope, PlanStateEntity plan)
+    {
+        var renewal_moq = scope.ServiceProvider.GetRequiredService<RenewalRepositoryMoq>();
+
+        renewal_moq.Data.RemoveAll(row => row.VpnAccountId == 2);
+
+        if (plan.ExpirationDate == null && plan.TrafficLimit == null && plan.TimeLimitInDays == null) return;
+
+        var used = plan.TrafficLimit is { } limit && plan.TrafficLeft is { } left ? Math.Max(0, limit - left) : 0;
+
+        await renewal_moq.Object.Save(new RenewalEntity
+        {
+            VpnAccountId = 2,
+            SimultaneousUser = 1,
+            TrafficLimit = plan.TrafficLimit,
+            TimeLimitInDays = plan.TimeLimitInDays,
+            CumulativeTrafficLeft = plan.TrafficLimit,
+            ExpirationDate = plan.ExpirationDate,
+            TrafficUsed = used,
+            WalletDebit = 1,
+            Created = DateTime.Now.AddDays(-5),
+        });
     }
 
     private static Mock<IAccountRadiusSyncService> CreateRadiusMoq()

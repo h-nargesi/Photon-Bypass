@@ -125,6 +125,19 @@ class AccountRadiusSyncService(
         });
     }
 
+    public async Task RetireGrant(VpnAccountEntity account, RenewalEntity ended, IReadOnlyCollection<RenewalEntity> keep)
+    {
+        var radius_list = (await ServerRepo.Value.GetActiveRadiusInRealmOrAll(account.RealmId))
+            .Where(radius => radius.RealmId == account.RealmId)
+            .ToList();
+
+        await radius_list.RunJob(radius =>
+        {
+            var sync = ResolveSync(radius);
+            return sync == null ? Task.CompletedTask : sync.Value.RetireGrant(radius, account, ended, keep);
+        });
+    }
+
     public async Task MigrateUserRealm(VpnAccountEntity account, int new_realm_id, RenewalEntity renewal)
     {
         if (account.RealmId != new_realm_id)

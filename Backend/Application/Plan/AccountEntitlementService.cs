@@ -130,8 +130,10 @@ class AccountEntitlementService(
         if (legacy_head != null)
         {
             // the whole queue rides on the merged answer: the head's own share is
-            // the merged remaining minus the queued grants' quotas (D3)
+            // the merged remaining minus the queued grants' quotas (D3). A source that
+            // already answers the head alone (less than the queued quotas) is taken as is.
             var queued_total = behind[0];
+            if (merged_left is { } merged_value && merged_value < queued_total) queued_total = 0;
 
             facts.Add(new PlanGrantFacts
             {
@@ -157,14 +159,10 @@ class AccountEntitlementService(
         {
             var row = sequential[i];
 
-            // the row's share of the merged remaining: everything behind it stays
-            // queued, so the merged value minus that suffix is what this row may
-            // still consume — for the head the exact remaining, for a queued row
-            // at least its own quota (usage 0)
-            var row_left = merged_left is { } left ? Math.Max(0, left - behind[i + 1]) : (long?)null;
-            var used = row.TrafficLimit is { } quota && row_left is { } row_left_value
-                ? Math.Max(0, quota - row_left_value)
-                : 0;
+            // Docs/50 phase 7 (2026-12-26): a sequential grant's usage is the account's
+            // cumulative usage minus the offset stamped when it started — on both data
+            // planes. A queued grant has no offset and no usage.
+            var used = row.UsageAtStart is { } offset ? Math.Max(0, total_used - offset) : 0;
 
             facts.Add(new PlanGrantFacts
             {

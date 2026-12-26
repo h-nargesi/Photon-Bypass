@@ -1734,8 +1734,12 @@ public class PlanApplicationTest : UnitLevelServiceInitializer
         // monthly pricing derives the expiry from the traffic share (Docs/17):
         // 25GB/1u → 60 + 30 - 0 = 90 days
         Assert.Equal((short)90, renewal.TimeLimitInDays);
-        Assert.NotNull(renewal.ExpirationDate);
-        Assert.Equal(25, renewal.CumulativeTrafficLeft / StaticValues.BytesInGigLong);
+        // Docs/50 phase 7 (2026-12-26): no merged projection — an ordinary grant's window
+        // derives from its start + days, and the head starts counting usage from now
+        Assert.Null(renewal.ExpirationDate);
+        Assert.Null(renewal.CumulativeTrafficLeft);
+        Assert.NotNull(renewal.UsageAtStart);
+        Assert.NotNull(renewal.AppliedAt);
         Assert.Equal(4, renewal.RateLimitInMeg);
         Assert.Equal(8, renewal.RateLimitBurstInMeg);
 

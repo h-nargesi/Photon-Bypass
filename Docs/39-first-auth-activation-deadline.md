@@ -57,7 +57,7 @@ limitation-assignment های name-keyed؛ ساخت زیر قفل `user-manager-c
 
 ### D5 — تمدید/تخمین روی pending رد می‌شود ✅
 
-> **Planned amendment by [Docs/50](50-sequential-renewal.md) D8 — not implemented:** the refusal is lifted; a purchase on a pending activation is queued behind it. A queued first-auth grant waits at the head for its first session, its deadline counted from the actual end of the previous grant; an elapsed deadline expires the grant and starts the next one. D4's profile name gains the `-u{n}` segment of Docs/50 D6.
+> **Amended by [Docs/50](50-sequential-renewal.md) D8 (implemented 2026-12-23 … 2026-12-26):** the refusal is lifted; a purchase on a pending activation is queued behind it. A queued first-auth grant waits at the head for its first session, its deadline counted from the actual end of the previous grant; an elapsed deadline expires the grant and starts the next one. D4's profile name gains the `-u{n}` segment of Docs/50 D6. Since 2026-12-26 a first-auth grant is assigned to the router ahead of time once every grant in front of it is applied (the Docs/50 D8 push rule), and an activated first-auth grant's window starts at its `ActivationDate`.
 
 اگر آخرین renewal اکانت fa و `ActivationDate IS NULL` باشد: «پلن شما هنوز شروع نشده؛
 ابتدا اتصال برقرار کنید» — در issue (`Renewal`/`Estimate`) و دفاعی در `RenewalCore`.
@@ -179,13 +179,15 @@ PricingPlan(StartsOnFirstAuth, ActivationDeadlineDays)
 
 ## ۴. بازخوانی ساعتی
 
-`IRenewalRepository.GetPendingFirstAuth()` (آخرین renewal هر اکانت: fa و pending، join
+> **English (amended 2026-12-26, Docs/50 D8):** the candidate is the pending first-auth **head** of an active account — `FirstAuth = 1`, `ActivationDate IS NULL`, and `State = Active` or the legacy NULL row — never a `Queued` row and never simply the account's latest renewal. The adapter looks the `-u{n}` profile name up and falls back to the pre-D6 name. The session fallback counts sessions from `COALESCE(StartAt, Created)`, so the head's earlier sessions never activate a grant that was queued behind it. The correction re-reads the row by its id and stamps it only while it is still pending.
+
+`IRenewalRepository.GetPendingFirstAuth()` (سرِ صفِ first-auth و pending هر اکانت، join
 VpnAccount برای Status=Active و RealmId) → گروه per realm → `SessionRadiusSrv` متد جدید →
-آداپتور UM با `user`+`profile` و شناسه‌ی renewal در `comment` ردیف دقیق را می‌خواند؛
+آداپتور UM با `user`+`profile` ردیف دقیق را می‌خواند؛
 ردیف یکتای legacy بدون comment هم پذیرفته می‌شود. اگر `end-time` معتبر به‌دست نیاید،
-`GetFirstTrafficSessionStarts` کمینه‌ی `StartSession` ذخیره‌شده پس از `Renewal.Created` را
-در یک query گروهی می‌خواند. سپس renewal فقط اگر هنوز همان renewal آخر و
-`ActivationDate IS NULL` باشد، در تراکنش با هر دو تاریخ stamp می‌شود. ترتیب در
+`GetFirstTrafficSessionStarts` کمینه‌ی `StartSession` ذخیره‌شده پس از رسیدن grant به سرِ صف را
+در یک query گروهی می‌خواند. سپس renewal فقط اگر هنوز pending باشد، با شناسه‌ی خودش
+در تراکنش با هر دو تاریخ stamp می‌شود. ترتیب در
 `JobInterval` بعد از `UpdateTrafficData` است.
 
 ## ۵. خارج از دامنه

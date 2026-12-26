@@ -254,6 +254,24 @@ public class PlanTimelineTest
         evaluation.Current.EndAt.Should().Be(Now.AddDays(25));
     }
 
+    // D8 (fixed 2026-12-26): a first-auth grant promoted from the queue carries the head-open
+    // moment as its observed start; once activated, its window starts at the activation
+    [Fact]
+    public void ActivatedFirstAuthGrant_StartsAtItsActivation_NotAtTheHeadOpenMoment()
+    {
+        var evaluation = PlanTimeline.Evaluate(
+        [
+            Grant(1, days: 30, traffic: 10, created: Now.AddDays(-30), used: 10),
+            Grant(2, days: 30, traffic: 50, first_auth: true, activation: Now.AddDays(-2),
+                deadline: Now.AddDays(9), created: Now.AddDays(-20), observed_start: Now.AddDays(-5)),
+        ], Now);
+
+        evaluation.Current!.Id.Should().Be(2);
+        evaluation.Current.State.Should().Be(GrantState.Active);
+        evaluation.Current.StartAt.Should().Be(Now.AddDays(-2));
+        evaluation.Current.EndAt.Should().Be(Now.AddDays(28));
+    }
+
     // D8: an observed ordinary start overrides the predicted chain
     [Fact]
     public void ObservedStart_OverridesThePrediction()

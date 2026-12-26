@@ -153,7 +153,8 @@ public class AccountRadiusSyncUserManagerService(ITik4NetHandler handler, Resour
             // check profile (just by name) — the first-auth twin carries its own
             // name and starts-when (Docs/39 D4)
             profile_name = connection.CheckProfile(renewal.TimeLimitInDays, renewal.TrafficLimit,
-                renewal.RateLimitInMeg, renewal.RateLimitBurstInMeg, renewal.FirstAuth, out var row_existed);
+                renewal.RateLimitInMeg, renewal.RateLimitBurstInMeg, renewal.FirstAuth, renewal.SimultaneousUser,
+                out var row_existed);
 
             // the live check of TODO.md ("first-auth is not set on Mikrotik"):
             // the exact profile row this user is bound to, to compare against
@@ -174,6 +175,39 @@ public class AccountRadiusSyncUserManagerService(ITik4NetHandler handler, Resour
 
         // assign user to profile
         connection.AssignUserProfile(account.Username, profile_name);
+    }
+
+    public async Task RetireGrant(ServerEntity radius, VpnAccountEntity account, RenewalEntity ended,
+        IReadOnlyCollection<RenewalEntity> keep)
+    {
+        if (string.IsNullOrEmpty(account.Username) || !InjectionRegex.Username().Match(account.Username).Success) return;
+
+        var ended_names = ProfileNamesOf(ended);
+
+        // two grants of the same shape share one profile row: never remove what a kept grant needs
+        if (keep.SelectMany(ProfileNamesOf).Intersect(ended_names).Any()) return;
+
+        using var connection = await handler.ConnectTo(radius);
+
+        var removed = ended_names.Sum(name => connection.RemoveUserProfile(account.Username, name));
+
+        if (removed > 0)
+        {
+            Log.Information("UserManager retired grant {RenewalId} of {Username}: {Removed} assignment(s) removed",
+                ended.Id, account.Username, removed);
+        }
+    }
+
+    /// <summary>The grant's profile name, plus the pre-D6 name a grant assigned before 2026-12-26 may carry.</summary>
+    private static string[] ProfileNamesOf(RenewalEntity renewal)
+    {
+        return
+        [
+            UserManagerHelper.ProfileNameOf(renewal.TimeLimitInDays, renewal.TrafficLimit, renewal.RateLimitInMeg,
+                renewal.RateLimitBurstInMeg, renewal.FirstAuth, renewal.SimultaneousUser),
+            UserManagerHelper.LegacyProfileNameOf(renewal.TimeLimitInDays, renewal.TrafficLimit, renewal.RateLimitInMeg,
+                renewal.RateLimitBurstInMeg, renewal.FirstAuth),
+        ];
     }
 
     public async Task<string> ChangeVpnPassword(ServerEntity radius, string username, string password)

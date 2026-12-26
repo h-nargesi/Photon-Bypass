@@ -367,6 +367,10 @@ public class BillingApplicationTest : UnitLevelServiceInitializer
 
         job_context.InjectJobContext(2, "User2", "User2");
 
+        // the push only runs for a grant that becomes the head (Docs/50 D8): end the current plan first
+        foreach (var row in scope.ServiceProvider.GetRequiredService<RenewalRepositoryMoq>().Data.Where(r => r.VpnAccountId == 2)) row.ExpirationDate = DateTime.Now.AddDays(-1);
+        scope.ServiceProvider.GetRequiredService<PlanStateRepositoryMoq>().Data[2].ExpirationDate = DateTime.Now.AddDays(-1);
+
         // the failing renewal's sync throws after the wallet CAS (the class
         // radius mock): the invoice must revert to pending, the debit must
         // roll back — and a valid invoice must still settle afterwards

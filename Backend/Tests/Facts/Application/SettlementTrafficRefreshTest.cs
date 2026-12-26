@@ -91,8 +91,10 @@ public class SettlementTrafficRefreshTest : UnitLevelServiceInitializer
         // the sync runs before the settlement's first plan-state read
         order.Should().HaveElementAt(0, "sync");
 
-        // 5 remaining + 25 new share — the stale input would have stacked 45
-        pushed_renewal!.CumulativeTrafficLeft.Should().Be(30 * Gig);
+        // the fresh input still leaves the head 5 GB: the new grant queues behind it and is
+        // not pushed (the stale input would have done the same here — the head stays usable)
+        NewestRenewal(scope).State.Should().Be(RenewalState.Queued);
+        pushed_renewal.Should().BeNull();
     }
 
     [Fact]
@@ -145,7 +147,7 @@ public class SettlementTrafficRefreshTest : UnitLevelServiceInitializer
         var result = await Settle(scope);
 
         result.Code.Should().BeLessThan(300);
-        pushed_renewal!.CumulativeTrafficLeft.Should().Be(45 * Gig);
+        NewestRenewal(scope).State.Should().Be(RenewalState.Queued);
     }
 
     [Fact]
@@ -160,7 +162,7 @@ public class SettlementTrafficRefreshTest : UnitLevelServiceInitializer
         var result = await Settle(scope);
 
         result.Code.Should().BeLessThan(300);
-        pushed_renewal!.CumulativeTrafficLeft.Should().Be(45 * Gig);
+        NewestRenewal(scope).State.Should().Be(RenewalState.Queued);
     }
 
     [Fact]
@@ -214,6 +216,12 @@ public class SettlementTrafficRefreshTest : UnitLevelServiceInitializer
         var action = () => scope.ServiceProvider.GetRequiredService<IPlanApplication>().RefreshPlanState(2);
 
         (await action.Should().ThrowAsync<UserException>()).Which.UserMessage.Should().Be(FailureMessage);
+    }
+
+    private static RenewalEntity NewestRenewal(IServiceScope scope)
+    {
+        return scope.ServiceProvider.GetRequiredService<RenewalRepositoryMoq>().Data
+            .Where(row => row.VpnAccountId == 2).MaxBy(row => row.Id)!;
     }
 
     private void AssertNothingWritten(IServiceScope scope)

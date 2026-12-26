@@ -29,6 +29,8 @@ public class XuiTrafficSync(
     Lazy<ITrafficDataRepository> traffic_data_repo,
     Lazy<IRealmRepository> realm_repo,
     Lazy<IDataPlaneBindingRepository> binding_repo,
+    Lazy<IGrantHeadReader> head_reader,
+    Lazy<IGrantTransitionRunner> transition_runner,
     IOptions<XuiTrafficOptions> options,
     ResourceSynchronization synchronization) : IXuiTrafficSync
 {
@@ -48,6 +50,8 @@ public class XuiTrafficSync(
     private Lazy<ITrafficDataRepository> TrafficDataRepo { get; } = traffic_data_repo;
     private Lazy<IRealmRepository> RealmRepo { get; } = realm_repo;
     private Lazy<IDataPlaneBindingRepository> BindingRepo { get; } = binding_repo;
+    private Lazy<IGrantHeadReader> HeadReader { get; } = head_reader;
+    private Lazy<IGrantTransitionRunner> TransitionRunner { get; } = transition_runner;
     private IOptions<XuiTrafficOptions> Options { get; } = options;
     private ResourceSynchronization Synchronization { get; } = synchronization;
 
@@ -72,7 +76,11 @@ public class XuiTrafficSync(
             {
                 using var token = await Synchronization.GetToken(TokenKey(server));
 
-                await Collect(server, DateTime.Now);
+                var polled = await Collect(server, DateTime.Now);
+
+                // Docs/50 D7 as amended: the x-ui transition runs right after the poll, under
+                // the same realm token — a boundary costs at most one poll interval
+                await TransitionRunner.Value.RunForAccounts(polled);
             }
             catch (Exception error)
             {
@@ -107,7 +115,9 @@ public class XuiTrafficSync(
             // the wait may have ended right behind the worker's own poll of this realm
             if (await IsFresh(account.Id)) return TrafficRefreshOutcome.Fresh;
 
-            await Collect(server, DateTime.Now, [account.Id]);
+            var polled = await Collect(server, DateTime.Now, [account.Id]);
+
+            await TransitionRunner.Value.RunForAccounts(polled);
         }
 
         return TrafficRefreshOutcome.Refreshed;
@@ -122,7 +132,7 @@ public class XuiTrafficSync(
     /// </summary>
     private async Task<bool> IsFresh(int account_id)
     {
-        var renewal = (await RenewalRepo.Value.GetLatestByAccountIds([account_id])).GetValueOrDefault(account_id);
+        var renewal = (await HeadReader.Value.GetHeadByAccountIds([account_id])).GetValueOrDefault(account_id);
 
         if (renewal == null) return true;
 
@@ -141,7 +151,8 @@ public class XuiTrafficSync(
         return TrafficSyncTokenPrefix + server.RealmId;
     }
 
-    private async Task Collect(ServerEntity server, DateTime now, IEnumerable<int>? only_accounts = null)
+    /// <summary>Polls the server and writes the usage; answers the account ids it polled.</summary>
+    private async Task<List<int>> Collect(ServerEntity server, DateTime now, IEnumerable<int>? only_accounts = null)
     {
         var only = only_accounts?.ToHashSet();
 
@@ -166,9 +177,10 @@ public class XuiTrafficSync(
                 .ToDictionary(pair => pair.Key, pair => pair.Value);
         }
 
-        if (known_accounts.Count == 0) return;
+        if (known_accounts.Count == 0) return [];
 
-        var renewal_dictionary = await RenewalRepo.Value.GetLatestByAccountIds(known_accounts.Values);
+        // Docs/50 phase 7: usage is charged to the head grant, never to a queued latest row
+        var renewal_dictionary = await HeadReader.Value.GetHeadByAccountIds(known_accounts.Values);
 
         // Docs/50 phase 6: the counter anchors of the accounts — the binding rows, with the
         // renewal's pre-phase columns as the transitional source during the deploy window
@@ -180,7 +192,7 @@ public class XuiTrafficSync(
             .GroupBy(stats => known_accounts[stats.Email])
             .ToDictionary(group => group.Key, group => group.First());
 
-        if (stats_by_account.Count == 0) return;
+        if (stats_by_account.Count == 0) return [];
 
         var today_session_ids = stats_by_account.Keys
             .Select(account_id => XuiTrafficRow.SessionId(account_id, renewal_dictionary[account_id].Id, now))
@@ -292,6 +304,8 @@ public class XuiTrafficSync(
 
             throw;
         }
+
+        return [.. stats_by_account.Keys];
     }
 
     private async Task<IReadOnlyDictionary<DateTime, long>?> LoadDailyHistory(

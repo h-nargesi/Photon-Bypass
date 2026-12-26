@@ -32,6 +32,12 @@ public class AccountRadiusSyncRadiusDeskService : IInfraAccountRadiusSyncService
         throw new NotImplementedException();
     }
 
+    public Task RetireGrant(ServerEntity radius, VpnAccountEntity account, RenewalEntity ended,
+        IReadOnlyCollection<RenewalEntity> keep)
+    {
+        throw new NotImplementedException();
+    }
+
     public Task<string> ChangeVpnPassword(ServerEntity radius, string username, string password)
     {
         // Deferred with the rest of the RadiusDesk adapter (Docs/14 L8): echo the

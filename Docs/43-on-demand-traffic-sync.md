@@ -7,7 +7,9 @@
 > defect**: the x-ui renewal push of the stacked quota **together with** the client-counter
 > reset is the enforcement protocol (Docs/17 D12/D13/D16) — `(total = R + S, used = 0)` and
 > `(total = T + S, used = U)` encode the same allowance, and the usage is deducted exactly
-> once, in `StackRemainingTraffic`. The real gap is the **staleness of that stacking input**:
+> once, in `StackRemainingTraffic`. **Superseded 2026-12-26 by Docs/50 D7 (as amended):** the
+> counter is never reset and the push carries the current grant only,
+> `total = live counter + the grant's remaining traffic`. The real gap is the **staleness of that stacking input**:
 > it is only as fresh as the last successful worker poll. The nested "check account state
 > before applying" note is therefore executed as
 > "sync the account's usage right before the remaining is read" — **no behavioral branch**

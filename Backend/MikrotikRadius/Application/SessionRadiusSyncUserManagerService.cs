@@ -139,11 +139,23 @@ public class SessionRadiusSyncUserManagerService(
         {
             // Docs/39 D13: match the exact assignment for this renewal. Legacy
             // untagged rows are accepted only when the user/profile pair is unique.
-            var profile_name = UserManagerHelper.ProfileNameOf(query.Days, query.TrafficBytes, query.Rate, query.Burst, first_auth: true);
+            var profile_name = UserManagerHelper.ProfileNameOf(query.Days, query.TrafficBytes, query.Rate, query.Burst,
+                first_auth: true, query.Connections);
 
             var rows = connection.LoadList<UserProfileModel>(
                 TikParam.Equal<UserProfileModel>(nameof(UserProfileModel.Username), query.Username),
                 TikParam.Equal<UserProfileModel>(nameof(UserProfileModel.Profile), profile_name)).ToList();
+
+            // Docs/50 D6: a grant assigned before the -u{n} segment keeps its old profile name
+            if (rows.Count == 0)
+            {
+                var legacy_name = UserManagerHelper.LegacyProfileNameOf(query.Days, query.TrafficBytes, query.Rate,
+                    query.Burst, first_auth: true);
+
+                rows = [.. connection.LoadList<UserProfileModel>(
+                    TikParam.Equal<UserProfileModel>(nameof(UserProfileModel.Username), query.Username),
+                    TikParam.Equal<UserProfileModel>(nameof(UserProfileModel.Profile), legacy_name))];
+            }
 
             var renewal_comment = UserManagerHelper.FirstAuthRenewalComment(query.RenewalId);
             var tagged_rows = rows.Where(row => row.Comment == renewal_comment).ToArray();

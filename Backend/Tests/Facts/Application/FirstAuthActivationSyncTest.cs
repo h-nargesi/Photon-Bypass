@@ -183,6 +183,94 @@ public class FirstAuthActivationSyncTest : UnitLevelServiceInitializer
         renewal.ExpirationDate.Should().Be(DateTime.Now.Date.AddDays(14));
     }
 
+    /// <summary>
+    /// Docs/50 D8 (fixed 2026-12-26): a pending first-auth HEAD stays the read-back candidate
+    /// when a grant is queued behind it — the account's latest renewal is no longer the head.
+    /// </summary>
+    [Fact]
+    public async Task Run_PendingHeadWithAQueuedGrantBehindIt_IsStillActivated()
+    {
+        using var scope = App.Services.CreateScope();
+        var sync = scope.ServiceProvider.GetRequiredService<IFirstAuthActivationSync>();
+        var renewal_repo = scope.ServiceProvider.GetRequiredService<RenewalRepositoryMoq>();
+        var traffic_repo = scope.ServiceProvider.GetRequiredService<TrafficDataRepositoryMoq>();
+
+        // User2 has no router row: the session fallback decides
+        var created = DateTime.Now.AddDays(-3);
+        var connected_at = created.AddDays(1);
+        await traffic_repo.Object.Save(
+        [
+            new TrafficDataEntity
+            {
+                VpnAccountId = 2,
+                NasId = 1,
+                SessionId = "queued-behind-head",
+                StartSession = connected_at,
+                DataIn = 1,
+                DataOut = 1,
+            },
+        ]);
+
+        SeedPendingRenewal(renewal_repo, account_id: 2, id: 9010, created: created);
+        renewal_repo.Data.Single(row => row.Id == 9010).State = RenewalState.Active;
+        renewal_repo.Data.Add(new RenewalEntity
+        {
+            Id = 9011,
+            VpnAccountId = 2,
+            TimeLimitInDays = 30,
+            State = RenewalState.Queued,
+            Created = DateTime.Now.AddDays(-1),
+        });
+
+        await sync.Run();
+
+        renewal_repo.Data.Single(row => row.Id == 9010).ActivationDate.Should().Be(connected_at,
+            "the pending head is the candidate even though it is not the latest renewal");
+    }
+
+    /// <summary>
+    /// Docs/50 D8 (fixed 2026-12-26): a QUEUED first-auth grant is never activated by the
+    /// sessions of the grant ahead of it, even when it is the account's latest renewal.
+    /// </summary>
+    [Fact]
+    public async Task Run_QueuedFirstAuthGrant_IsNeverActivatedByTheHeadSessions()
+    {
+        using var scope = App.Services.CreateScope();
+        var sync = scope.ServiceProvider.GetRequiredService<IFirstAuthActivationSync>();
+        var renewal_repo = scope.ServiceProvider.GetRequiredService<RenewalRepositoryMoq>();
+        var traffic_repo = scope.ServiceProvider.GetRequiredService<TrafficDataRepositoryMoq>();
+
+        var head_created = DateTime.Now.AddDays(-3);
+        await traffic_repo.Object.Save(
+        [
+            new TrafficDataEntity
+            {
+                VpnAccountId = 2,
+                NasId = 1,
+                SessionId = "head-session",
+                StartSession = head_created.AddDays(1),
+                DataIn = 1,
+                DataOut = 1,
+            },
+        ]);
+
+        renewal_repo.Data.Add(new RenewalEntity
+        {
+            Id = 9020,
+            VpnAccountId = 2,
+            TimeLimitInDays = 30,
+            State = RenewalState.Active,
+            Created = head_created,
+        });
+        SeedPendingRenewal(renewal_repo, account_id: 2, id: 9021, created: DateTime.Now.AddDays(-2));
+        renewal_repo.Data.Single(row => row.Id == 9021).State = RenewalState.Queued;
+
+        await sync.Run();
+
+        renewal_repo.Data.Single(row => row.Id == 9021).ActivationDate.Should().BeNull(
+            "a queued grant has not reached the head, so the head's sessions are not its activation");
+    }
+
     private static void SeedPendingRenewal(RenewalRepositoryMoq renewal_repo, DateTime? activation_date = null,
         DateTime? expiration_date = null, int account_id = AccountId, int id = RenewalId, DateTime? created = null)
     {

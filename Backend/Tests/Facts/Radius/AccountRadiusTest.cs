@@ -73,20 +73,22 @@ public class AccountRadiusTest : UnitLevelServiceInitializer
                                                     p.Value == (25L * 1024 * 1024 * 1024).ToString());
 
         var profile = executed.ElementAt(1);
-        profile.Parameters.Should().Contain(p => p.Name == "name" && p.Value == "profile-tr25G-ex120d-as");
+        profile.Parameters.Should().Contain(p => p.Name == "name" && p.Value == "profile-u1-tr25G-ex120d-as");
         profile.Parameters.Should().Contain(p => p.Name == "validity" && p.Value == "120d 00:00:00");
         profile.Parameters.Should().Contain(p => p.Name == "name-for-users" && p.Value == "25 Gigabytes 120 Days");
         // the assigned twin sends no starts-when: tik4net drops the default
         // value, so the router default (assigned) applies
         profile.Parameters.Should().NotContain(p => p.Name == "starts-when");
+        // Docs/50 D6: the connection count rides the profile
+        profile.Parameters.Should().Contain(p => p.Name == "override-shared-users" && p.Value == "1");
 
         var assignment = executed.ElementAt(2);
-        assignment.Parameters.Should().Contain(p => p.Name == "profile" && p.Value == "profile-tr25G-ex120d-as");
+        assignment.Parameters.Should().Contain(p => p.Name == "profile" && p.Value == "profile-u1-tr25G-ex120d-as");
         assignment.Parameters.Should().Contain(p => p.Name == "limitation" && p.Value == "limit-traffic-25GB");
 
         var user_profile = executed.ElementAt(3);
         user_profile.Parameters.Should().Contain(p => p.Name == "user" && p.Value == "User3");
-        user_profile.Parameters.Should().Contain(p => p.Name == "profile" && p.Value == "profile-tr25G-ex120d-as");
+        user_profile.Parameters.Should().Contain(p => p.Name == "profile" && p.Value == "profile-u1-tr25G-ex120d-as");
     }
 
     [Fact]
@@ -135,25 +137,25 @@ public class AccountRadiusTest : UnitLevelServiceInitializer
         // own -fa name and starts-when=first-auth — what the router's profile
         // print must answer on the live check of the Mikrotik TODO
         var profile_add = executed.Single(entry => entry.Command == "/user-manager/profile/add");
-        profile_add.Parameters.Should().Contain(p => p.Name == "name" && p.Value == "profile-tr25G-ex120d-fa");
+        profile_add.Parameters.Should().Contain(p => p.Name == "name" && p.Value == "profile-u1-tr25G-ex120d-fa");
         profile_add.Parameters.Should().Contain(p => p.Name == "starts-when" && p.Value == "first-auth");
 
         var user_profile_add = executed.Single(entry => entry.Command == "/user-manager/user-profile/add");
         user_profile_add.Parameters.Should().Contain(p => p.Name == "user" && p.Value == "User3");
-        user_profile_add.Parameters.Should().Contain(p => p.Name == "profile" && p.Value == "profile-tr25G-ex120d-fa");
+        user_profile_add.Parameters.Should().Contain(p => p.Name == "profile" && p.Value == "profile-u1-tr25G-ex120d-fa");
         user_profile_add.Parameters.Should().NotContain(p => p.Name == "comment");
 
         // the diagnostic log line the live check reads: same profile name,
         // the intended starts-when, and whether the row was created or adopted
         logged.Should().Contain(message =>
             message.Contains("User3") &&
-            message.Contains("profile-tr25G-ex120d-fa") &&
+            message.Contains("profile-u1-tr25G-ex120d-fa") &&
             message.Contains("first-auth") &&
             message.Contains("created"));
     }
 
     [Fact]
-    public async Task SyncUserAndActive_WithDifferentSimultaneousUserCount_UpdatesTheUser()
+    public async Task SyncUserAndActive_WithDifferentSimultaneousUserCount_LeavesTheUserRowAlone()
     {
         using var scope = App.Services.CreateScope();
         var account_radius = scope.ServiceProvider.GetRequiredService<IAccountRadiusSyncService>();
@@ -186,12 +188,9 @@ public class AccountRadiusTest : UnitLevelServiceInitializer
 
         await account_radius.SyncUserAndActive(account, renewal);
 
-        // realm 3 has a single radius server: only the shared-users update runs
-        user_sets.Should().HaveCount(1);
-        var shared_update = user_sets.Single(parameters =>
-            parameters.Any(p => p.Name == "shared-users"));
-        shared_update.Should().Contain(p => p.Name == ".id" && p.Value == "3");
-        shared_update.Should().Contain(p => p.Name == "shared-users" && p.Value == "2");
+        // Docs/50 D6 (2026-12-26): an existing user keeps its shared-users — the count rides
+        // the profile's override, so a queued or later grant never changes the head's limit
+        user_sets.Should().BeEmpty();
     }
 
     [Fact]

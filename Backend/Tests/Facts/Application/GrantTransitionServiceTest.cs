@@ -32,6 +32,9 @@ public class GrantTransitionServiceTest : UnitLevelServiceInitializer
         Id = id,
         VpnAccountId = AccountId,
         State = state,
+        // a grant already at the head was pushed when it got there; its offset is zero
+        AppliedAt = state == RenewalState.Active ? created : null,
+        UsageAtStart = state == RenewalState.Active ? 0 : null,
         SimultaneousUser = 1,
         TimeLimitInDays = (short)days,
         TrafficLimit = traffic,
@@ -43,7 +46,7 @@ public class GrantTransitionServiceTest : UnitLevelServiceInitializer
     };
 
     /// <summary>Points the working set and the timeline at the account, and keeps the view row's merged remaining at <paramref name="traffic_left"/>.</summary>
-    private static void Arrange(IServiceScope scope, List<RenewalEntity> rows, long? traffic_left = null)
+    private static void Arrange(IServiceScope scope, List<RenewalEntity> rows, long traffic_used = 0)
     {
         var renewal_moq = scope.ServiceProvider.GetRequiredService<RenewalRepositoryMoq>();
 
@@ -60,7 +63,9 @@ public class GrantTransitionServiceTest : UnitLevelServiceInitializer
         // the fresh per-request evaluation the last scenario asserts through
         renewal_moq.Setup(repo => repo.GetTimelineByAccount(AccountId)).ReturnsAsync(rows);
 
-        scope.ServiceProvider.GetRequiredService<PlanStateRepositoryMoq>().Data[AccountId].TrafficLeft = traffic_left;
+        // the Radius fixture reads the view: the account's cumulative usage is the
+        // sequential grant's usage here (its offset is zero)
+        scope.ServiceProvider.GetRequiredService<PlanStateRepositoryMoq>().Data[AccountId].TrafficUsed = traffic_used;
     }
 
     [Fact]
@@ -106,6 +111,11 @@ public class GrantTransitionServiceTest : UnitLevelServiceInitializer
         // same table never meets a needless write
         scope.ServiceProvider.GetRequiredService<RenewalRepositoryMoq>()
             .Verify(repo => repo.StampGrants(It.IsAny<IEnumerable<GrantStamp>>()), Times.Never);
+
+        // the push rule still runs (a retry of an earlier failed push); the head here was
+        // applied already, so nothing is pushed again
+        scope.ServiceProvider.GetRequiredService<RenewalRepositoryMoq>()
+            .Verify(repo => repo.MarkApplied(It.IsAny<int>(), It.IsAny<DateTime>()), Times.Never);
     }
 
     [Fact]
@@ -119,8 +129,8 @@ public class GrantTransitionServiceTest : UnitLevelServiceInitializer
         var waiting = Row(901, RenewalState.Queued, 30, 50 * Gig, DateTime.Now.AddDays(-4),
             first_auth: true, deadline_days: 14, deadline: DateTime.Now.AddDays(25));
 
-        // the merged remaining is exactly the waiting grant's share: the first is spent
-        Arrange(scope, [first, waiting], traffic_left: 50 * Gig);
+        // the account consumed the first grant's whole quota: it is spent
+        Arrange(scope, [first, waiting], traffic_used: 50 * Gig);
 
         var mail_subjects = new List<string>();
         scope.ServiceProvider.GetRequiredService<EmailHandlerMoq>().OnSend += mail => mail_subjects.Add(mail.Subject);
@@ -158,7 +168,7 @@ public class GrantTransitionServiceTest : UnitLevelServiceInitializer
         next.State.Should().Be(RenewalState.Active);
         // it waited for the head to open: its window runs from the moment the deadline
         // passed, not from its purchase eighteen days earlier
-        next.StartAt.Should().BeCloseTo(DateTime.Now.AddDays(-2), TimeSpan.FromSeconds(1));
+        next.StartAt.Should().BeCloseTo(expired.ExpirationDate!.Value, TimeSpan.FromSeconds(1));
     }
 
     [Fact]
@@ -173,6 +183,8 @@ public class GrantTransitionServiceTest : UnitLevelServiceInitializer
         var spent = Row(900, RenewalState.Consumed, 30, 50 * Gig, DateTime.Now.AddDays(-40));
         var promoted = Row(901, RenewalState.Active, 30, 50 * Gig, DateTime.Now.AddDays(-25));
         promoted.StartAt = stamped_start;
+        promoted.AppliedAt = stamped_start;
+        promoted.UsageAtStart = 0;
         spent.StartAt = DateTime.Now.AddDays(-40);
 
         Arrange(scope, [spent, promoted]);

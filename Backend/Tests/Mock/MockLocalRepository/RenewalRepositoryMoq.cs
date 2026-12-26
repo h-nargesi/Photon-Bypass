@@ -76,8 +76,8 @@ internal class RenewalRepositoryMoq : Mock<IRenewalRepository>, IUnitLevelServic
                     .Join(traffic_data_repo.Data,
                         renewal => renewal.VpnAccountId,
                         traffic => traffic.VpnAccountId,
-                        (renewal, traffic) => new { renewal.Id, renewal.Created, traffic.StartSession })
-                    .Where(row => row.StartSession >= row.Created)
+                        (renewal, traffic) => new { renewal.Id, Floor = renewal.StartAt ?? renewal.Created, traffic.StartSession })
+                    .Where(row => row.StartSession >= row.Floor)
                     .GroupBy(row => row.Id)
                     .ToDictionary(group => group.Key, group => group.Min(row => row.StartSession));
 
@@ -110,26 +110,49 @@ internal class RenewalRepositoryMoq : Mock<IRenewalRepository>, IUnitLevelServic
         Setup(repository => repository.StampGrants(It.IsAny<IEnumerable<GrantStamp>>()))
             .Returns<IEnumerable<GrantStamp>>(stamps =>
             {
-                var count = 0;
+                var changed = new List<int>();
 
                 foreach (var stamp in stamps)
                 {
                     var row = Data.FirstOrDefault(r => r.Id == stamp.RenewalId);
 
-                    if (row == null) continue;
+                    // conditional on the previous state, like the SQL write
+                    if (row == null || row.State != stamp.FromState) continue;
 
                     row.State = stamp.State;
                     row.StartAt ??= stamp.StartAt;
+                    row.UsageAtStart ??= stamp.UsageAtStart;
 
                     if (stamp.PendingDeadline is { } deadline && row.ActivationDate is null)
                     {
                         row.ExpirationDate = deadline;
                     }
 
-                    count++;
+                    changed.Add(row.Id);
                 }
 
-                return Task.FromResult(count);
+                return Task.FromResult(changed);
+            });
+
+        Setup(repository => repository.GetByIds(It.IsAny<IEnumerable<int>>()))
+            .Returns<IEnumerable<int>>(renewal_ids =>
+            {
+                var mask = renewal_ids.ToHashSet();
+
+                return Task.FromResult(Data.Where(r => mask.Contains(r.Id)).OrderBy(r => r.Id).Select(Clone).ToList());
+            });
+
+        // Docs/50 D8: the push marker is stamped once
+        Setup(repository => repository.MarkApplied(It.IsAny<int>(), It.IsAny<DateTime>()))
+            .Returns<int, DateTime>((renewal_id, applied_at) =>
+            {
+                var row = Data.FirstOrDefault(r => r.Id == renewal_id);
+
+                if (row is not { AppliedAt: null }) return Task.FromResult(0);
+
+                row.AppliedAt = applied_at;
+
+                return Task.FromResult(1);
             });
 
         // Docs/50 phase 5: the one-account timeline read (hot-path safe, queue-capped)
@@ -199,14 +222,28 @@ internal class RenewalRepositoryMoq : Mock<IRenewalRepository>, IUnitLevelServic
 
         Setup(repository => repository.DbContext).Returns(db_context);
 
-        // mirror of the SQL join of GetPendingFirstAuth (Docs/39 D7): the
-        // latest renewal of each account, first-auth and pending, joined to
+        // mirror of the SQL join of GetPendingFirstAuth (Docs/39 D7, amended Docs/50 D8):
+        // the pending first-auth HEAD of each account — never a queued row — joined to
         // an active account for the username and realm
         Setup(repository => repository.GetPendingFirstAuth())
             .Returns(() =>
             {
-                var latest = Data.GroupBy(renewal => renewal.VpnAccountId)
-                    .ToDictionary(group => group.Key, group => group.MaxBy(renewal => renewal.Id)!);
+                // the head, as AccountEntitlementService.MapFacts orders it: the first live
+                // sequential row, else the account's last NULL row
+                var latest = Data
+                    .GroupBy(renewal => renewal.VpnAccountId)
+                    .Select(group =>
+                    {
+                        var sequential = group
+                            .Where(renewal => renewal.State is RenewalState.Queued or RenewalState.Active)
+                            .OrderBy(renewal => renewal.Id)
+                            .FirstOrDefault();
+
+                        return sequential ?? group.Where(renewal => renewal.State == null).MaxBy(renewal => renewal.Id);
+                    })
+                    .Where(head => head is { State: null or RenewalState.Active })
+                    .Select(head => head!)
+                    .ToDictionary(head => head.VpnAccountId);
 
                 var result = latest.Values.Join(vpn_account_repo.Data,
                         renewal => renewal.VpnAccountId,
@@ -220,7 +257,8 @@ internal class RenewalRepositoryMoq : Mock<IRenewalRepository>, IUnitLevelServic
                         AccountId = pair.account.Id,
                         Username = pair.account.Username,
                         RealmId = pair.account.RealmId,
-                        RenewalCreated = pair.renewal.Created,
+                        RenewalCreated = pair.renewal.StartAt ?? pair.renewal.Created,
+                        Connections = pair.renewal.SimultaneousUser,
                         Days = pair.renewal.TimeLimitInDays,
                         TrafficBytes = pair.renewal.TrafficLimit,
                         Rate = pair.renewal.RateLimitInMeg,
@@ -296,6 +334,9 @@ internal class RenewalRepositoryMoq : Mock<IRenewalRepository>, IUnitLevelServic
             State = renewal.State,
             StartAt = renewal.StartAt,
             ActivationDeadlineDays = renewal.ActivationDeadlineDays,
+            // Docs/50 phase 7 (2026-12-26): the push marker and the usage offset ride the clone
+            AppliedAt = renewal.AppliedAt,
+            UsageAtStart = renewal.UsageAtStart,
             Created = renewal.Created,
         };
     }

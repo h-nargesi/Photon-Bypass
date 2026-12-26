@@ -71,9 +71,9 @@ public class UserManagerQueueProbeTest(ITestOutputHelper output) : OutSourceLeve
 
     private static ServerEntity Router() => TestVmTunnel.Server(VmKey, TestVmTunnel.MikrotikServerId, ServerFeature.Radius);
 
-    private static string FirstProfile => UserManagerHelper.ProfileNameOf(FirstDays, Traffic25G, FirstRate, null, first_auth: false);
+    private static string FirstProfile => UserManagerHelper.ProfileNameOf(FirstDays, Traffic25G, FirstRate, null, first_auth: false, 1);
 
-    private static string SecondProfile => UserManagerHelper.ProfileNameOf(SecondDays, Traffic50G, SecondRate, null, first_auth: false);
+    private static string SecondProfile => UserManagerHelper.ProfileNameOf(SecondDays, Traffic50G, SecondRate, null, first_auth: false, 2);
 
     [Fact]
     public async Task TwoOrdinaryGrants_TheSecondProfileDoesNotWaitForTheFirst()

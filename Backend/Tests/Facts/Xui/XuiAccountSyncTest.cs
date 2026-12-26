@@ -29,7 +29,7 @@ public class XuiAccountSyncTest : UnitLevelServiceInitializer
     };
 
     [Fact]
-    public async Task SyncUserAndActive_NewClient_AddsResetsAndPushesRenewalLimits()
+    public async Task SyncUserAndActive_ExistingClient_PushesCounterPlusRemainingWithoutReset()
     {
         using var scope = App.Services.CreateScope();
 
@@ -73,17 +73,18 @@ public class XuiAccountSyncTest : UnitLevelServiceInitializer
 
         await service.SyncUserAndActive(Server, account, renewal);
 
-        api_moq.Calls.Should().Equal("update:User3", "reset:User3");
+        api_moq.Calls.Should().Equal("update:User3");
 
         var pushed = api_moq.Clients.Single();
         pushed.Email.Should().Be("User3");
         pushed.Uuid.Should().Be(account.VpnPassword);
         pushed.Enable.Should().BeTrue();
-        // pre-D16 renewal row (no stacked columns): the push falls back to the
-        // renewal's own share and now+days expiry
-        pushed.TotalTrafficBytes.Should().Be(renewal.TrafficLimit);
+        // Docs/50 D7 as amended (2026-12-26): total = live counter (400 + 600) + the legacy
+        // head's remaining (its own share minus TrafficUsed 5000); no reset
+        pushed.TotalTrafficBytes.Should().Be(1000 + renewal.TrafficLimit!.Value - 5000);
         pushed.LimitIp.Should().Be(2);
         pushed.ExpiryTime.Should().BeGreaterThan(0);
+        pushed.Reset.Should().Be(0);
 
         // the adapter touches neither the renewal nor its legacy anchor columns —
         // the columns are read-only, consulted by DataPlaneAnchor.Of alone ...
@@ -92,14 +93,10 @@ public class XuiAccountSyncTest : UnitLevelServiceInitializer
 
         renewal_moq.Verify(repository => repository.Save(It.IsAny<RenewalEntity>()), Times.Never);
 
-        // ... the binding carries the reset (the next poll charges from zero) ...
+        // ... and the push never touches an anchored binding: the counter was not reset
         var binding = binding_moq.Data.Should().ContainSingle(b => b.AccountId == 3).Which;
-        binding.CounterAnchor.Should().BeNull();
-        binding.LastPollAt.Should().BeNull();
-        binding.ServerId.Should().Be(Server.Id);
-
-        // ... and the reset wins: the stale columns cannot revive the old epoch
-        DataPlaneAnchor.Of(binding, renewal).Should().Be((null, (DateTime?)null));
+        binding.CounterAnchor.Should().Be(5000);
+        binding.ServerId.Should().Be(99);
     }
 
     /// <summary>
@@ -107,7 +104,7 @@ public class XuiAccountSyncTest : UnitLevelServiceInitializer
     /// first push creates it, already re-based.
     /// </summary>
     [Fact]
-    public async Task SyncUserAndActive_AccountWithoutABinding_CreatesItReBased()
+    public async Task SyncUserAndActive_ExistingClientWithoutABinding_AnchorsItToTheLiveCounter()
     {
         using var scope = App.Services.CreateScope();
 
@@ -139,9 +136,9 @@ public class XuiAccountSyncTest : UnitLevelServiceInitializer
 
         await service.SyncUserAndActive(Server, account, renewal);
 
+        // the counter was not reset, so the first poll must not charge the lifetime counter
         var binding = binding_moq.Data.Should().ContainSingle(b => b.AccountId == 3).Which;
-        binding.CounterAnchor.Should().BeNull();
-        binding.LastPollAt.Should().BeNull();
+        binding.CounterAnchor.Should().Be(1000);
         binding.ServerId.Should().Be(Server.Id);
     }
 
@@ -173,7 +170,7 @@ public class XuiAccountSyncTest : UnitLevelServiceInitializer
 
         await service.SyncUserAndActive(Server, account, renewal);
 
-        api_moq.Calls.Should().Equal("add:User3", "reset:User3");
+        api_moq.Calls.Should().Equal("add:User3");
 
         var added = api_moq.Clients.Single();
         added.Uuid.Should().NotBeNullOrEmpty();
@@ -182,7 +179,7 @@ public class XuiAccountSyncTest : UnitLevelServiceInitializer
     }
 
     [Fact]
-    public async Task SyncUserAndActive_StackedRenewal_PushesCumulativeQuotaAndStoredExpiry()
+    public async Task SyncUserAndActive_LegacyStackedHead_PushesCounterPlusStackedRemainingAndStoredExpiry()
     {
         using var scope = App.Services.CreateScope();
 
@@ -218,7 +215,8 @@ public class XuiAccountSyncTest : UnitLevelServiceInitializer
         await service.SyncUserAndActive(Server, account, renewal);
 
         var pushed = api_moq.Clients.Single();
-        pushed.TotalTrafficBytes.Should().Be(45 * StaticValues.BytesInGigLong);
+        // no live client in this test: counter 0 + stacked 45G minus TrafficUsed 5000
+        pushed.TotalTrafficBytes.Should().Be(45 * StaticValues.BytesInGigLong - 5000);
         pushed.ExpiryTime.Should().Be(new DateTimeOffset(stacked_expiry).ToUnixTimeMilliseconds());
         pushed.LimitIp.Should().Be(2);
     }

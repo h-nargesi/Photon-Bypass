@@ -42,6 +42,7 @@ class PlanApplication(
     Lazy<IJobContext> job_context,
     Lazy<IEmailService> email_srv,
     Lazy<IAccountEntitlementService> entitlement_srv,
+    Lazy<IGrantPushService> grant_push_srv,
     IGroupThreshold group_threshold,
     IOptions<ManagementOptions> options)
     : IPlanApplication
@@ -85,6 +86,7 @@ class PlanApplication(
     private Lazy<IJobContext> JobContext { get; } = job_context;
     private Lazy<IEmailService> EmailSrv { get; } = email_srv;
     private Lazy<IAccountEntitlementService> EntitlementSrv { get; } = entitlement_srv;
+    private Lazy<IGrantPushService> GrantPushSrv { get; } = grant_push_srv;
     private IOptions<ManagementOptions> Options { get; } = options;
     private IGroupThreshold GroupThreshold { get; } = group_threshold;
 
@@ -609,12 +611,11 @@ class PlanApplication(
         // first plan of the account: expiry starts now, the quota is its own share;
         // Docs/39 D1: a first-auth plan starts as the activation deadline instead —
         // the real expiry is corrected once from the router's end-time
+        // Docs/39 D1: a first-auth plan stores its activation deadline; an ordinary grant's
+        // window derives from its start + days (no merged projection since 2026-12-26)
         renewal.ExpirationDate = renewal.FirstAuth
             ? DateTime.Now.AddDays(limits.ActivationDeadlineDays!.Value)
-            : renewal.TimeLimitInDays.HasValue
-                ? DateTime.Now.AddDays(renewal.TimeLimitInDays.Value)
-                : null;
-        renewal.CumulativeTrafficLeft = renewal.TrafficLimit;
+            : null;
 
         // the price was fixed when the invoice was issued (Docs/29): the
         // settlement never quotes again
@@ -656,9 +657,14 @@ class PlanApplication(
             renewal.VpnAccountId = account.Id;
             renewal.WalletDebit = wallet_debit.Id;
 
+            // Docs/50 phase 7: the first grant of a new account is its head — its usage
+            // offset is the account's cumulative usage (normally zero)
+            renewal.UsageAtStart = (await PlanUsageReader.Value.GetUsage(account.Id))?.TrafficUsed ?? 0;
+
             await RenewalRepo.Value.Save(renewal);
 
-            await AccountRadiusSrv.Value.SyncUserAndActive(account, renewal);
+            // Docs/50 D8: the push rule — the head is pushed and stamped AppliedAt
+            await GrantPushSrv.Value.PushEligible(account);
 
             await PanelUserRepo.Value.DbContext.CommitAsync();
         }
@@ -780,23 +786,18 @@ class PlanApplication(
             ? LaterOf(now, head_end).AddDays(limits.ActivationDeadlineDays!.Value)
             : null;
 
-        var merged = PlanTimeline.Evaluate(
-            [.. AccountEntitlementService.MapFacts(timeline_rows, usage), NewGrantFacts(renew, fa_deadline)], now);
+        // Docs/50 phase 7 (2026-12-26): the merged projection is retired — the push paths
+        // read the current grant itself. ExpirationDate keeps one meaning on a sequential
+        // row: a first-auth grant's activation deadline (Docs/39 D1, amended D8 — counted
+        // from the head's actual end while queued), corrected to the real expiry once the
+        // activation is observed. An ordinary grant's window derives from its start + days.
+        renew.ExpirationDate = fa_deadline;
 
-        // Docs/50 phase 5 transition design (§D1: the merged view is a projection
-        // derived from the sequential model): the legacy push paths
-        // (XuiEncoding.BuildClient, CheckProfile) and the x-ui usage accounting
-        // keep reading the merged-lookahead answer from the new row's stacked
-        // columns — expiry = the tail end (the head's end plus every queued
-        // grant's days), quota = the tail traffic (the head's remaining plus the
-        // queued quotas). Storage stays one row per purchase; the phase-7
-        // reconciler replaces the push and retires the projection.
-        renew.ExpirationDate = renew.FirstAuth
-            // Docs/39 D1 (amended D8): a first-auth grant stores the activation
-            // deadline — counted from the head's actual end while queued
-            ? fa_deadline
-            : merged.TailEndAt;
-        renew.CumulativeTrafficLeft = merged.TailTrafficLeft;
+        // a grant that becomes the head at once starts counting usage from now
+        if (renew.State == RenewalState.Active)
+        {
+            renew.UsageAtStart = usage?.TrafficUsed ?? 0;
+        }
 
         var (stale, _) = await LoadStaleness(account, evaluation);
 
@@ -883,13 +884,18 @@ class PlanApplication(
 
             if (stale && realm_id is int new_realm)
             {
-                // D6: username and stacked state migrate to the user-chosen realm
+                // D6: username and the current grant migrate to the user-chosen realm; the
+                // migrated grant counts as applied on the new realm
                 await AccountRadiusSrv.Value.MigrateUserRealm(account, new_realm, renew);
                 await VpnAccountRepo.Value.Save(account);
+                await RenewalRepo.Value.MarkApplied(renew.Id, DateTime.Now);
             }
             else
             {
-                await AccountRadiusSrv.Value.SyncUserAndActive(account, renew);
+                // Docs/50 D8 (2026-12-26): the push rule — a queued ordinary grant is not
+                // pushed; the head, and a first-auth grant whose predecessors are all
+                // applied, are pushed and stamped AppliedAt
+                await GrantPushSrv.Value.PushEligible(account);
             }
 
             await VpnAccountRepo.Value.DbContext.CommitAsync();

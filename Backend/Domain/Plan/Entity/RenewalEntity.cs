@@ -79,5 +79,19 @@ public class RenewalEntity : IRenewalEntity, IBaseEntity
     /// </summary>
     public short? ActivationDeadlineDays { get; set; }
 
+    /// <summary>
+    /// Docs/50 D8 (phase 7, 2026-12-26): when this grant was pushed to its data plane.
+    /// NULL = not pushed yet. The push rule reads it: a live grant without it is pushed when
+    /// it is the head, or when it is first-auth and every grant ahead of it is applied.
+    /// </summary>
+    public DateTime? AppliedAt { get; set; }
+
+    /// <summary>
+    /// Docs/50 phase 7 (2026-12-26): the account's cumulative usage when this grant started.
+    /// The grant's own usage is the cumulative total minus this offset. NULL on a queued
+    /// grant and on the legacy cohort (whose head keeps the stacked mapping).
+    /// </summary>
+    public long? UsageAtStart { get; set; }
+
     public DateTime Created { get; init; } = DateTime.Now;
 }

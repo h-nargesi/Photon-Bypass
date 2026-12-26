@@ -21,6 +21,9 @@ public interface IXuiApi
 
     Task<XuiClientModel?> GetClient(ServerEntity server, string email);
 
+    /// <summary>One client's live counter (Docs/50 D7 as amended: the push reads it right before writing the total).</summary>
+    Task<XuiClientTrafficModel?> GetClientTraffic(ServerEntity server, string email);
+
     Task<XuiInboundModel> GetInbound(ServerEntity server);
 
     Task AddClient(ServerEntity server, XuiClientModel client);

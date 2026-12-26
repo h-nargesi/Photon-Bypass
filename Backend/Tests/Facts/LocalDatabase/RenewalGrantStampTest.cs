@@ -84,11 +84,11 @@ public class RenewalGrantStampTest : OutSourceLevelServiceInitializer
         // --- one stamp for the ended head, one for the grant that reached it
         var affected = await repo.StampGrants(
         [
-            new GrantStamp(head_id, RenewalState.Consumed, start, DateTime.Now.AddDays(13)),
-            new GrantStamp(queued_id, RenewalState.Active, DateTime.Now, null),
+            new GrantStamp(head_id, RenewalState.Active, RenewalState.Consumed, start, DateTime.Now.AddDays(13)),
+            new GrantStamp(queued_id, RenewalState.Queued, RenewalState.Active, DateTime.Now, null, UsageAtStart: 4321),
         ]);
 
-        affected.Should().Be(2);
+        affected.Should().BeEquivalentTo([head_id, queued_id]);
 
         var head = await connection.QuerySingleAsync<dynamic>(
             "select * from Renewal where Id = @id", new { id = head_id });
@@ -106,6 +106,14 @@ public class RenewalGrantStampTest : OutSourceLevelServiceInitializer
 
         ((byte?)queued.State).Should().Be((byte)RenewalState.Active);
         ((DateTime?)queued.StartAt).Should().BeCloseTo(DateTime.Now, TimeSpan.FromSeconds(1));
+        ((long?)queued.UsageAtStart).Should().Be(4321L, "the promotion stamps the usage offset");
+
+        // --- conditional: the same promotion again finds the row already moved and changes nothing
+        (await repo.StampGrants([new GrantStamp(queued_id, RenewalState.Queued, RenewalState.Active, DateTime.Now, null, 999)]))
+            .Should().BeEmpty("a second stamper that raced the first one must not report the row");
+        ((long?)(await connection.QuerySingleAsync<dynamic>(
+            "select UsageAtStart from Renewal where Id = @id", new { id = queued_id })).UsageAtStart)
+            .Should().Be(4321L, "an offset already stamped is kept");
 
         // --- the grant behind is a first-auth one that still waits: a start already
         // stamped is kept, and its deadline (counted from the real head-open moment) is written
@@ -119,8 +127,8 @@ public class RenewalGrantStampTest : OutSourceLevelServiceInitializer
             where  Id = @queued_id;
             """, new { queued_id, deadline = DateTime.Now.AddDays(30) });
 
-        (await repo.StampGrants([new GrantStamp(queued_id, RenewalState.Active, DateTime.Now.AddDays(-99), DateTime.Now.AddDays(5))]))
-            .Should().Be(1);
+        (await repo.StampGrants([new GrantStamp(queued_id, RenewalState.Active, RenewalState.Active, DateTime.Now.AddDays(-99), DateTime.Now.AddDays(5))]))
+            .Should().Equal(queued_id);
 
         var restamped = await connection.QuerySingleAsync<dynamic>(
             "select * from Renewal where Id = @id", new { id = queued_id });
@@ -131,7 +139,7 @@ public class RenewalGrantStampTest : OutSourceLevelServiceInitializer
             "while the first-auth grant waits, the stored date is its activation deadline");
 
         // --- nothing to stamp writes nothing
-        (await repo.StampGrants([])).Should().Be(0);
+        (await repo.StampGrants([])).Should().BeEmpty();
     }
 
     /// <summary>One panel user, one VPN account and one renewal per state; a state of null is a legacy row.</summary>

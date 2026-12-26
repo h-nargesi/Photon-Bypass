@@ -23,7 +23,7 @@
 | 9 | `ResetPassword.sql` | `ResetPassword` | |
 | 10 | `TelegramLink.sql` | `TelegramLink` | Docs/21 D2 |
 | 11 | `TrafficData.sql` | `TrafficData` | دلتا-ردیف؛ UK inline روی `SessionId` |
-| 12 | `Renewal.sql` | `Renewal` | ستون‌های x-ui (Docs/17 D6/D14) ادغام‌شده؛ از Docs/50: `State` (صف ترتیبی + backfill کوهورت D11)، `StartAt` و `ActivationDeadlineDays` (گذارها، D8) |
+| 12 | `Renewal.sql` | `Renewal` | ستون‌های x-ui (Docs/17 D6/D14) ادغام‌شده؛ از Docs/50: `State` (صف ترتیبی + backfill کوهورت D11)، `StartAt` و `ActivationDeadlineDays` (گذارها، D8)، `AppliedAt` و `UsageAtStart` (قاعده‌ی push و offset مصرف، فاز ۷ — ۲۰۲۶-۱۲-۲۶) |
 | 12b | `AccountEntitlement.sql` | `AccountEntitlement` | Docs/50 فاز ۴ — read model ماده‌شده‌ی خط زمانی ترتیبی (سایه؛ FK به VpnAccount) |
 | 12c | `DataPlaneBinding.sql` | `DataPlaneBinding` | Docs/50 فاز ۶ — لنگر شمارنده‌ی x-ui (کپی D11 از آخرین Renewal؛ FK/UNIQUE به VpnAccount) |
 | 13 | `Invoice.sql` | `Invoice` | سابق `PaymentP2.sql` |

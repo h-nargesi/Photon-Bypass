@@ -94,6 +94,7 @@ flowchart TB
 | `Renewal.State` (sequential grant state) | `Renewal.sql` | `COL_LENGTH IS NULL` (Docs/50 phase 5) — existing rows stay NULL = the legacy cohort, nothing is backfilled |
 | `AccountEntitlement`, `DataPlaneBinding` (new tables) | their own scripts | `OBJECT_ID(...) IS NULL` (Docs/50 phases 4 and 6) |
 | `Renewal.StartAt`, `Renewal.ActivationDeadlineDays` (observed grant starts; the first-auth deadline days) | `Renewal.sql` | `COL_LENGTH IS NULL` (Docs/50 D8, phase 7) — existing rows stay NULL |
+| `Renewal.AppliedAt`, `Renewal.UsageAtStart` (the push marker; the account usage when the grant started) | `Renewal.sql` | `COL_LENGTH IS NULL` (Docs/50 phase 7, 2026-12-26); backfill `AppliedAt IS NULL` → `AppliedAt = Created` for non-terminal rows, `UsageAtStart` for sequential heads only — re-running changes nothing |
 | Copy of the x-ui counter anchor into `DataPlaneBinding` | `DataPlaneBinding.sql` | `NOT EXISTS (binding for the account)` and a latest renewal that carries an anchor or a poll time (Docs/50 D11, the anchor phase — re-running copies nothing new) |
 
 چک‌های پیش از deploy و موارد عملیاتی (مقدار قدیمی `WalletDeactivationThreshold`، توزیع `CalculationMethod`) در [Docs/19](19-deploy-runbook.md). فاکتورهای `Pending` پیش از این release نقل‌قول ندارند و از توکن‌های `u/d/g` در `Action` تسویه می‌شوند (Docs/29).

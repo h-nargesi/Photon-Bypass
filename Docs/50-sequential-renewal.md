@@ -1,15 +1,17 @@
 # 50 — Sequential renewal: one plan model for Radius and x-ui
 
-> **خلاصه**: سند تصمیم معماری تمدید ترتیبی برای هر دو نوع سرور (Radius و x-ui)؛ همه‌ی تصمیم‌های مالک (D1 تا D13)، طبقه‌بندی مصرف‌کنندگان `PlanState`، ایرادهای یافت‌شده و فازبندی. پرسش ۹ به جلسه‌ی مالی موکول شده و هنوز چیزی پیاده نشده است.
+> **خلاصه**: سند تصمیم معماری تمدید ترتیبی برای هر دو نوع سرور (Radius و x-ui)؛ همه‌ی تصمیم‌های مالک (D1 تا D13، با اصلاحیه‌های ۲۰۲۶-۱۲-۲۶ برای D2، D6، D7 و D8)، طبقه‌بندی مصرف‌کنندگان `PlanState`، ایرادهای یافت‌شده و فازبندی. فازهای ۱ تا ۷ و ۹ پیاده شده‌اند؛ لغو و عودت (D5) و پرسش ۹ منتظر جلسه‌ی مالی هستند (§۹).
 
-Status: **Execution — decisions closed (Q9 deferred to a finance session). Phases 1–5 landed
-2026-12-23; phase 6, the phase-9 backfill, the phase-7 queue probe and the transition service
-on 2026-12-24. Open: the head-only push on User Manager, the x-ui lookahead (phase 7), and
-phase 8 (D5) after the finance session.** D1–D3 were
-taken by the owner on 2026-12-21, D4–D13 on 2026-12-21/22. The design comes from the
-2026-12-20 architecture session (summarized in the root `planstate.md`). While phases land,
-`AGENTS.md` and the earlier decision records describe the current behaviour; each record this
-document amends carries a forward pointer.
+Status: **Execution — phases 1–7 and 9 implemented (2026-12-23 … 2026-12-26). Open: phase 8
+(D5 cancellation and refund) and Q9, both waiting for the finance session — see §9.**
+D1–D3 were taken by the owner on 2026-12-21, D4–D13 on 2026-12-21/22. On 2026-12-26 the
+owner simplified the remaining phase-7 decisions: D7 (the x-ui lookahead) is replaced by a
+panel-driven transition without a counter reset, D8's push rule gained the first-auth
+exception and the per-grant `AppliedAt` marker, and D6 is settled as written (the
+`-u{n}` profile segment with `override-shared-users`). The design comes from the
+2026-12-20 architecture session. While phases land, `AGENTS.md` and the earlier decision
+records describe the current behaviour; each record this document amends carries a forward
+pointer.
 
 Execution decisions taken with the owner on 2026-12-23 (before phase 1):
 
@@ -84,10 +86,10 @@ the timeline engine:
 
 **Phase 7, step 1 — the queue probe (2026-12-24).** See D8: User Manager does not run assigned
 profiles one after another, so the push carries the head only. The remaining phase-7 work, in
-the order the probe suggests: the transition service (stamped `State`/`StartAt`, the queued
+the order the probe suggested: the transition service (stamped `State`/`StartAt`, the queued
 first-auth deadline counted from the actual end, the D13 notice) → the head-only push on User
-Manager with D6's profile-level connection count → the x-ui lookahead and its boundary
-corrections (D7) → retiring the merged projection.
+Manager with D6's profile-level connection count → the x-ui transition (D7) → retiring the
+merged projection. All of it landed on 2026-12-26 (steps 3–6 below).
 
 **Phase 7, step 2 — the transition service (2026-12-24).** The timeline engine has derived
 every transition since phase 5; nothing had persisted them. `GrantTransitionService` (hourly
@@ -118,31 +120,56 @@ deadline only while `ActivationDate IS NULL`), so the x-ui usage writer on the s
 never overwritten, and the stamp is not clobbered by the activation job either. A run that
 finds no transition writes nothing; a failed notice is logged, never retried into a duplicate.
 
-Still open in phase 7: the head-only push on User Manager (the stamps now make it possible —
-the service knows exactly when the head changed), D6's profile-level connection count, the x-ui
-lookahead and its boundary corrections (D7), the first-auth grant's notice at activation, and
-retiring the merged projection.
+**Phase 7, steps 3–6 (2026-12-26)** — the owner simplified the remaining decisions (see the
+amendments under D2, D6, D7 and D8) and the rest of phase 7 landed:
 
-*The shape the head-only push takes (worked out for the next session, not decided by the
-owner yet):*
+- **Three defects of the queued first-auth path, fixed first.** (1) The activation read-back
+  took the account's *latest* renewal as its candidate, so a pending first-auth head with a
+  grant queued behind it was never stamped activated, and a queued first-auth grant that was
+  the latest row was activated by the head's sessions. The candidate is now the pending
+  first-auth **head** (`State = Active` or the legacy NULL row), the session floor is
+  `COALESCE(StartAt, Created)`, and the correction re-reads the row by its id. (2) The engine
+  let a stamped `StartAt` win over `ActivationDate`; for a first-auth grant promoted from the
+  queue that start is the moment it reached the head, so its window began before its first
+  connection. An activated first-auth grant now starts at its `ActivationDate`. (3)
+  `StampGrants` is conditional on the row's previous state and returns the ids it actually
+  changed, so two stampers (the hourly job and the 300-second x-ui collector) never notify
+  the same start twice.
+- **Per-grant usage offset.** `Renewal.UsageAtStart` is the account's cumulative usage when
+  the grant started; a sequential grant's usage is the account total minus that offset. The
+  transition service stamps it at promotion (the previous grant's offset plus its quota,
+  capped at the current total, so a forfeited or overshot remainder never reaches the next
+  grant); a purchase that becomes the head at once stamps the current total. The legacy head
+  keeps the `LegacyStacked` mapping. This also closes the Radius band leak: `TotalPlanState`
+  summed the quotas of every earlier renewal regardless of state, so traffic D2 forfeits
+  stayed available in the panel's reading.
+- **The push rule and `Renewal.AppliedAt`** (D8 as amended): one rule, evaluated at
+  settlement and after every transition run — a live grant without `AppliedAt` is pushed
+  when it is the head, or when it is first-auth and every grant ahead of it is applied. A
+  first-auth grant left behind is therefore pushed by the same run that applies the grant
+  ahead of it, and a failed push is retried by the next run. User Manager assignments of a
+  grant the panel shows ended are removed (on RouterOS versions where a first-auth profile
+  never leaves `waiting`, the router alone would keep answering).
+- **D6 as written**: every User Manager profile carries `-u{n}` (`-u0` = unlimited) and
+  `override-shared-users`; `CheckUser` writes the user-level `shared-users` only when it
+  creates the user, so the legacy cohort's rows (assigned before this release, without an
+  override) keep the limit of the legacy head.
+- **x-ui without a reset** (D7 replaced): the push sets `total = live counter + the current
+  grant's remaining`, overrides `expiryTime` with the grant's own end and sets `limitIp`
+  from the grant. The counter is never reset, so the anchor is never voided by a push. The
+  x-ui transition runs inside the 300-second collector, after the poll and under the realm
+  token, so a boundary costs at most one poll interval.
+- **The merged projection is retired**: the settlement no longer writes the tail into the
+  new row's `ExpirationDate` / `CumulativeTrafficLeft`; the readers derive usage and expiry
+  from the timeline. `ExpirationDate` keeps one meaning per row: the activation deadline of
+  a pending first-auth grant, the real expiry once it is activated.
+- **Migration**: production holds no queued grant. The guarded block backfills
+  `AppliedAt = Created` for every non-terminal row (the previous release pushed every
+  purchase at settlement) and `UsageAtStart` for sequential heads so that their current
+  remaining is preserved.
 
-- *Rule on the router: **at most one assignment per user — the head's profile**. A purchase
-  that queues grants nothing on the router (only its profile row is prepared, so its promotion
-  is instant); a purchase that becomes the head, and the transition that promotes a queued
-  grant, reconcile the user to exactly one `user-profile` row. The reconcile is idempotent
-  (keep the row that already carries the head's profile, remove the rest, assign when missing)
-  and needs no grant-to-row identity.*
-- *The legacy cohort is the exception that proves the rule: a migrated head's stacked limits
-  **are** the sum of its component purchases' assignments (the rows the D11 backfill marks
-  `Consumed` on the panel), so those assignment rows are left alone while the legacy head is
-  current. They are all expired on the router by the time the panel's head ends (each profile
-  ends at assignment + validity, the stacked end at `LaterOf(now, old end) + days` — never
-  earlier), so the first promotion behind a legacy head may remove them safely.*
-- *The connection count then has one carrier at a time: the user-level `shared-users` set when
-  the head is assigned. That satisfies D6's intent (queued grants may differ) without the
-  `-u{n}` profile twins — **an owner decision to confirm or to keep D6 as written**.*
-- *x-ui needs nothing in this slice: its push already sends the merged tail (the lookahead of
-  D7); only the boundary corrections and the minute-level time job remain.
+The first-auth activation notice was dropped from the open list by the owner (2026-12-26):
+D13 covers ordinary grants only.
 
 
 ## 1. Context
@@ -152,7 +179,7 @@ The two data-plane families model a plan in fundamentally different ways:
 | Axis | Radius (User Manager / RadiusDesk) | x-ui |
 |---|---|---|
 | State model | One profile record per renewal on the server | One current state per client |
-| Stacking | Unverified whether the router queues assigned profiles (D8 probe) | No queue; the panel must merge |
+| Stacking | Probed (D8): the router runs assigned profiles concurrently, so the panel pushes the head only | No queue; the panel pushes the current grant only (D7 as amended) |
 | Usage accounting | Append-only sessions with start/stop | One resettable cumulative counter |
 | History on the server | Kept, can be read back | None; lost unless the panel records it |
 | Manual edits | Drift, reconcilable | Can destroy the usage truth (reset, restore, rebuild) |
@@ -193,8 +220,9 @@ enforces that sum (Docs/17 D16).
 - **The same sequence under D2:** grant 1 ends when its 40 GB runs out (around day 17), and its
   remaining 43 days are forfeited. Grant 2 starts then and ends by day 77 at the latest. Expiry
   can never exceed the current grant's start plus the queued grants' days, and D9 caps the queue.
-- **On x-ui (D7):** the lookahead push sends 45 GB with an expiry of day 120; the
-  traffic-boundary correction pulls the expiry back to day 77 at the next poll.
+- **On x-ui (D7 as amended 2026-12-26):** the push carries the current grant only — 5 GB
+  left with an expiry of day 60; when grant 1 ends, the next poll pushes grant 2 with its
+  own 40 GB and an expiry of day 77.
 - **Not only x-ui:** `Renewal.ExpirationDate` is merged in the database for every plane, so the
   finish warning and the abandonment job read the inflated date as well.
 - **Owner decision (2026-12-22):** no interim fix on the current code. The defect is closed by
@@ -219,6 +247,14 @@ An unlimited (NULL) axis never ends a grant.
 Example: 10 days and 0 GB are left, and a 30-day / 50 GB plan is bought. The current grant has
 already ended by traffic, so the new grant starts now and runs 30 days (the merged policy would
 have given 40 days).
+
+*Amended 2026-12-26 (x-ui encoding).* The x-ui counter is never reset, so the allowance is
+encoded against the live counter: `total = live counter + the current grant's remaining
+traffic` (a fresh grant's remaining is its quota). "Add the new quota to the previous total"
+would carry a time-ended grant's unused traffic into the next grant and break D2. The expiry
+is always **overridden** with the current grant's own end, never added. Usage that arrives
+between the grant's end and the next poll is charged to the ended grant and forgiven, the same
+way User Manager treats it. *Implemented 2026-12-26.*
 
 ### D3 — The dashboard shows the current grant, plus a queue summary
 
@@ -277,19 +313,37 @@ so no data clean-up is needed. *Implemented 2026-12-23 (phase 2).*
 - **x-ui.** `limitIp` is set in the transition push (D7). Bandwidth is not enforced on x-ui and
   stays that way.
 
-### D7 — x-ui lookahead push
+*Owner decision 2026-12-26: D6 stays as written, and the override is mandatory on every
+profile.* The profile name gains `-u{n}` (`-u0` = unlimited connections), so two grants that
+differ only in the connection count never share a profile row (`CheckProfile` adopts a
+same-named row without checking its override). `CheckUser` writes the user-level
+`shared-users` only when it creates the user: the legacy cohort's rows carry no override and
+still obey the user value, which equals the legacy head's count. The first-auth read-back
+looks the `-u{n}` name up and falls back to the pre-D6 name for a grant assigned before this
+release. *Implemented 2026-12-26.*
 
-- **The run.** Consecutive grants with the same `limitIp` are pushed to x-ui as one combined
-  allowance (total traffic and the predicted end of the run). Storage stays per grant (D1).
-- **Corrections.** At each grant boundary inside the run the panel sends a correction that only
-  ever **reduces** the allowance, so the client is never disabled and D2 stays exact:
-  - **Time boundary** (predictable): a minute-level job resets the counter and sets the next
-    grant's traffic share, forfeiting the leftover.
-  - **Traffic boundary** (seen at the next poll): the panel pulls the expiry forward to
-    "now + the next grant's days".
-- **A change of `limitIp`** ends the run: x-ui disables the client at the run's end and the next
-  poll pushes the next grant. A gap of up to `XuiTrafficOptions:IntervalSeconds` (300 s,
-  unchanged) is accepted (Q6).
+### D7 — x-ui: the current grant only, no counter reset (replaced 2026-12-26)
+
+The lookahead run and its reducing corrections are **withdrawn**. x-ui follows the same
+sequential rule as User Manager, driven by the panel:
+
+- **Push.** Only the current grant is pushed: `total = live counter + the grant's remaining
+  traffic`, `expiryTime` overridden with the grant's own end (its stamped start plus its
+  days; 0 = unlimited), `limitIp` from the grant. A queued grant is never pushed. The
+  counter is never reset, so a push never voids the anchor (D2 as amended).
+- **Transition.** After each poll of the 300-second collector (`XuiTrafficOptions:IntervalSeconds`),
+  under the same realm token, the panel stamps the transitions of that realm's accounts and
+  pushes the grant that became the head. A boundary therefore costs the user at most one poll
+  interval of disconnection — accepted for every boundary, not only for a `limitIp` change
+  (Q6 as amended).
+- **Settlement.** A settlement reconciles the client to the timeline's current grant under
+  the realm token; it never pushes the row it just wrote when that row is queued.
+- **Failure.** If the panel or the collector stops, a client stays disabled at its boundary
+  until the next successful run; the collector's failure is logged per realm.
+
+*Superseded text (2026-12-22): consecutive grants with the same `limitIp` pushed as one
+combined allowance, a minute-level job resetting the counter at each time boundary, and the
+expiry pulled forward at the poll after a traffic boundary.*
 
 ### D8 — Transitions and the queued first-auth grant
 
@@ -314,17 +368,43 @@ so no data clean-up is needed. *Implemented 2026-12-23 (phase 2).*
   for User Manager and the push carries **the head only**: a queued grant is not assigned until
   the previous grant ends. That also settles the grant-to-row identity risk (VM04 rejects
   `comment`, Docs/39 D13): with at most one assignment per user there is nothing to tell apart.
-  *Still open — the push itself.* Until the transition service and the head-only push land,
-  every settled purchase keeps assigning its own profile (the pre-existing behaviour), so on a
-  User Manager realm a queued grant's clock runs on the router while the panel lists it as
-  queued.
+  *(Historical: until the push rule of 2026-12-26 landed, every settled purchase kept
+  assigning its own profile, so a queued grant's clock ran on the router while the panel
+  listed it as queued.)*
 - **x-ui first-auth.** Stays refused (Docs/39 D9 unchanged).
 
 *Landed 2026-12-24 (the transition service):* the stamped transitions (`Queued → Active` with
 `Renewal.StartAt`, `→ Consumed`/`Expired`), the observed start as the engine's fact, and the
 queued first-auth deadline counted from the actual head-open moment (`Renewal.ActivationDeadlineDays`).
-*Open:* the head-only push itself, the x-ui first-auth transitions, and the notice of a
-first-auth grant at its activation.
+
+*Amended 2026-12-26 — the push rule (owner decision).* Assigning a queued first-auth grant
+early does not burn its validity: a first-auth profile waits. So the push follows one rule on
+both data planes, evaluated at settlement and after every transition run:
+
+> A live grant whose `Renewal.AppliedAt` is NULL is pushed when it is the head, **or** when it
+> is a first-auth grant and every grant ahead of it has `AppliedAt` set.
+
+- The owner confirmed that the probed concerns (a waiting profile's limitations, an early
+  start on re-authentication, the order of two waiting rows) do not arise on the deployed
+  RouterOS versions.
+- The rule needs no cascade step: a first-auth grant left behind is pushed by the same run
+  that applies the grant ahead of it, before that grant can end on the router. A push that
+  failed is retried by the next run, because `AppliedAt` stays NULL.
+- `AppliedAt` is the per-grant marker that a push happened. It is needed because two grants
+  of the same shape share one profile name and VM04 rejects `comment` (Docs/39 D13), so the
+  router cannot tell whether the grant at the head was already assigned; without the marker
+  the promotion would assign it a second time.
+- A User Manager assignment of a grant the panel shows ended or expired is removed. This is
+  required on versions where a first-auth profile never leaves `waiting` (Docs/39 D10): such
+  a profile answers authentication without ever starting its validity, so only the panel can
+  end it. The legacy head's component assignments stay while the legacy head is current; the
+  first promotion behind it removes them.
+- On User Manager a boundary is applied by the hourly job (the session sync stays hourly
+  because of the Docs/27 caps), so an ordinary grant that follows another can start up to
+  about an hour late; a first-auth grant pushed ahead of time starts without a gap.
+- x-ui refuses first-auth, so on x-ui the rule reduces to "push the head".
+
+*Implemented 2026-12-26.*
 
 ### D9 — Queue cap
 
@@ -397,8 +477,8 @@ finish-service warning stays for the end of the whole queue.
 
 *Implemented 2026-12-24 for ordinary grants* (`GrantNoticeService`, called by the transition
 service when it stamps a grant `Queued → Active`; `NextGrantStarted` on the email and social
-contracts). A waiting first-auth grant has not started — its notice belongs to the moment its
-activation is observed, which is not wired yet.
+contracts). *Owner decision 2026-12-26:* a first-auth grant gets no notice at its activation;
+D13 covers ordinary grants only.
 
 ### Q9 — Deferred
 
@@ -462,21 +542,24 @@ DataPlaneBinding   (one row per account × server)
   `SyncUserAndActive` re-bases the binding on a push; `PlanUsageReader` reads the binding for
   the "authoritative renewal columns" signal. The script's second batch is the D11 anchor
   copy (latest renewal per account, `NOT EXISTS` guard); `XuiTrafficAccounting.AnchorOf`
-  rules the deploy window (the phase-6 record below). `ExternalId`/`AppliedVersion` land
-  with the phase-7 reconciler. The two `Renewal` anchor columns stay readable as the
-  transitional source for one release, then are dropped (root `TODO.md`).*
-- **Capability-based adapters.** Each adapter declares its abilities (`QueuesGrants`,
-  `NativeFirstAuth`, `SessionAccounting`, `CounterReset`, `BandwidthLimit`, `OnDemandUsageRead`).
-  Nothing above Infrastructure asks for a kind — the Docs/43 D4 rule, generalized.
-  `QueuesGrants` is set for User Manager only after the D8 probe.
-- **Desired-state reconciler.** The reconciler builds a `DesiredClientState` (enabled, expiry,
-  traffic quota, connections, bandwidth) from the entitlement and applies it idempotently:
-  nothing to do while `AppliedVersion == Version`. User Manager gets the head or the whole queue
-  (D8); x-ui gets the lookahead run (D7). Side effects run after commit (`ApplyAfterCommit` /
-  outbox); a failure is retried by the reconciler.
-- **One usage shape.** Radius sessions and x-ui counter deltas both become `UsageEvent` rows
-  (epoch detection stays as in Docs/17 D10). One writer attributes each event to the active
-  grant and updates `AccountEntitlement` in the same transaction.
+  rules the deploy window (the phase-6 record below). The two `Renewal` anchor columns stay
+  readable as the transitional source for one release, then are dropped (root `TODO.md`).
+  *Amended 2026-12-26:* `ExternalId`/`AppliedVersion` are not added — the per-grant
+  `Renewal.AppliedAt` marker replaced the account-level applied version. A push no longer
+  re-bases the binding, because the counter is never reset (D7 as amended).*
+- **No data plane queues grants.** The D8 probe showed User Manager runs assigned profiles
+  concurrently, and x-ui holds one client state, so both adapters push what the rule of D8
+  names and nothing above Infrastructure asks for a kind (the Docs/43 D4 rule). The
+  capability flags of the original design were not added.
+- **The push rule instead of a versioned reconciler** *(amended 2026-12-26)*. One
+  application service evaluates the D8 rule for an account and pushes each eligible grant
+  through the account dispatcher; a successful push stamps `AppliedAt`. The settlement, the
+  hourly transition run and the x-ui collector call it. A failed push leaves `AppliedAt`
+  NULL and the next run retries it. The settlement keeps its existing compensation (a failed
+  push rolls the purchase back).
+- **One usage shape per grant.** The account's cumulative usage (the `TrafficData` rows)
+  minus the grant's `Renewal.UsageAtStart` is the grant's usage on both data planes; the
+  legacy head keeps the `LegacyStacked` mapping of D11.
 - **First-auth is a grant property** whose start is observed, never assumed (D8).
 
 ```mermaid
@@ -486,9 +569,9 @@ flowchart LR
   Grants --> Engine["Timeline engine (pure)"]
   Events --> Engine
   Engine --> Ent["AccountEntitlement (Version++)"]
-  Ent --> Rec["Reconciler"]
-  Rec -->|"desired state"| AR["Radius adapter"]
-  Rec -->|"lookahead run"| AX["x-ui adapter"]
+  Ent --> Push["Push rule (AppliedAt)"]
+  Push -->|"head, or first-auth ahead of time"| AR["Radius adapter"]
+  Push -->|"current grant only"| AX["x-ui adapter"]
   AR -->|"sessions"| Usage
   AX -->|"counter deltas"| Usage
 ```
@@ -519,7 +602,9 @@ settlement, `TrafficLeft` from the cumulative bands or, for x-ui, from `IPlanUsa
 **Removed**
 
 - The settlement stacking: `LaterOf`, `StackRemainingTraffic` and `Renewal.CumulativeTrafficLeft`.
-  A new grant is appended to the queue; nothing is merged at purchase time.
+  A new grant is appended to the queue; nothing is merged at purchase time. *Since 2026-12-26
+  the settlement writes neither `ExpirationDate` (except a first-auth deadline) nor
+  `CumulativeTrafficLeft` on the new row.*
 - `PlanPurchase.Quote` `State*` inputs (D12).
 - `PlanApplication.EnsureNotPendingActivation` (D8 lifts the refusal).
 
@@ -532,7 +617,9 @@ settlement, `TrafficLeft` from the cumulative bands or, for x-ui, from `IPlanUsa
 **Replaced**
 
 - `PlanUsageReader` (the per-data-plane decision source, Docs/17 D14, Docs/46 D1) is replaced by
-  `AccountEntitlement`.
+  `AccountEntitlement`. *Since 2026-12-26 the reader answers the account's cumulative usage,
+  last activity and — for a legacy head only — the stacked expiry and remaining; every
+  sequential decision reads the timeline.*
 
 ## 5. Defects found in the current code
 
@@ -577,7 +664,7 @@ it with the sequential implementation only.
 | Q3 | Per-grant connections and bandwidth at the transition. | D6 (per-profile `override-shared-users`; `limitIp` in the push) and D7. |
 | Q4 | A first-auth grant behind another grant. | D8 — waits at the head; deadline from the actual end of the previous grant. |
 | Q5 | Queue length cap. | D9 — count cap, default 3. |
-| Q6 | The x-ui transition gap. | Accepted up to the poll interval (300 s) on a `limitIp` change (D7). |
+| Q6 | The x-ui transition gap. | Accepted up to the poll interval (300 s) — since 2026-12-26 for every boundary, because x-ui pushes the current grant only (D7 as amended). |
 | Q7 | Who detects a transition. | D8 — the engine predicts, an observed start overrides. |
 | Q8 | Realm switch with a queue. | D10 — re-pick only when nothing is left. |
 | Q9 | Rejected receipt versus a queued grant. | Deferred to a finance session; today's blocking holds. |
@@ -594,10 +681,22 @@ it with the sequential implementation only.
    path changes until the divergence is zero or explained.
 5. **Switch the read paths** following the §4 classification.
 6. **Move the counter anchor** from `Renewal` to `DataPlaneBinding`.
-7. **User Manager queue probe** on the test VM, then the **desired-state reconciler and adapters**
-   (D6–D8, capabilities, versioned idempotent apply).
+7. **User Manager queue probe** on the test VM, then the **push rule and adapters** (D6–D8:
+   `AppliedAt`, the per-grant usage offset, the x-ui transition in the collector).
+   *Implemented 2026-12-26 in the simplified shape of the 2026-12-26 amendments.*
 8. **D5 cancellation and refund**, after the Q9 finance session.
-9. **D11 migration.**
+9. **D11 migration.** *Implemented 2026-12-24.*
+
+## 9. Open issues
+
+- **D5 — cancellation with refund** (phase 8). Not implemented; the rules above stand, the
+  financial details belong to the finance session.
+- **Q9 — a rejected receipt or a debt against a queued grant.** Deferred to the same finance
+  session. Until then today's behaviour holds: a rejected receipt blocks the whole account
+  (Docs/15).
+
+Both items were carried over from the root `planstate.md` summary, which was removed on
+2026-12-26 because every other item in it is recorded here.
 
 Each phase lands as small themed commits, gets its own amendment here, and updates the
 [Docs/18](18-test-coverage.md) §4 matrix when it adds tests. `AGENTS.md` conventions change only

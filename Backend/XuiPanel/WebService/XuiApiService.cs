@@ -48,6 +48,13 @@ class XuiApiService(IXuiHttpClientProvider provider) : IXuiApi
         return clients.FirstOrDefault(client => client.Email == email);
     }
 
+    public async Task<XuiClientTrafficModel?> GetClientTraffic(ServerEntity server, string email)
+    {
+        var stats = await ListClientTraffic(server);
+
+        return stats.FirstOrDefault(row => row.Email == email);
+    }
+
     public async Task<XuiInboundModel> GetInbound(ServerEntity server)
     {
         var inbound = await GetManagedInbound(server);
