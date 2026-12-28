@@ -1,129 +1,158 @@
-# 51 — قواعد محصولی تمدید و پرداخت با آستانه
+# 51 — Threshold renewal and payment: product rules
 
-> **English summary**: Product requirements for threshold-based renewals, payment review, wallet credit and debt collection. The technical implementation design is in [Docs/52-renewal-payment-technical-design.md](52-renewal-payment-technical-design.md).
+> **خلاصه**: قواعد محصولی تمدید با آستانه، بررسی رسید، هدیه، رد اعتبار و مسدودی مالی؛ جزئیات فنی در Docs/52 است.
 
-وضعیت: **مشخصات محصول برای پیاده‌سازی؛ این سند تصمیم‌های بسته و باز را از هم جدا می‌کند. رفتار فعلی کد هنوز با همه‌ی این قواعد منطبق نیست.**
+Status: **Product specification for implementation. Closed and open decisions are separated. Current code does not yet follow every rule in this record.** Amended 2026-12-28 after the sequential-renewal implementation (Docs/50) and the finance discussion of the same day.
 
-این سند رفتار مورد انتظار کاربر و سیاست مالی را مشخص می‌کند. جزئیات وضعیت‌های پایگاه داده، تراکنش‌ها، APIها، قفل هم‌زمانی و تست‌ها در سند فنی ۵۲ است. در صورت تعارض، این سند برای رفتار محصول و سند ۵۲ برای نحوه‌ی پیاده‌سازی مرجع است.
+This record owns the user-visible behaviour and the money policy. Persistence, transactions, APIs, locking and tests live in [Docs/52](52-renewal-payment-technical-design.md). If the two records disagree, this one wins for product behaviour and Docs/52 wins for implementation shape.
 
-## ۱. واژه‌ها و قواعد پایه
+The sequential grant model of Docs/50 is already live. Finance decides whether a purchase may be delivered. Whether that grant is pushed to the server now, or waits in the queue, is the Docs/50 push rule.
 
-| اصطلاح | تعریف |
+## 1. Terms
+
+| Term | Meaning |
 |---|---|
-| موجودی معتبر کیف (`B`) | فقط پولی که تایید شده است در موجودی محسوب می‌شود. رسیدی که کاربر ثبت کرده ولی ادمین هنوز تایید نکرده، اعتبار مالی ندارد و در هیچ محاسبه‌ای شرکت نمی‌کند. |
-| آستانه مؤثر (`T`) | کف موجودی پرداخت‌کننده: override شخصی در صورت وجود، وگرنه کف گروه. هر دو مقدار سقف صفر دارند (`T ≤ 0`)؛ آستانه‌ی گروه `NOT NULL DEFAULT 0` است. تغییر آستانه به‌تنهایی sweep فوری اجرا نمی‌کند. با `T = 0`، اعتبار A2 عملاً ممکن نیست؛ برای فعال‌کردن اعتبار باید آستانه‌ی گروه یا شخصی منفی باشد. |
-| عامل (`actor`) | کاربر لاگین‌شده‌ای که درخواست خرید را ثبت می‌کند. گیت‌های غیرمالی ساخت اکانت روی اوست. کف آستانه به خرید اول وابسته نیست و برای ساخت اکانت و تمدید یکی است. |
-| قیمت تمدید (`E`) | مبلغ نهایی پلن در زمان خرید؛ مبلغ فاکتور از قیمت همان زمان پیروی می‌کند. |
-| رسید در انتظار بررسی | مدرک و مبلغ اعلام‌شده‌ای که هنوز ادمین تأیید نکرده است. تا تأیید، در موجودی یا هیچ محاسبه‌ی مالی وارد نمی‌شود و خرید پلن را تحویل نمی‌دهد. |
-| رسید تاییدشده | واریزی‌ای که ادمین تایید کرده یا خودش به‌عنوان واریزی انجام‌شده ثبت کرده است. اعتبار آن در محاسبات مالی وارد می‌شود. |
-| فاکتور | سابقه‌ی مالی سفارش و مبلغ آن. |
-| قبض | فاکتورِ خریدی که قبلاً تحویل شده اما مبلغ آن هنوز از طریق کیف وصول نشده است. قبض نوع سند جداگانه‌ای نیست؛ همان فاکتور با وضعیت «تحویل‌شده و بدهکار» است. |
-| فرآیند sweep آستانه | بررسی دوره‌ای موجودی پرداخت‌کنندگان نسبت به کف مؤثر. اگر `B < T` باشد، اکانت‌های VPN فعالِ خود payer و اکانت‌های VPN فعالِ زیردستانی که قدرت تمدید ندارند `Blocked` می‌شوند. زیردستی که خودش قدرت تمدید دارد مشمول این sweep نیست. با رفع همه‌ی علت‌های مالی مسدودی، فقط اکانت‌هایی که پیش از آن فعال بوده‌اند می‌توانند به `Active` برگردند. تغییر آستانه به‌تنهایی sweep فوری ندارد. |
+| Counted wallet balance (`B`) | Only approved money counts. A receipt the user submitted and the admin has not approved has no financial effect and takes part in no calculation. |
+| Effective threshold (`T`) | The payer's floor: a personal override when one is set, otherwise the group floor. Both values are capped at zero (`T ≤ 0`). The group threshold is `NOT NULL DEFAULT 0`. Changing a threshold does not run an immediate sweep. With `T = 0`, credit renewal (A2) is impossible; credit requires a negative group or personal threshold. |
+| Actor | The logged-in user who submits the purchase. Non-financial new-account gates apply to the actor. The threshold floor is the same for a first purchase and a renewal. |
+| Renewal price (`E`) | The final plan price at purchase time. The invoice amount follows that snapshot. |
+| Receipt awaiting review | Evidence and a declared amount the admin has not yet approved. Until approval it does not enter the balance or any money calculation, and it does not deliver a plan purchase. |
+| Approved receipt | A deposit the admin approved, or recorded as already received. Its credit enters the money calculations. |
+| Invoice | The financial record of an order and its amount. |
+| Bill | An invoice of a purchase that was already delivered and whose amount has not yet been collected through the wallet. A bill is not a separate document type; it is the same invoice in the "delivered and unpaid" state. |
+| Grant | One purchase on the sequential timeline (Docs/50). A grant may be queued, current, consumed, expired, or — when Docs/50 D5 lands — revoked. |
+| Threshold sweep | The periodic check of each payer's counted balance against the effective floor. If `B < T`, the payer's own Active VPN accounts and the Active VPN accounts of dependents who cannot renew become `Blocked`. A dependent who can renew is outside this sweep. After every financial blocking cause is cleared, only accounts that were Active before may return to `Active`. Changing a threshold does not run an immediate sweep. |
+| Invoice cancel | Closing an unpaid or reviewing invoice as `Canceled`. This is a payment action. It does not revoke a delivered grant. |
+| Grant revoke | Removing a delivered grant and refunding money (Docs/50 D5). This is a plan action. It is not an invoice cancel. The stored grant state for that action is already `Revoked`. The product display name of this action is still open. |
 
-### رسیدها و نقش ادمین
+### Receipts and the admin
 
-1. رسید در `Verifying` تا پیش از تأیید ادمین اعتبار مالی ندارد و هیچ خریدی را تحویل نمی‌دهد. مبلغ رسید باید به‌صورت عددی، به تومان، و برابر مبلغ فاکتور (`Payable`) ثبت شود. مبلغِ دیگر پذیرفته نمی‌شود؛ برای واریز مبلغی غیر از مبلغ فاکتور، همان فاکتور لغو و فاکتور جدید صادر می‌شود. تصویر و متن رسید تا وضعیت `Verifying` قابل ویرایش درجا است و نسخه‌ی قبلی نگهداری نمی‌شود. این ویرایش لغو نیست و فاکتور را به `Pending` برنمی‌گرداند.
-2. پس از تأیید، اعتبار وارد محاسبات می‌شود. اگر پرداخت، پیش‌پرداخت تمدید باشد، خود تمدید نیز پس از تأیید پرداخت انجام می‌شود.
-3. ادمینی که از طرف کاربر واریزی بانکی ثبت می‌کند باید خود مدرک رسید را داشته باشد؛ آن را به فاکتور مربوط وصل می‌کند و فاکتور از ابتدا تأییدشده است. در تمدید on-behalf نیز اگر فاکتور پیش‌پرداخت صادر شود، ادمین می‌تواند مدرک را در همان فاکتور ثبت و تأیید کند. این کار «اصلاح دستی کیف پول» نیست.
-4. هدیه یک اعتبار عادی است که از راه فاکتور هدیه ثبت می‌شود؛ تصویر رسید بانکی ندارد و نام/نوع فاکتور آن `Gift` است. فاکتور هدیه نیز مانند فاکتورهای دیگر قابل رد است و رد آن همان پیامدهای مالی را دارد.
-5. ادمین می‌تواند رسیدِ قبلاً تأییدشده یا فاکتور Gift را رد کند. اعتبار از محاسبات خارج می‌شود و پیامد بدهی/آبشار اجرا می‌شود. علت رد اجباری است و در تاریخچه ثبت می‌شود؛ تأیید قبلی از سابقه حذف نمی‌شود.
-6. رسید `Verifying` را می‌توان تأیید یا رد کرد. رد رسید فقط مدرک پرداخت را رد می‌کند؛ پلن تحویل‌شده و دبیت خرید می‌مانند. پس از تأیید یا رد، رسید قابل ویرایش نیست.
-7. لغو، حذف مدرک نیست. فقط پرداخت‌کننده و ادمین می‌توانند فاکتور را لغو کنند و لغو همیشه کل فاکتور را `Canceled` می‌کند. لغو فاکتور `Verifying` رسید را از چرخه‌ی بررسی خارج می‌کند و دیگر تأییدشدنی نیست. تلاش بعدی نیازمند فاکتور تازه است.
-8. رد خرید تحویل‌شده کاری جدا از رد رسید است و ادمین آن را انجام می‌دهد. دبیت آن خرید از موجودی خارج می‌شود و پلن از روی سرور برداشته می‌شود.
-9. هیچ مسیر عمومی یا ادمینی برای ثبت اصلاح دستیِ Credit/Debit در کیف پول وجود ندارد. اصلاح فقط از مسیرهای رسید/فاکتور و تصمیم ادمین درباره‌ی تأیید یا رد انجام می‌شود.
+1. A receipt in `Verifying` has no financial effect until the admin approves it, and it delivers no purchase. The receipt amount is numeric, in Toman, and equal to the invoice `Payable`. Any other amount is refused. To pay a different amount, cancel that invoice and issue a new one. Image and text of a `Verifying` receipt may be replaced in place; the previous file is not kept. That replacement is an edit, not a cancel, and it does not return the invoice to `Pending`. The edit itself is not written to History.
+2. After approval, the credit enters the calculations. If the payment is a plan prepayment, the same approval also delivers the renewal.
+3. An admin who records a bank deposit on behalf of a user must hold the receipt evidence, attach it to the related invoice, and the invoice starts approved. On an on-behalf renewal, if a prepayment invoice is issued, the admin may attach the evidence to that invoice and approve it. This is not a manual wallet adjustment.
+4. A gift is ordinary credit recorded through a Gift invoice. It has no bank-receipt image, and its invoice kind is `Gift`. A Gift invoice can be rejected, and rejection has the same money consequences as rejecting any other approved credit.
+5. The admin may reject a previously approved receipt or a Gift invoice. The credit leaves the counted balance and the debt cascade and sweep run when needed. A rejection reason is mandatory and is written to History. The earlier approval stays in the record.
+6. A `Verifying` receipt may be approved or rejected. Rejecting a receipt rejects only the payment evidence. A delivered plan and its purchase debit stay. After approval or rejection the receipt can no longer be edited.
+7. Cancel is not the deletion of evidence. Only the payer and the admin may cancel an invoice, and cancel always marks the whole invoice `Canceled`. Cancelling a `Verifying` invoice takes its receipt out of review, so it can no longer be approved. The next attempt needs a new invoice.
+8. Rejecting a delivered purchase is a separate admin action from rejecting a receipt. The purchase debit leaves the counted balance, and the grant is taken out of service according to its place on the timeline (section 4).
+9. There is no public or admin path for a free Credit or Debit adjustment of the wallet. `WalletApplication.Adjust` is removed. Wallet changes happen only through invoices, receipts, gifts, and an admin decision to approve or reject a document. The admin cannot debit a wallet by a direct adjustment.
 
-## ۲. تمدید و خرید
+## 2. Renewal and purchase
 
-پیش‌شرط‌های غیرمالی جاری همچنان برقرارند: اکانت `Suspended` تمدید نمی‌شود؛ اکانت `Deactivated` در صورت موفقیت احیا می‌شود؛ اکانت stale نیازمند انتخاب realm است؛ و ساخت اکانت تابع نردبان نوع کاربر، انجماد ساخت اکانت و پیشوند نام کاربری است. اکانت `Blocked` سرویس VPN ندارد، اما می‌تواند وارد پنل شود و مسیر پیش‌پرداخت و تسویه بدهی را طی کند. تمدید اعتباری زیر کف ممنوع است. تمدید یا برآورد روی پلنِ شروع‌نشده‌ی first-auth طبق Docs/39 رد می‌شود؛ دلیل ثبت‌شده این است که رفتار RouterOS با دو پروفایل waiting برای یک کاربر نامعلوم است و انباشتن پلن pending نیازی ندارد. این گیت تضمین می‌کند فقط آخرین renewal هر اکانت pending باشد. برای هر payer فقط یک فاکتور باز مجاز است: فاکتور `Pending` یا قبض `Delivered` پرداخت‌نشده با صدور فاکتور جدید خودکار لغو می‌شود، و وجود فاکتور `Verifying` صدور فاکتور جدید را رد می‌کند. در حالت B این رد یعنی تمدید هم پیش نمی‌رود.
+The live non-financial gates still apply:
 
-### حالت A1 — موجودی برای پرداخت کامل کافی است (`B ≥ E`)
+- A `Suspended` account cannot renew.
+- A `Deactivated` account is revived when the purchase succeeds.
+- A stale account needs a realm choice only when it has no unconsumed grant left (Docs/50 D10). A remainder never forces a realm re-pick.
+- New-account purchase follows the user-type ladder, the global new-account freeze, and the owner's account prefix.
+- The sequential queue cap (`ManagementOptions:MaxQueuedGrants`, default 3) is refused at issue and checked again at settlement (Docs/50 D9).
+- A purchase on a pending first-auth grant is allowed and queues behind it (Docs/50 D8). The old Docs/39 D5 refusal is gone.
+- Estimate and purchase are priced the same way. Pricing no longer reads live plan-state inputs (Docs/50 D12).
 
-پس از تایید درخواست تمدید، مبلغ از کیف پرداخت می‌شود و پلن تحویل داده می‌شود. کاربر به صفحه‌ی پرداخت نمی‌رود و نتیجه‌ی موفق را می‌بیند. اگر عملیات شکست بخورد، سفارش برای ادامه از صفحه‌ی فاکتورها قابل پیگیری می‌ماند و مبلغ نباید دوبار کسر شود.
+A `Blocked` account has no VPN service, but the user may enter the panel and follow the prepayment and debt-settlement path. Credit renewal below the floor is forbidden. For each payer only one open invoice is allowed: a `Pending` invoice or an unpaid `Delivered` bill is cancelled automatically when a new invoice is issued, and an existing `Verifying` invoice refuses a new issue. In case B that refusal also means the renewal does not proceed.
 
-### حالت A2 — امکان تمدید اعتباری در محدوده‌ی آستانه (`B < E` و `B − E ≥ T`)
+Finance delivery means the grant is recorded and **allowed to be applied** on the server. Docs/50 then decides whether the grant is the head and is pushed now, or stays queued until the previous grant ends.
 
-اگر `B < E` ولی `B − E ≥ T` باشد، تمدید اعتباری به‌صورت خودکار انجام می‌شود؛ انتخاب جداگانه‌ای از کاربر لازم نیست. تمدید روی سرور اعمال می‌شود، دبیت `E` ثبت می‌شود و فاکتور `Delivered` برای بدهی `E − B` باز می‌ماند. اگر `T = 0` باشد این حالت ممکن نیست؛ آستانه‌ی منفی برای مجازشدن A2 لازم است.
+### Case A1 — the balance covers the full price (`B ≥ E`)
 
-اگر موجودی از قبل منفی باشد، امکان استفاده‌ی دوباره از اعتبار فقط در صورت رعایت دوباره‌ی `B − E ≥ T` برقرار است. برای هر payer در هر لحظه فقط یک فاکتور باز مجاز است. فاکتور `Pending` یا قبض `Delivered` پرداخت‌نشده هنگام صدور فاکتور جدید خودکار لغو می‌شود؛ دبیت در کیف می‌ماند و در مبلغ فاکتور جدید لحاظ می‌شود. اگر فاکتور `Verifying` وجود داشته باشد، صدور فاکتور جدید رد می‌شود و تمدید پیش نمی‌رود.
+After the user confirms the renewal, the amount is paid from the wallet and the grant is delivered: it is allowed to be applied on the server. The user does not go to the payment page and sees a success result. If the operation fails, the order stays followable from the invoices page, and the amount must not be deducted twice.
 
-### حالت B — نیاز به پیش‌پرداخت (`B − E < T`)
+### Case A2 — credit renewal inside the threshold (`B < E` and `B − E ≥ T`)
 
-اگر `B − E < T` باشد، اعتبار تمدید مجاز نیست. فاکتور پیش‌پرداخت با مبلغ `Payable = E − B` صادر می‌شود؛ تا تأیید پرداخت، تمدید روی سرور انجام نمی‌شود. رسیدِ ثبت‌شده در `Verifying` نه موجودی را تغییر می‌دهد و نه تمدید را اجرا می‌کند. پس از تأیید، پرداخت و تمدید در همان مسیر تسویه انجام می‌شوند. اگر رسید رد شود، فاکتور رد می‌ماند و تلاش بعدی به فاکتور تازه نیاز دارد.
+If `B < E` but `B − E ≥ T`, credit renewal happens automatically. The user does not choose credit separately. The grant is delivered and allowed to be applied on the server, a debit of `E` is recorded, and a `Delivered` invoice stays open for the debt `E − B`. If `T = 0` this case is impossible; a negative threshold is required for A2.
 
-اگر موجودی منفی باشد، مبلغ پیش‌پرداخت شامل بدهی قبلی و قیمت تمدید است (`E − B`). برای نمونه، با `B = −۱۰۰۰`، `T = −۵۰۰` و `E = ۱۰۰`، فاکتور `۱۱۰۰` صادر می‌شود. تا تأیید پرداخت، تمدید انجام نمی‌شود. پس از تأیید، اعتبار به مبلغ همان فاکتور ثبت می‌شود و دبیت تمدید `۱۰۰` از کیف کسر می‌شود. رسید در انتظار بررسی به‌تنهایی بدهی را نمی‌پوشاند. اگر payer از قبل فاکتور `Verifying` داشته باشد، این صدور انجام نمی‌شود و تمدید پیش نمی‌رود.
+If the balance is already negative, credit may be used again only when `B − E ≥ T` holds again for the new purchase. Only one open invoice is allowed per payer. A `Pending` invoice or an unpaid `Delivered` bill is cancelled automatically when a new invoice is issued; the debit stays in the wallet and is included in the new invoice amount. If a `Verifying` invoice exists, the new issue is refused and the renewal does not proceed.
 
-### کاربر زیر کف (`B < T`)
+### Case B — prepayment required (`B − E < T`)
 
-خرید از مسیر اعتبار ممکن نیست، اما مسیر پیش‌پرداخت و تسویه‌ی بدهی باز است. اکانت‌های `Blocked` تا زمان پرداخت، سرویس VPN ندارند؛ بااین‌حال فاکتور پیش‌پرداخت قابل صدور است. پس از تأیید پرداخت و انجام تمدید، اگر موجودی به `T` یا بالاتر رسیده و علت مالی مسدودکننده‌ی دیگری باقی نمانده باشد، اکانت از `Blocked` خارج می‌شود. این قاعده جایگزین منع کامل خرید زیر آستانه است.
+If `B − E < T`, credit renewal is not allowed. A prepayment invoice is issued with `Payable = E − B`. Until payment is approved, the grant is not delivered and is not allowed to be applied on the server. A receipt in `Verifying` neither changes the balance nor delivers the renewal. After approval, payment and renewal run in the same settlement path. If the receipt is rejected, the invoice stays rejected and the next attempt needs a new invoice.
 
-### برآورد
+If the balance is negative, the prepayment covers both the previous debt and the renewal price (`E − B`). Example: `B = −1000`, `T = −500` and `E = 100` issue an invoice of `1100`. Until approval, the renewal is not delivered. After approval, credit is recorded for the invoice amount and a renewal debit of `100` is taken from the wallet. A receipt awaiting review does not cover the debt by itself. If the payer already has a `Verifying` invoice, this issue does not happen and the renewal does not proceed.
 
-برآورد قیمت به‌تنهایی خرید یا تعهد اعتباری ایجاد نمی‌کند. کف آستانه برای `NewAccount` و تمدید یکی است؛ خرید اول کف جداگانه نمی‌سازد و A2 را خاموش نمی‌کند. در A2 فقط امکان تمدید اعتباریِ خودکار و قبض احتمالی باید نمایش داده شود؛ زیر کف، مبلغ پیش‌پرداخت `E − B` نمایش داده می‌شود.
+### User below the floor (`B < T`)
 
-## ۳. چرخه‌ی رسید و فاکتور از دید کاربر
+Purchase on credit is impossible, but prepayment and debt settlement stay open. `Blocked` accounts have no VPN service until payment; a prepayment invoice can still be issued. After payment is approved and the renewal is delivered, the account leaves `Blocked` only when the balance has reached `T` or higher and no other financial blocking cause remains. This rule replaces the former complete purchase ban below the threshold.
 
-| رویداد | نتیجه‌ی محصولی |
+### Estimate
+
+A price estimate creates neither a purchase nor a credit commitment. The threshold floor is the same for `NewAccount` and renewal; a first purchase does not create a separate floor and does not turn A2 off. In A2 the estimate shows only that automatic credit renewal is possible and the bill amount if one will be issued. Below the floor it shows the prepayment amount `E − B`.
+
+## 3. Receipt and invoice lifecycle as the user sees it
+
+| Event | Product result |
 |---|---|
-| ثبت رسید توسط کاربر | رسید در انتظار بررسی است؛ هیچ اعتباری اضافه نمی‌شود. خرید پلن تحویل نمی‌شود. |
-| تایید رسیدِ شارژ کیف | اعتبار تاییدشده به کیف اضافه می‌شود؛ بدهی‌های قابل بازگردانی و sweep دوباره ارزیابی می‌شوند. |
-| تایید رسیدِ پیش‌پرداخت پلن | پرداخت ثبت می‌شود و تمدید همان فاکتور انجام می‌شود؛ خرید دوباره صادر یا قیمت‌گذاری نمی‌شود. |
-| ثبت رسید برای قبض | رسید در انتظار بررسی است؛ خرید قبلی دوباره اجرا نمی‌شود. پس از تایید، بدهی قبض پرداخت می‌شود. |
-| رد رسید در انتظار بررسی | فقط مدرک پرداخت رد می‌شود. اعتباری ثبت نشده و چیزی از کیف کم نمی‌شود. پلن تحویل‌شده و دبیت خرید می‌مانند. |
-| رد خرید تحویل‌شده | ادمین، جدا از رد رسید، خود خرید را رد می‌کند. دبیت از موجودی خارج می‌شود و پلن از روی سرور برداشته می‌شود. |
-| رد فاکتور/اعتبار تأییدشده، از جمله Gift | اعتبار از موجودی معتبر خارج می‌شود؛ در صورت کسری، آبشار و sweep اجرا می‌شود. علت رد و تاریخچه‌ی تأیید قبلی باقی می‌ماند. این رد، رد خرید تحویل‌شده نیست و دبیت خرید را از موجودی خارج نمی‌کند. |
-| ویرایش رسید `Verifying` | ویرایش است، نه لغو. payer یا ادمین تصویر و متن را درجا جایگزین می‌کند؛ مبلغ رسید باید برابر مبلغ فاکتور بماند. نسخه‌ی قبلی نگهداری نمی‌شود و فاکتور به `Pending` برنمی‌گردد. |
-| ثبت واریزی بانکی توسط ادمین | ادمین باید مدرک رسید را داشته باشد؛ فاکتور از ابتدا تأییدشده و قابل‌شمارش است. مبلغ مدرک برابر مبلغ فاکتور است. |
-| ثبت هدیه توسط ادمین | فاکتور `Gift` بدون رسید بانکی است؛ اعتبار آن مانند اعتبار عادی شمرده می‌شود و خود فاکتور قابل رد است. |
-| لغو فاکتور | فقط payer یا ادمین. لغو کل فاکتور را `Canceled` می‌کند، از جمله `Verifying` که رسیدش دیگر قابل تأیید نیست. حذف یا جایگزینی مدرک، لغو نامیده نمی‌شود. |
+| User submits a receipt | The receipt awaits review. No credit is added. The plan purchase is not delivered. |
+| Admin approves a wallet top-up receipt | Approved credit is added to the wallet. Restorable debts and the sweep are evaluated again. |
+| Admin approves a plan-prepayment receipt | Payment is recorded and that invoice's renewal is delivered. The purchase is not issued or priced again. |
+| User submits a receipt for a bill | The receipt awaits review. The earlier purchase is not run again. After approval, the bill debt is paid. |
+| Admin rejects a receipt awaiting review | Only the payment evidence is rejected. No credit was recorded and nothing is taken from the wallet. A delivered plan and its purchase debit stay. |
+| Admin rejects a delivered purchase | Separate from receipt rejection. The debit leaves the counted balance and the grant is taken out of service according to section 4. |
+| Admin rejects an approved credit, including Gift | The credit leaves the counted balance. If a shortfall appears, the cascade and sweep run. The rejection reason and the earlier approval stay. This is not a delivered-purchase rejection and does not remove the purchase debit from the balance. |
+| Edit of a `Verifying` receipt | This is an edit, not a cancel. The payer or the admin replaces image and text in place. The receipt amount must stay equal to the invoice amount. The previous file is not kept, the invoice does not return to `Pending`, and the edit is not written to History. |
+| Admin records a bank deposit | The admin must hold the receipt evidence. The invoice starts approved and countable. The evidence amount equals the invoice amount. |
+| Admin records a gift | A `Gift` invoice without a bank receipt. Its credit counts as ordinary credit, and the invoice itself can be rejected. |
+| Invoice cancel | Only the payer or the admin. Cancel marks the whole invoice `Canceled`, including `Verifying`, whose receipt can no longer be approved. Deleting or replacing evidence is not called cancel. Cancelling a bill does not revoke a delivered grant. |
 
-صفحه‌ی فاکتورها همه‌ی فاکتورهای کاربر را فهرست می‌کند: منتظر پرداخت، منتظر بررسی رسید، تحویل‌شده و بدهکار، تکمیل‌شده، ردشده و لغوشده. «فاکتور» و «قبض» از دید کاربر ممکن است دو نوع کار باشند، اما هر دو رکورد فاکتورند و قبض به معنی خرید تحویل‌شده با بدهی باز است. هر فاکتور مبلغ خودش را نشان می‌دهد و مبلغ رسید، در صورت ثبت، باید همان مبلغ باشد. badge فقط فاکتور بازِ در انتظار پرداخت را می‌شمارد (`Pending` با مبلغ قابل پرداخت، و قبض `Delivered`). پس از لغو قبض، آن ردیف در فهرست می‌ماند، از badge خارج می‌شود، و بدهی فقط به‌صورت موجودی منفی دیده می‌شود.
+The invoices page lists every invoice of the user: awaiting payment, awaiting receipt review, delivered and unpaid, completed, rejected and cancelled. "Invoice" and "bill" may look like two kinds of work to the user, but both are invoice records, and a bill means a delivered purchase with an open debt. Each invoice shows its own amount, and a submitted receipt amount must be that same amount. The badge counts only open invoices awaiting payment (`Pending` with a payable amount, and a `Delivered` bill). After a bill is cancelled, that row stays in the list, leaves the badge, and the debt is visible only as a negative balance.
 
-نگاشت وضعیت‌ها در طراحی:
+Status mapping in the design:
 
-| عنوان | وضعیت | معنی محصولی |
+| Title | Status | Product meaning |
 |---|---|---|
-| در انتظار پرداخت | `Pending` | فاکتور صادر شده و منتظر پرداخت/ثبت رسید است. |
-| در انتظار تایید | `Verifying` | رسید ثبت شده و منتظر تصمیم ادمین است؛ اعتبار آن شمرده نمی‌شود. |
-| پرداخت شده | `Completed` | فاکتور تسویه یا پرداخت آن تأیید شده است. فاکتور Gift نیز از ابتدا می‌تواند این وضعیت را داشته باشد. |
-| تحویل شده | `Delivered` | تمدید اعتباری تحویل شده و بدهیِ آن هنوز پرداخت نشده است. |
-| رد شده | `Failed` | رسید/فاکتور رد شده؛ در UI با «ردشده» نمایش داده می‌شود. |
-| لغو شده | `Canceled` | کل فاکتور را payer یا ادمین لغو کرده، یا صدور فاکتور جدید یک `Pending` یا `Delivered` پرداخت‌نشده را خودکار لغو کرده است. `Verifying` با صدور جدید لغو نمی‌شود. |
+| Awaiting payment | `Pending` | The invoice is issued and waits for payment or a receipt. |
+| Awaiting approval | `Verifying` | A receipt is submitted and waits for the admin. Its credit is not counted. |
+| Paid | `Completed` | The invoice is settled or its payment is approved. A Gift invoice may start in this state. |
+| Delivered | `Delivered` | Credit renewal was delivered and its debt is still unpaid. |
+| Rejected | `Failed` | The receipt or invoice was rejected. The UI shows it as rejected. |
+| Cancelled | `Canceled` | The payer or the admin cancelled the whole invoice, or a new issue automatically cancelled an unpaid `Pending` or `Delivered` invoice. `Verifying` is not cancelled by a new issue. |
 
-وضعیت `Rejected` وضعیت فاکتور یا رسید نیست؛ فقط روی ردیف دبیت خریدی می‌آید که آبشار بدهی باطل کرده است. وضعیت‌های VPN نیز جدا هستند: `Active` (فعال)، `Suspended` (تعلیق مدیریتی)، `Deactivated` (غیرفعال/چرخه‌ی رهاشدگی) و `Blocked` (مسدودی مالی؛ VPN کار نمی‌کند تا همه‌ی علت‌های مالی رفع شوند). وضعیت `Blocked` در رابط کاربر باید علت مالی را روشن کند، نه اینکه فقط برچسب عمومی «مسدود» نشان دهد.
+`Rejected` is not an invoice or receipt status. It appears only on the debit row of a purchase that the debt cascade revoked. VPN statuses stay separate: `Active`, `Suspended` (management suspension), `Deactivated` (abandoned lifecycle) and `Blocked` (financial block; VPN stays off until every financial cause is cleared). The user interface must show the financial reason of `Blocked`, not only a generic "blocked" label.
 
-## ۴. بدهی، بازگردانی و sweep
+## 4. Debt, restore, sweep, and delivered-purchase rejection
 
-- آبشار بدهی هنگام رد یک اعتبارِ قبلاً تاییدشده می‌تواند خریدهای تحویل‌شده را از جدیدترین به قدیمی‌ترین باطل کند تا کسری نسبت به آستانه را پوشش دهد. هر خرید به‌صورت کامل باطل می‌شود؛ پول آن به کاربر بازپرداخت نمی‌شود. رد رسیدی که هنوز تایید نشده، چون در موجودی شمرده نشده، آبشار را اجرا نمی‌کند.
-- پس از ورود اعتبار تاییدشده، خریدهای باطل‌شده از قدیمی‌ترین به جدیدترین بازگردانده می‌شوند، تا جایی که موجودی و کف اجازه دهد. رسیدی که فقط ثبت شده و هنوز تایید نشده، بازگردانی ایجاد نمی‌کند.
-- فرآیند sweep دوره‌ای برای همه‌ی گروه‌ها اجرا می‌شود، زیرا آستانه‌ی همه‌ی گروه‌ها الزامی است و مقدار پیش‌فرض صفر است. اگر موجودی معتبر از کف پایین‌تر باشد، اکانت‌های VPN فعالِ خود payer و اکانت‌های فعالِ زیردستانی که قدرت تمدید ندارند به `Blocked` می‌روند. زیردستی که خودش قدرت تمدید دارد با این sweep مسدود نمی‌شود؛ آبشار همچنان اکانت همان خریدِ باطل‌شده را مسدود می‌کند. با رسیدن موجودی به کف یا بالاتر، علت آستانه‌ای مسدودی رفع می‌شود. اکانت تا وقتی علت مالی دیگری مانند خرید ردشده وجود دارد `Blocked` می‌ماند. `Suspended` و `Deactivated` با sweep تغییر نمی‌کنند.
-- مقدار پیش‌فرض صفر یعنی گروهی که آستانه‌اش را تنظیم نکرده، **بدون اعتبار اعتباری** است و هر بدهی منفی‌اش تحت sweep قرار می‌گیرد. بنابراین NOT NULL DEFAULT 0 نه‌فقط ابهام `null` را حذف می‌کند، بلکه اجرای سیاست آستانه را برای همه‌ی گروه‌ها اجباری می‌کند؛ مقدارهای قبلی `null` نیز باید به صفر تبدیل شوند.
-- آستانه‌ی شخصی nullable است؛ مقدار خالی از گروه ارث‌بری می‌کند و مقدار تعیین‌شده آستانه‌ی گروه را برای همان payer override می‌کند. فقط ادمین آن را ویرایش می‌کند و مقدار آن نیز ≤ ۰ است. تغییر آستانه‌ی شخصی یا گروهی sweep فوری اجرا نمی‌کند؛ sweep دوره‌ای تغییر را اعمال می‌کند.
+- When a previously approved credit is rejected, the debt cascade may revoke delivered purchases from newest to oldest until the shortfall against the threshold is covered. Each purchase is revoked in full. Its money is not refunded. Rejecting a receipt that was never approved does not run the cascade, because that receipt was never counted.
+- After approved credit arrives, revoked purchases are restored from oldest to newest, as far as the balance and the floor allow. A receipt that was only submitted and not yet approved does not restore anything.
+- **Q9, closed 2026-12-28.** A rejected receipt or a debt does not touch queued grants. The cascade and the threshold rule block service; they do not rewrite the sequential timeline. The blocked set is the whole account of the affected purchase, plus the Active accounts of dependents who cannot renew. A dependent who can renew is not blocked by this path. After the financial cause is cleared, the untouched queue continues.
+- The periodic sweep runs for every group, because every group threshold is mandatory and the default is zero. If the counted balance is below the floor, the payer's own Active VPN accounts and the Active accounts of dependents who cannot renew become `Blocked`. A dependent who can renew is not blocked by this sweep. When the balance reaches the floor or higher, the threshold cause is cleared. The account stays `Blocked` while another financial cause, such as a rejected purchase, remains. `Suspended` and `Deactivated` are not changed by the sweep.
+- Default zero means a group that never set a threshold has **no credit facility**, and any negative balance of that group is swept. `NOT NULL DEFAULT 0` therefore both removes the `null` ambiguity and makes the threshold policy mandatory for every group. Previous `null` values must be converted to zero.
+- The personal threshold is nullable. An empty value inherits the group; a set value overrides the group floor for that payer. Only the admin edits it, and the value is also `≤ 0`. Changing a personal or group threshold does not run an immediate sweep; the periodic sweep applies the change.
+- **Admin rejection of a delivered purchase**, agreed 2026-12-28, depends on the grant's place:
+  - A queued grant leaves the queue. It was never on the server, so the server is left unchanged.
+  - The current grant is removed from the server. The next grant starts, or the client is disabled when the queue is empty.
+  - A consumed grant has nothing left on the server to remove. The lasting effect is that the debit leaves the counted balance.
 
-## ۵. تصمیم‌های باز محصولی
+Invoice cancel and grant revoke stay separate. Cancelling a `Delivered` bill removes only the collection instrument. The debit stays, and the delivered grant stays on the timeline.
 
-1. **تاریخچه‌ی ویرایش رسید:** تصویر و متن `Verifying` درجا جایگزین می‌شود و فایل قبلی نگهداری نمی‌شود. هنوز باید تعیین شود آیا زمان و عامل این ویرایش در History ثبت شود.
+## 5. Open product decisions
 
-## ۶. تصمیم‌های بسته‌شده
+1. **Docs/50 D5 — grant revoke with refund.** Not in this finance implementation unless a later decision brings it in. The D5 rules stay as written in Docs/50: a queued grant is refunded in full; the current grant is refunded for its unused share; the basis is the amount actually paid; the admin's plan setting `RefundBasis` is `Time`, `Traffic` or `Max` and is snapshotted on the invoice; the refund goes to the payer of that grant.
+2. **Compensation of a migrated grant.** A migrated grant is the latest pre-sequential purchase of an account: `Renewal.State` is still `NULL`, and its limits may be the stacked remainder of earlier purchases. Docs/50 D5 says it is not refundable by the automatic ratio, and that compensation is a manual admin wallet adjustment. This record removes that adjustment path. If D5 is implemented, a replacement compensation path must be chosen. Production can hold no queued grant and still hold migrated current grants.
+3. **Display name of grant revoke.** Invoice cancel keeps the name cancel / `Canceled`. The grant action needs a distinct name so it is not confused with invoice cancel. `Revoked` is already the stored grant state.
 
-- رسید `Verifying` شمرده نمی‌شود؛ ثبت رسید، تأیید نشده است و خرید را تحویل نمی‌دهد.
-- حالت A2 برای تمدید اکانت موجود خودکار است، مشروط به `B − E ≥ T`؛ تمدید اعتباری زیر کف ممنوع است.
-- زیر کف، پیش‌پرداخت و تسویه‌ی بدهی مجاز است؛ مبلغ فاکتور `E − B` است و تمدید تا تأیید پرداخت انجام نمی‌شود. نمونه‌ی مرجع: `B = −۱۰۰۰`، `T = −۵۰۰` و `E = ۱۰۰` → فاکتور ۱۱۰۰.
-- مبلغ رسید باید برابر مبلغ فاکتور باشد. مبلغ دیگر با لغو همان فاکتور و صدور فاکتور جدید انجام می‌شود.
-- برای هر payer فقط یک فاکتور باز مجاز است. `Pending` و `Delivered` پرداخت‌نشده با صدور فاکتور جدید خودکار لغو می‌شوند. وجود `Verifying` صدور فاکتور جدید را رد می‌کند و در حالت B تمدید پیش نمی‌رود.
-- ویرایش رسید لغو نیست و فاکتور را به `Pending` برنمی‌گرداند. لغو کل فاکتور را `Canceled` می‌کند.
-- رد رسید فقط مدرک پرداخت را رد می‌کند؛ پلن و دبیت می‌مانند. رد خرید تحویل‌شده دبیت را از موجودی خارج می‌کند و پلن را از روی سرور برمی‌دارد.
-- خرید اول در کف آستانه اثری ندارد. `NewAccount` و تمدید همان `T` را دارند.
-- فیلد `UserGroup.Threshold` اجباری و پیش‌فرض صفر است؛ آستانه‌ی شخصی nullable، فقط ادمین‌پذیر و با سقف صفر است. تغییر آستانه به‌تنهایی sweep فوری نمی‌کند.
-- ادمین Adjustment مستقیم ندارد؛ واریزی بانکی باید مدرک داشته باشد و Gift از مسیر فاکتور انجام می‌شود. هر دو اعتبار عادی‌اند و فاکتور Gift نیز قابل رد است.
-- ادمین می‌تواند رسید تأییدشده را رد کند؛ علت رد اجباری است و همان سازوکار آبشار مالی اعمال می‌شود.
-- رسید `Verifying` قابل ویرایش درجا است؛ پس از تأیید/رد قابل ویرایش نیست. فقط payer و ادمین فاکتور را لغو می‌کنند.
-- فرآیند sweep اکانت‌های خود payer و اکانت‌های زیردستِ بدون قدرت تمدید را `Blocked` می‌کند. زیردستِ دارای قدرت تمدید در این sweep نمی‌آید. اکانت تا رفع همه‌ی علل مالی مسدودی آزاد نمی‌شود.
-- صفحه‌ی فاکتورها همه‌ی فاکتورها را فهرست می‌کند. پس از لغو قبض، badge حذف می‌شود و بدهی فقط در موجودی منفی دیده می‌شود.
-- علت مالی `Blocked` باید در وضعیت قابل‌مشاهده‌ی اکانت برای کاربر مشخص باشد؛ این برچسب/راهنمای صفحه جای پیام‌رسانی یا اعلان ماندگار را نمی‌گیرد.
-- علت رد در History مالی درج می‌شود. ساخت سرویس پیام‌رسانی تازه یا اعلان ماندگار داشبورد خارج از دامنه است و در [IDEAS.md، ایده ۱۱](../IDEAS.md) به‌عنوان کار آینده ثبت شده است.
+## 6. Closed decisions
 
-## ۷. تقسیم مسئولیت اسناد
+- A `Verifying` receipt is not counted. Submitting a receipt is not approval and does not deliver a purchase.
+- Case A2 for an existing account is automatic when `B − E ≥ T`. Credit renewal below the floor is forbidden.
+- Below the floor, prepayment and debt settlement are allowed. The invoice amount is `E − B`, and the renewal is not delivered until payment is approved. Reference example: `B = −1000`, `T = −500` and `E = 100` → invoice 1100.
+- The receipt amount must equal the invoice amount. A different amount is handled by cancelling that invoice and issuing a new one.
+- Only one open invoice is allowed per payer. Unpaid `Pending` and `Delivered` invoices are cancelled automatically when a new invoice is issued. An existing `Verifying` invoice refuses a new issue, and in case B the renewal does not proceed.
+- Editing a receipt is not a cancel and does not return the invoice to `Pending`. Cancel marks the whole invoice `Canceled`. A receipt edit is not written to History, and the previous file is not kept.
+- Rejecting a receipt rejects only the payment evidence; the plan and the debit stay. Rejecting a delivered purchase removes the debit from the counted balance and takes the grant out of service according to section 4.
+- A first purchase has no separate threshold floor. `NewAccount` and renewal share the same `T`.
+- `UserGroup.Threshold` is mandatory and defaults to zero. The personal threshold is nullable, admin-only, and capped at zero. Changing a threshold does not run an immediate sweep.
+- The admin has no direct Adjustment. A bank deposit must carry evidence, and a gift goes through a Gift invoice. Both are ordinary credit, and a Gift invoice can be rejected. The admin cannot debit a wallet by a direct adjustment.
+- The admin may reject an approved receipt. The reason is mandatory, and the same financial cascade applies.
+- A `Verifying` receipt may be edited in place. After approval or rejection it can no longer be edited. Only the payer and the admin cancel an invoice.
+- The threshold sweep blocks the payer's own accounts and the accounts of dependents who cannot renew. A dependent who can renew is outside this sweep. The account is not released until every financial blocking cause is cleared.
+- Q9 is closed: a rejected receipt or a debt blocks the whole account and the dependents who cannot renew, and leaves queued grants untouched.
+- Finance delivery means the grant is allowed to be applied on the server. Push versus queue is Docs/50.
+- The invoices page lists every invoice. After a bill is cancelled, the badge drops it and the debt is visible only as a negative balance.
+- The financial reason of `Blocked` must be visible on the account status. That label or page hint does not replace messaging or a persistent notification.
+- The rejection reason is written to financial History. Building a new messaging service or a persistent dashboard notification is out of scope and is recorded as future work in [IDEAS.md, idea 11](../IDEAS.md).
+- Other code-facing documents — Docs/15, Docs/28, Docs/34, Docs/39, Docs/44, Docs/50, AGENTS.md and the rest — are updated when this design is implemented, not in this specification pass.
 
-- این سند (۵۱) مالک نیازمندی‌های محصول، سناریوها، پیامدهای قابل‌مشاهده و تصمیم‌های باز است.
-- سند [Docs/52-renewal-payment-technical-design.md](52-renewal-payment-technical-design.md) مالک مدل داده، گذار وضعیت‌ها، محاسبات، مرز تراکنش، API، الگوریتم آبشار و sweep، تست‌ها و فهرست کارهای پیاده‌سازی است.
-- سندهای Docs/15، Docs/28، Docs/34، Docs/44، AGENTS.md و کد فعلی هنوز ممکن است قواعد قبلی را توصیف کنند. آن‌ها در مرحله‌ی پیاده‌سازی باید به‌روزرسانی شوند؛ این سند و سند ۵۲، پیش از آن، مشخصات تغییر هستند.
+## 7. Document ownership
+
+- This record (51) owns product requirements, scenarios, visible consequences, and open decisions.
+- [Docs/52](52-renewal-payment-technical-design.md) owns the data model, state transitions, calculations, transaction boundary, API, cascade and sweep algorithms, tests, and the implementation work list.
+- Docs/15, Docs/28, Docs/34, Docs/39, Docs/44, Docs/50, AGENTS.md and the current code may still describe earlier rules. They are updated in the implementation phase. Until then, this record and Docs/52 are the change specification.

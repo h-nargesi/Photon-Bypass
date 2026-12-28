@@ -69,9 +69,9 @@ resolved, so their land dates precede their numbers. Numbers 51–52 were assign
 | 47 | [47-user-picker.md](47-user-picker.md) | Searchable panel-user picker (`UserPickerComponent`) and the Material autocomplete theming. | Implemented 2026-12-06; open: the visual dev-run check. |
 | 48 | [48-history-admin-all-records.md](48-history-admin-all-records.md) | History page: description column, admin all-records endpoint, search, paging. | Implemented 2026-12-09. |
 | 49 | [49-form-validation-feedback.md](49-form-validation-feedback.md) | Shared `MobileValidators`, the email-or-mobile pair rule, visible field feedback. | Implemented 2026-12-11 (D7 on 2026-12-12). |
-| 50 | [50-sequential-renewal.md](50-sequential-renewal.md) | Sequential renewal: one plan model (grants, timeline engine, entitlement, reconciler) for Radius and x-ui. | Phases 1–7 and 9 implemented (2026-12-23 … 2026-12-26); phase 8 (D5) and Q9 wait for the finance session. |
-| 51 | [51-renewal-payment-scenarios.md](51-renewal-payment-scenarios.md) | Product requirements for threshold-based renewals, receipts, gifts, rejection and the `Blocked` sweep. | Proposed; implementation is pending. |
-| 52 | [52-renewal-payment-technical-design.md](52-renewal-payment-technical-design.md) | Technical companion to Docs/51: receipt amounts, invoice transitions, settlement, cascade and sweep. | Proposed design; implementation is pending. |
+| 50 | [50-sequential-renewal.md](50-sequential-renewal.md) | Sequential renewal: one plan model (grants, timeline engine, entitlement, reconciler) for Radius and x-ui. | Phases 1–7 and 9 implemented (2026-12-23 … 2026-12-26); Q9 closed 2026-12-28; phase 8 (D5) is still open. |
+| 51 | [51-renewal-payment-scenarios.md](51-renewal-payment-scenarios.md) | Product requirements for threshold-based renewals, receipts, gifts, rejection and the `Blocked` sweep. | Proposed; amended 2026-12-28; implementation is pending. |
+| 52 | [52-renewal-payment-technical-design.md](52-renewal-payment-technical-design.md) | Technical companion to Docs/51: receipt amounts, invoice transitions, settlement, cascade and sweep. | Proposed design; amended 2026-12-28; implementation is pending. |
 
 ## Read this file when…
 

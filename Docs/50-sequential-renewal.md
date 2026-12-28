@@ -1,9 +1,9 @@
 # 50 — Sequential renewal: one plan model for Radius and x-ui
 
-> **خلاصه**: سند تصمیم معماری تمدید ترتیبی برای هر دو نوع سرور (Radius و x-ui)؛ همه‌ی تصمیم‌های مالک (D1 تا D13، با اصلاحیه‌های ۲۰۲۶-۱۲-۲۶ برای D2، D6، D7 و D8)، طبقه‌بندی مصرف‌کنندگان `PlanState`، ایرادهای یافت‌شده و فازبندی. فازهای ۱ تا ۷ و ۹ پیاده شده‌اند؛ لغو و عودت (D5) و پرسش ۹ منتظر جلسه‌ی مالی هستند (§۹).
+> **خلاصه**: سند تصمیم معماری تمدید ترتیبی برای هر دو نوع سرور (Radius و x-ui)؛ همه‌ی تصمیم‌های مالک (D1 تا D13، با اصلاحیه‌های ۲۰۲۶-۱۲-۲۶ برای D2، D6، D7 و D8)، طبقه‌بندی مصرف‌کنندگان `PlanState`، ایرادهای یافت‌شده و فازبندی. فازهای ۱ تا ۷ و ۹ پیاده شده‌اند؛ پرسش ۹ در ۲۰۲۶-۱۲-۲۸ بسته شد؛ لغو و عودت (D5) هنوز باز است (§۹).
 
-Status: **Execution — phases 1–7 and 9 implemented (2026-12-23 … 2026-12-26). Open: phase 8
-(D5 cancellation and refund) and Q9, both waiting for the finance session — see §9.**
+Status: **Execution — phases 1–7 and 9 implemented (2026-12-23 … 2026-12-26). Q9 closed
+2026-12-28 (Docs/51 §4). Open: phase 8 (D5 grant revoke and refund) — see §9.**
 D1–D3 were taken by the owner on 2026-12-21, D4–D13 on 2026-12-21/22. On 2026-12-26 the
 owner simplified the remaining phase-7 decisions: D7 (the x-ui lookahead) is replaced by a
 panel-driven transition without a counter reset, D8's push rule gained the first-auth
@@ -297,7 +297,11 @@ so no data clean-up is needed. *Implemented 2026-12-23 (phase 2).*
 - **Effect on the servers.** Cancelling the current grant starts the next grant immediately, or
   disables the client when the queue is empty.
 - **Migrated grants** (D11) are not refundable; compensation is a manual admin wallet adjustment.
-- The financial details beyond these rules belong to the finance session (Q9).
+- The financial details beyond these rules stay open with D5.
+- *Amended 2026-12-28:* Q9 is closed in Docs/51. A rejected receipt or a debt blocks the
+  whole account and the dependents who cannot renew, and leaves queued grants untouched.
+  Docs/51 also removes the manual wallet adjustment, so the compensation path of a
+  migrated grant stays open until D5 is implemented. D5 itself is still not implemented.
 
 ### D6 — Per-grant connection count
 
@@ -480,11 +484,12 @@ service when it stamps a grant `Queued → Active`; `NextGrantStarted` on the em
 contracts). *Owner decision 2026-12-26:* a first-auth grant gets no notice at its activation;
 D13 covers ordinary grants only.
 
-### Q9 — Deferred
+### Q9 — Closed 2026-12-28
 
-How a rejected receipt or a debt treats a queued grant (revoke it, or block the account) belongs
-to a finance session, together with the financial details of cancellation. Until then today's
-behaviour holds: a rejected receipt blocks the whole account (Docs/15).
+A rejected receipt or a debt blocks the whole account and the Active accounts of dependents
+who cannot renew. Queued grants are left untouched. The cascade and the threshold sweep
+change account status; they do not rewrite the sequential timeline. After the financial
+cause is cleared, the queue continues. See Docs/51 §4 and Docs/52 §6.
 
 ## 3. Target model
 
@@ -667,7 +672,7 @@ it with the sequential implementation only.
 | Q6 | The x-ui transition gap. | Accepted up to the poll interval (300 s) — since 2026-12-26 for every boundary, because x-ui pushes the current grant only (D7 as amended). |
 | Q7 | Who detects a transition. | D8 — the engine predicts, an observed start overrides. |
 | Q8 | Realm switch with a queue. | D10 — re-pick only when nothing is left. |
-| Q9 | Rejected receipt versus a queued grant. | Deferred to a finance session; today's blocking holds. |
+| Q9 | Rejected receipt versus a queued grant. | Closed 2026-12-28: block the whole account and dependents who cannot renew; leave queued grants untouched (Docs/51). |
 | Q10 | Data migration. | D11. |
 | Q11 | The calculator's `State*` inputs. | D12 — removed. |
 | Q12 | Notice of the next grant. | D13. |
@@ -684,16 +689,16 @@ it with the sequential implementation only.
 7. **User Manager queue probe** on the test VM, then the **push rule and adapters** (D6–D8:
    `AppliedAt`, the per-grant usage offset, the x-ui transition in the collector).
    *Implemented 2026-12-26 in the simplified shape of the 2026-12-26 amendments.*
-8. **D5 cancellation and refund**, after the Q9 finance session.
+8. **D5 grant revoke and refund.** Q9 is closed; D5 is still not implemented.
 9. **D11 migration.** *Implemented 2026-12-24.*
 
 ## 9. Open issues
 
-- **D5 — cancellation with refund** (phase 8). Not implemented; the rules above stand, the
-  financial details belong to the finance session.
-- **Q9 — a rejected receipt or a debt against a queued grant.** Deferred to the same finance
-  session. Until then today's behaviour holds: a rejected receipt blocks the whole account
-  (Docs/15).
+- **D5 — grant revoke with refund** (phase 8). Not implemented; the rules above stand.
+  Docs/51 removed the manual wallet adjustment, so compensation of a migrated grant needs
+  a replacement path if D5 is implemented.
+- **Q9 — closed 2026-12-28.** A rejected receipt or a debt blocks the whole account and
+  dependents who cannot renew, and leaves queued grants untouched (Docs/51 §4).
 
 Both items were carried over from the root `planstate.md` summary, which was removed on
 2026-12-26 because every other item in it is recorded here.
