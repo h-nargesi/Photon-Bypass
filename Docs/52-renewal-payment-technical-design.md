@@ -2,9 +2,9 @@
 
 > **خلاصه**: طراحی فنی مکمل Docs/51 برای رسید، فاکتور، تسویه، آبشار و sweep؛ پیاده‌سازی هنوز انجام نشده است.
 
-Status: **Technical design for implementation. Product rules live in Docs/51.** Amended 2026-12-28 after Docs/50 landed and the finance discussion of the same day.
+Status: **Technical design for implementation. Product rules live in Docs/51.** Amended 2026-12-28 after Docs/50 landed and the finance discussion of the same day. Amended 2026-12-29 with the closed product decisions of that day (Docs/51 §6).
 
-This record is separate from the product record so requirements and implementation stay apart. Any mention of current behaviour is a baseline description; current code does not yet execute these new decisions. Before implementation, the remaining technical open items must be closed and the other code-facing documents must be aligned. The earlier note about dotted panel names versus VPN username shape is outside this finance decision; follow it in the prefix/username records.
+This record is separate from the product record so requirements and implementation stay apart. Every counted-money path, actor and approval stage is listed in [Docs/53](53-wallet-money-flows.md). Any mention of current behaviour is a baseline description; current code does not yet execute these new decisions. Before implementation, the remaining technical open items must be closed and the other code-facing documents must be aligned. The earlier note about dotted panel names versus VPN username shape is outside this finance decision; follow it in the prefix/username records.
 
 Finance settlement delivers a grant and makes it **allowed to be applied** on the server. The Docs/50 push rule then decides whether that grant is pushed now or stays queued.
 
@@ -77,7 +77,7 @@ The balance is not enough for full payment, but after deducting the full price t
 
 If deducting the price would take the balance below the floor, the grant is not delivered at that moment. An invoice with `Payable = E − B` is issued. If `B` is negative, the amount covers both the previous debt and the renewal price. An existing `Verifying` invoice of the same payer refuses this issue and the renewal does not proceed. The user's receipt only moves the invoice to `Verifying`; credit is not counted and the purchase is not delivered. The receipt amount must equal `Payable`. After the admin approves, that invoice is settled and the renewal is delivered. A rejected receipt marks the invoice `Failed`, and the next attempt needs a new invoice. Because no purchase was delivered yet, no debit was created.
 
-If the state changes between issue and receipt submission (a top-up, rejection of another purchase, an admin document decision), the snapshotted invoice amount may become stale. The standard answer is cancel and re-issue at the new price (section 5), and the settlement checks at execution time protect the floor.
+If the state changes between issue and receipt submission (a top-up, rejection of another purchase, an admin document decision), the snapshotted invoice amount may become stale. After a Gift or admin deposit, that stale invoice stays payable: the user may pay the snapshot amount or cancel. Settlement checks at execution time still protect the floor.
 
 ### 2.4. User below the floor (`B < T`) — debt prepayment
 
@@ -125,9 +125,9 @@ stateDiagram-v2
 Rules of the `Delivered` status:
 
 1. **A receipt on a bill records only credit awaiting review and never runs the purchase again.** That credit has zero effect until the admin approves it. Today's receipt path (`RunRenewalAfterReceipt` → `SettlePurchase`) runs renewal again on every invoice that has an Action, and the current idempotency guard (`GetByWalletCredit`) catches only a duplicate credit row, not a delivered invoice. The `Delivered` path must therefore be separated explicitly. This is the most important regression guard in the tests (section 8).
-2. **Receipt acceptance:** `ReceiptAmount` must equal that invoice's `Payable`. A different amount is refused. If the invoice amount is stale because the balance changed, the receipt is not settled on that invoice; the invoice is cancelled and re-issued with a fresh amount. While the invoice is `Verifying`, a new invoice cannot be issued, so this invoice must be cancelled first.
+2. **Receipt acceptance:** `ReceiptAmount` must equal that invoice's `Payable`. A different amount is refused. A stale `Payable` after a balance change does not by itself refuse the receipt: the user may pay the snapshot amount or cancel. While the invoice is `Verifying`, a new invoice cannot be issued, so this invoice must be cancelled first if the user wants a fresh amount.
 3. Wallet settlement is not available on `Delivered` (the settle button appears only for `Pending` with a sufficient balance).
-4. Approving a bill receipt → `Completed`, and the purchase is not run again. Rejecting a bill receipt → `Failed`; this rejection rejects only the evidence, the debit `E` stays counted, and the grant stays. The next attempt needs a new invoice. The rejection reason is mandatory and is written to History.
+4. Approving a bill receipt → `Completed`, and the purchase is not run again. Rejecting a bill receipt → `Failed`; this rejection rejects only the evidence, the debit `E` stays counted, and the grant stays. The remaining debt is collected only by a wallet top-up; the system does not issue a separate collection invoice. The rejection reason is mandatory and is written to History.
 5. **Rejecting a delivered purchase** is a separate transition performed by the admin. The purchase debit leaves the counted sum. Its status is not cascade `Rejected`, because that status stays counted. The grant is taken out of service by timeline place:
    - queued: leave the queue; no server change;
    - current: remove from the server; start the next grant, or disable the client if the queue is empty;
@@ -138,7 +138,9 @@ Cancel and edit rules:
 
 - Cancel means the whole invoice becomes `Canceled`. The payer or the admin may cancel `Pending`, `Verifying` or `Delivered`. Cancelling `Verifying` takes the receipt out of review. Returning from `Verifying` to `Pending` is not cancel and does not exist in this design.
 - Editing a receipt means image and text are replaced in place while the invoice stays `Verifying`. The edited amount must also stay equal to `Payable`. The previous file is not kept. The edit is not written to History.
-- Cancelling a `Delivered` bill removes only the collection instrument. The debit is not deleted. The bill leaves the badge, and the debt is visible as a negative balance. Cancel does not revoke the delivered grant.
+- Cancelling a `Delivered` bill removes only the collection instrument. The debit is not deleted. The bill leaves the badge, and the debt is visible as a negative balance. Cancel does not revoke the delivered grant. After cancel, the remaining debt is collected only by a wallet top-up.
+- A `Delivered` bill whose `Payable` is stale because the counted balance changed is not cancelled automatically. The user settles the debt by topping up the wallet. To issue that top-up while the bill is still open, the user first cancels the bill, then issues the top-up invoice.
+- After a Gift or admin deposit, a stale open invoice stays payable. The user may pay the snapshot amount or cancel.
 - For an amount other than `Payable`, the invoice is cancelled and a new invoice is issued.
 
 ## 4. Payment scenarios
@@ -165,7 +167,7 @@ The user opens the bill from the invoices page and submits a receipt equal to th
 
 ### 4.5. Wallet top-up
 
-Always allowed, even for a user below the floor, unless the payer has a `Verifying` invoice; then TopUp issue is also refused. A TopUp invoice is issued for the amount the user chooses and, under invariant D5, automatically cancels that payer's unpaid `Pending` and `Delivered` invoices. A submitted receipt adds no credit until approval, and its amount must equal `Payable`. Approval records the credit, restores debt and evaluates the threshold. Rejection before approval creates no credit. Rejection after approval removes the credit and runs the cascade/sweep if needed.
+Always allowed, even for a user below the floor, unless the payer has a `Verifying` invoice; then TopUp issue is also refused. After a bill is `Failed` or `Canceled`, this top-up is the only collection path for the remaining debt. To issue a top-up while a previous invoice is still open, the user first cancels that invoice, then issues the top-up. A TopUp invoice is issued for the amount the user chooses and, under invariant D5, automatically cancels that payer's unpaid `Pending` and `Delivered` invoices if they are still open. A submitted receipt adds no credit until approval, and its amount must equal `Payable`. Approval records the credit, restores debt and evaluates the threshold. Rejection before approval creates no credit. Rejection after approval removes the credit and runs the cascade/sweep if needed.
 
 ### 4.6. Admin bank deposit and gift
 
@@ -175,6 +177,8 @@ There are two kinds of admin credit, and no public Adjust is in scope:
 2. Gift: positive credit through a `Gift` invoice. It has no bank receipt, counts as ordinary credit, and takes part in restoring rejected purchases. Rejecting Gift from `Completed → Failed` removes the credit and runs the same cascade.
 
 In both cases the money change must be tied to the invoice/ledger and to History. The `WalletApplication.Adjust` endpoint and direct Credit/Debit entry are removed. Direct admin debit of a wallet is out of scope.
+
+An open `Pending`, `Verifying` or `Delivered` invoice does not refuse a Gift or an admin bank deposit. Both are stored already approved, so the one-open-invoice lock of user-issued Plan and TopUp invoices does not apply to them. After that credit, the stale open invoice stays payable. The user may pay it in addition to the Gift or deposit, or cancel it.
 
 ### 4.7. On-behalf
 
@@ -238,6 +242,6 @@ The renewal API response (`RenewalResult`) must return the decision explicitly: 
 
 **Technical open items** with no product choice: retry design after a provisioning error so credit is not consumed twice; the transaction boundary between Invoice/Wallet and Radius/History side effects; a separate invoice-status enum or adding `Delivered` to the shared enum; storage or invalidation of the personal-threshold cache; migration of old groups to `Threshold = 0` and a safe first sweep.
 
-**Product items still open, outside this implementation unless later decided:** Docs/50 D5 grant revoke with refund; the compensation path for a migrated grant after Adjust is removed; the display name of grant revoke.
+**Product items still open:** Docs/50 D5 grant revoke with refund (display name closed: «ابطال پلن»); case-B approval when the live floor check or another settlement check fails after the receipt credit. Closed 2026-12-29: bill collection after `Failed`/`Canceled` is top-up only; a stale `Delivered` bill is not auto-cancelled; the user cancels an open invoice before a top-up; Gift and admin bank deposit are not blocked by an open invoice; a stale invoice stays payable after Gift or admin deposit; migrated grants have no finance exception.
 
 **Out of scope:** building a user messaging service or centre, including an inbox or a persistent dashboard notification. Future decisions stay in [IDEAS.md, idea 11](../IDEAS.md). The rejection reason will be written to financial History; existing messaging is not extended in this record.

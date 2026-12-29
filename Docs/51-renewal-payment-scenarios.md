@@ -2,7 +2,7 @@
 
 > **خلاصه**: قواعد محصولی تمدید با آستانه، بررسی رسید، هدیه، رد اعتبار و مسدودی مالی؛ جزئیات فنی در Docs/52 است.
 
-Status: **Product specification for implementation. Closed and open decisions are separated. Current code does not yet follow every rule in this record.** Amended 2026-12-28 after the sequential-renewal implementation (Docs/50) and the finance discussion of the same day.
+Status: **Product specification for implementation. Closed and open decisions are separated. Current code does not yet follow every rule in this record.** Amended 2026-12-28 after the sequential-renewal implementation (Docs/50) and the finance discussion of the same day. Amended 2026-12-29: display names of invoice cancel and grant revoke; bill collection after `Failed`/`Canceled`; a stale `Delivered` bill is not auto-cancelled; Gift and admin bank deposit are not blocked by an open invoice; the user cancels an open invoice before a top-up; no exception for migrated grants; a stale invoice stays payable after Gift or admin deposit.
 
 This record owns the user-visible behaviour and the money policy. Persistence, transactions, APIs, locking and tests live in [Docs/52](52-renewal-payment-technical-design.md). If the two records disagree, this one wins for product behaviour and Docs/52 wins for implementation shape.
 
@@ -22,8 +22,8 @@ The sequential grant model of Docs/50 is already live. Finance decides whether a
 | Bill | An invoice of a purchase that was already delivered and whose amount has not yet been collected through the wallet. A bill is not a separate document type; it is the same invoice in the "delivered and unpaid" state. |
 | Grant | One purchase on the sequential timeline (Docs/50). A grant may be queued, current, consumed, expired, or — when Docs/50 D5 lands — revoked. |
 | Threshold sweep | The periodic check of each payer's counted balance against the effective floor. If `B < T`, the payer's own Active VPN accounts and the Active VPN accounts of dependents who cannot renew become `Blocked`. A dependent who can renew is outside this sweep. After every financial blocking cause is cleared, only accounts that were Active before may return to `Active`. Changing a threshold does not run an immediate sweep. |
-| Invoice cancel | Closing an unpaid or reviewing invoice as `Canceled`. This is a payment action. It does not revoke a delivered grant. |
-| Grant revoke | Removing a delivered grant and refunding money (Docs/50 D5). This is a plan action. It is not an invoice cancel. The stored grant state for that action is already `Revoked`. The product display name of this action is still open. |
+| Invoice cancel | Closing an unpaid or reviewing invoice as `Canceled`. This is a payment action. It does not revoke a delivered grant. Persian display name: **لغو فاکتور**. |
+| Grant revoke | Removing a delivered grant and refunding money (Docs/50 D5). This is a plan action. It is not an invoice cancel. The stored grant state for that action is already `Revoked`. Persian display name: **ابطال پلن**. |
 
 ### Receipts and the admin
 
@@ -95,6 +95,10 @@ A price estimate creates neither a purchase nor a credit commitment. The thresho
 
 The invoices page lists every invoice of the user: awaiting payment, awaiting receipt review, delivered and unpaid, completed, rejected and cancelled. "Invoice" and "bill" may look like two kinds of work to the user, but both are invoice records, and a bill means a delivered purchase with an open debt. Each invoice shows its own amount, and a submitted receipt amount must be that same amount. The badge counts only open invoices awaiting payment (`Pending` with a payable amount, and a `Delivered` bill). After a bill is cancelled, that row stays in the list, leaves the badge, and the debt is visible only as a negative balance.
 
+After a `Delivered` bill becomes `Failed` (receipt rejected) or `Canceled`, the remaining debt is collected only by a wallet top-up. The system does not issue a separate collection invoice. If the counted balance changes after an A2 delivery, the stale `Delivered` bill is not cancelled automatically. The user settles that debt by topping up the wallet. To issue that top-up while a previous invoice is still open, the user first cancels the previous invoice, then issues the top-up invoice.
+
+After an admin Gift or bank deposit, a stale open invoice stays payable. The user may pay that invoice in addition to the Gift or deposit, or cancel it.
+
 Status mapping in the design:
 
 | Title | Status | Product meaning |
@@ -120,14 +124,14 @@ Status mapping in the design:
   - A queued grant leaves the queue. It was never on the server, so the server is left unchanged.
   - The current grant is removed from the server. The next grant starts, or the client is disabled when the queue is empty.
   - A consumed grant has nothing left on the server to remove. The lasting effect is that the debit leaves the counted balance.
+  - A migrated grant (`Renewal.State` NULL) has no exception. If this rejection is used on it, the same timeline-place rules apply. No separate compensation path is added after `Adjust` is removed.
 
 Invoice cancel and grant revoke stay separate. Cancelling a `Delivered` bill removes only the collection instrument. The debit stays, and the delivered grant stays on the timeline.
 
 ## 5. Open product decisions
 
 1. **Docs/50 D5 — grant revoke with refund.** Not in this finance implementation unless a later decision brings it in. The D5 rules stay as written in Docs/50: a queued grant is refunded in full; the current grant is refunded for its unused share; the basis is the amount actually paid; the admin's plan setting `RefundBasis` is `Time`, `Traffic` or `Max` and is snapshotted on the invoice; the refund goes to the payer of that grant.
-2. **Compensation of a migrated grant.** A migrated grant is the latest pre-sequential purchase of an account: `Renewal.State` is still `NULL`, and its limits may be the stacked remainder of earlier purchases. Docs/50 D5 says it is not refundable by the automatic ratio, and that compensation is a manual admin wallet adjustment. This record removes that adjustment path. If D5 is implemented, a replacement compensation path must be chosen. Production can hold no queued grant and still hold migrated current grants.
-3. **Display name of grant revoke.** Invoice cancel keeps the name cancel / `Canceled`. The grant action needs a distinct name so it is not confused with invoice cancel. `Revoked` is already the stored grant state.
+2. **Approval of a case-B receipt when the live floor check fails, or when another settlement check fails after the credit.** Still open. On 2026-12-29 the owner proposed: keep the approved credit, do not deliver the plan, and let the user buy again with a new invoice. That proposal is not yet a closed rule.
 
 ## 6. Closed decisions
 
@@ -147,6 +151,13 @@ Invoice cancel and grant revoke stay separate. Cancelling a `Delivered` bill rem
 - Q9 is closed: a rejected receipt or a debt blocks the whole account and the dependents who cannot renew, and leaves queued grants untouched.
 - Finance delivery means the grant is allowed to be applied on the server. Push versus queue is Docs/50.
 - The invoices page lists every invoice. After a bill is cancelled, the badge drops it and the debt is visible only as a negative balance.
+- Invoice cancel is displayed as «لغو فاکتور». Grant revoke is displayed as «ابطال پلن».
+- After a bill is `Failed` or `Canceled`, debt collection is a wallet top-up only. No separate collection invoice is issued.
+- A `Delivered` bill whose amount is stale because the counted balance changed is not cancelled automatically. The user tops up the wallet to settle the debt.
+- To issue a top-up while a previous invoice is still open, the user first cancels that invoice, then issues the top-up.
+- An open invoice does not block a Gift or an admin bank deposit. Both are stored already approved.
+- After a Gift or admin deposit, a stale open invoice stays payable. The user may pay it in addition to that credit, or cancel it.
+- Migrated grants have no finance exception. Delivered-purchase rejection, if used, follows the same timeline-place rules as any other grant. No replacement compensation path is added after `Adjust` is removed.
 - The financial reason of `Blocked` must be visible on the account status. That label or page hint does not replace messaging or a persistent notification.
 - The rejection reason is written to financial History. Building a new messaging service or a persistent dashboard notification is out of scope and is recorded as future work in [IDEAS.md, idea 11](../IDEAS.md).
 - Other code-facing documents — Docs/15, Docs/28, Docs/34, Docs/39, Docs/44, Docs/50, AGENTS.md and the rest — are updated when this design is implemented, not in this specification pass.
@@ -155,4 +166,5 @@ Invoice cancel and grant revoke stay separate. Cancelling a `Delivered` bill rem
 
 - This record (51) owns product requirements, scenarios, visible consequences, and open decisions.
 - [Docs/52](52-renewal-payment-technical-design.md) owns the data model, state transitions, calculations, transaction boundary, API, cascade and sweep algorithms, tests, and the implementation work list.
+- [Docs/53](53-wallet-money-flows.md) lists every path that increases or decreases counted wallet money, who starts it, and the stages until approval or rejection.
 - Docs/15, Docs/28, Docs/34, Docs/39, Docs/44, Docs/50, AGENTS.md and the current code may still describe earlier rules. They are updated in the implementation phase. Until then, this record and Docs/52 are the change specification.

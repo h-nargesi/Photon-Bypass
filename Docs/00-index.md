@@ -10,7 +10,8 @@ first; new and rewritten text is English (language rule: `AGENTS.md` §Documenta
 language). Numbers 47–49 were assigned on 2026-12-18 when the 40/43 collisions were
 resolved, so their land dates precede their numbers. Numbers 51–52 were assigned on
 2026-12-26 when the threshold-renewal records of `treshold-on-renewal` (formerly 45 and
-47) were moved to the next free numbers on the `develop` merge.
+47) were moved to the next free numbers on the `develop` merge. Number 53 was assigned
+on 2026-12-29 for the wallet money-flow catalogue.
 
 ## Reference layer (00–14)
 
@@ -70,8 +71,9 @@ resolved, so their land dates precede their numbers. Numbers 51–52 were assign
 | 48 | [48-history-admin-all-records.md](48-history-admin-all-records.md) | History page: description column, admin all-records endpoint, search, paging. | Implemented 2026-12-09. |
 | 49 | [49-form-validation-feedback.md](49-form-validation-feedback.md) | Shared `MobileValidators`, the email-or-mobile pair rule, visible field feedback. | Implemented 2026-12-11 (D7 on 2026-12-12). |
 | 50 | [50-sequential-renewal.md](50-sequential-renewal.md) | Sequential renewal: one plan model (grants, timeline engine, entitlement, reconciler) for Radius and x-ui. | Phases 1–7 and 9 implemented (2026-12-23 … 2026-12-26); Q9 closed 2026-12-28; phase 8 (D5) is still open. |
-| 51 | [51-renewal-payment-scenarios.md](51-renewal-payment-scenarios.md) | Product requirements for threshold-based renewals, receipts, gifts, rejection and the `Blocked` sweep. | Proposed; amended 2026-12-28; implementation is pending. |
-| 52 | [52-renewal-payment-technical-design.md](52-renewal-payment-technical-design.md) | Technical companion to Docs/51: receipt amounts, invoice transitions, settlement, cascade and sweep. | Proposed design; amended 2026-12-28; implementation is pending. |
+| 51 | [51-renewal-payment-scenarios.md](51-renewal-payment-scenarios.md) | Product requirements for threshold-based renewals, receipts, gifts, rejection and the `Blocked` sweep. | Proposed; amended 2026-12-29; implementation is pending. |
+| 52 | [52-renewal-payment-technical-design.md](52-renewal-payment-technical-design.md) | Technical companion to Docs/51: receipt amounts, invoice transitions, settlement, cascade and sweep. | Proposed design; amended 2026-12-29; implementation is pending. |
+| 53 | [53-wallet-money-flows.md](53-wallet-money-flows.md) | Every path that increases or decreases counted wallet money: actor, stages, approval and rejection. | Catalogue of the Docs/51–52 target model; written 2026-12-29; implementation is pending. |
 
 ## Read this file when…
 
@@ -127,6 +129,7 @@ resolved, so their land dates precede their numbers. Numbers 51–52 were assign
 | Change how renewals stack, which plan (current or end of queue) a reader needs, or the plan-state read model | [50-sequential-renewal](50-sequential-renewal.md) |
 | Decide the product behavior for threshold-based renewals, customer receipts, admin approval/rejection, and account availability below the floor | [51-renewal-payment-scenarios](51-renewal-payment-scenarios.md) |
 | Implement the technical design for the renewal/payment scenarios (wallet accounting, receipt transitions, settlement, cascade, sweep, API and tests) | [52-renewal-payment-technical-design](52-renewal-payment-technical-design.md) |
+| Trace every wallet credit or debit, who starts it, and the stages until approval or rejection | [53-wallet-money-flows](53-wallet-money-flows.md) |
 
 ## Related material outside `Docs/`
 

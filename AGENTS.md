@@ -309,6 +309,7 @@ Full reading order and per-file purpose is in [Docs/00-index.md](Docs/00-index.m
 - [Docs/50-sequential-renewal.md](Docs/50-sequential-renewal.md) — sequential renewal: one plan model for Radius and x-ui, `PlanState` consumer classification. Phases 1–7 and 9 implemented 2026-12-23 … 2026-12-26 (push rule with `AppliedAt`, per-grant usage offset, D6, x-ui current-grant push without a reset); Q9 closed 2026-12-28; phase 8 (D5) is still open.
 - [Docs/51-renewal-payment-scenarios.md](Docs/51-renewal-payment-scenarios.md) — product requirements for threshold-based renewals, receipts, gifts, rejection and the `Blocked` sweep. Proposed; amended 2026-12-28; implementation is pending.
 - [Docs/52-renewal-payment-technical-design.md](Docs/52-renewal-payment-technical-design.md) — technical companion to Docs/51: receipt amounts, invoice transitions, prepayment settlement, cascade and sweep. Proposed design; amended 2026-12-28; implementation is pending.
+- [Docs/53-wallet-money-flows.md](Docs/53-wallet-money-flows.md) — every counted wallet credit and debit: actor, stages, approval and rejection. Catalogue of the Docs/51–52 target model; written 2026-12-29.
 
 ---
 
