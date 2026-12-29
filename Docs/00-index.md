@@ -76,6 +76,7 @@ on 2026-12-29 for the wallet money-flow catalogue.
 | 53 | [53-wallet-money-flows.md](53-wallet-money-flows.md) | Every path that increases or decreases counted wallet money: actor, stages, approval and rejection. | Catalogue of the Docs/51–52 target model; written 2026-12-29; implementation is pending. |
 | 54 | [54-renewal-payment-implementation-plan.md](54-renewal-payment-implementation-plan.md) | Implementation sequence, dependencies, completion criteria and release boundaries for Docs/50–53. | Phases planned. |
 | 55 | [55-finance-migration-baseline.md](55-finance-migration-baseline.md) | Production baseline, Phase 0 cohort upgrade rules, cutover decisions and first-sweep preview. | Closed 2026-12-29 (V1–V5); fixture classes land with Phase 1+. |
+| 56 | [56-finance-phase1-foundation.md](56-finance-phase1-foundation.md) | Finance Phase 1: the `InvoiceStatus`/`PurchaseOutcome`/`ReceiptAmount` migrations, the mandatory group threshold, the personal threshold column, the Docs/55 D2 boundary block, and the transactional outbox with its worker. | Implemented 2026-12-29. |
 
 ## Read this file when…
 
@@ -134,6 +135,7 @@ on 2026-12-29 for the wallet money-flow catalogue.
 | Trace every wallet credit or debit, who starts it, and the stages until approval or rejection | [53-wallet-money-flows](53-wallet-money-flows.md) |
 | Plan and track the finance implementation, D5 refunds and legacy counter cleanup | [54-renewal-payment-implementation-plan](54-renewal-payment-implementation-plan.md) |
 | Execute Phase 0: production baseline, cohort upgrade rules, sweep preview | [55-finance-migration-baseline](55-finance-migration-baseline.md) |
+| Execute finance Phase 1 (invoice status/outcome columns, thresholds, the boundary block, the outbox and its worker) | [56-finance-phase1-foundation](56-finance-phase1-foundation.md) |
 
 ## Related material outside `Docs/`
 

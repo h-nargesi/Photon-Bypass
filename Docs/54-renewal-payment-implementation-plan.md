@@ -9,7 +9,7 @@ This plan sequences the agreed [product rules](51-renewal-payment-scenarios.md),
 | Phase | Work | Entry point | Status |
 |---|---|---|---|
 | 0 | Existing data and migration plan | Current schema and purchase flows | Closed 2026-12-29 — [Docs/55](55-finance-migration-baseline.md); fixture classes land with Phase 1+ |
-| 1 | Invoice, threshold and outbox foundation | Phase 0 migration plan | Planned |
+| 1 | Invoice, threshold and outbox foundation | Phase 0 migration plan | Implemented 2026-12-29 — [Docs/56](56-finance-phase1-foundation.md) |
 | 2 | Receipts, wallet and financial blocking | Phase 1 foundation | Planned |
 | 3 | Purchase, renewal and invoices page | Phase 2 financial rules | Planned |
 | 4 | Delivered-purchase rejection and finance release | Phase 3 end-to-end flow | Planned |
@@ -33,6 +33,8 @@ Land each phase in small commits grouped by responsibility. Record its commit re
 - Implement transactional outbox storage and the server application worker from [Docs/52 §9](52-renewal-payment-technical-design.md#9-transaction-and-recovery-decisions). Cover the three-attempt schedule, five-second spacing, terminal failure, and reactivation of the same work item with an exclusive claim.
 
 **Complete when.** Fresh install and upgrade fixtures pass. Tests show atomic writes, safe recovery after an uncertain acknowledgement, and one execution when concurrent requests target the same outbox item.
+
+**Evidence 2026-12-29 ([Docs/56](56-finance-phase1-foundation.md)).** Landed: the independent `InvoiceStatus` enum (stored values preserved, `Delivered=6`), `Invoice.PurchaseOutcome` and `ReceiptAmount` (with the `= Payable` CHECK), `PanelUser.PersonalThreshold` (storage only — the effective-floor read and the admin edit surface land with Phase 2), `UserGroup.Threshold` `NOT NULL DEFAULT 0` (guarded backfill, CHECK swap, the "null = sweep off" semantic retired), the [Docs/55](55-finance-migration-baseline.md) D2 boundary block inside `Invoice.sql` (still-Verifying residual auto-complete, the `Delivered` stamp scoped to the residual so the historical cohort stays unstamped), and the transactional outbox: `Outbox`/`OutboxAttempt` tables, `IOutboxRepository` (MERGE upsert on the work key, CTE atomic claim with the `NextDueAt` lease, fenced outcome writes), `IOutboxService` + `IOutboxEffectHandler` + the five-second `OutboxWorker` Quartz job (no effect handler registered yet — Phase 3 wires the grant-application handler; an unhandled kind goes terminal, never silent). The Docs/55 §5 fixtures F1–F4/F6/F7 live in `FinanceMigrationTest`. Tests: `Prerequisite!=Vm` 1353/1353 (the local Mssql tier included) — the exclusivity/fencing guarantees on the real database (`OutboxRepositoryTest`), the schedule on a controlled clock (`OutboxServiceTest`), the migrations (`FinanceMigrationTest`). Remaining for later phases: the counted-balance rule change stays Phase 2 (`CountedRowSql` untouched); the receipt submission/edit paths that write `ReceiptAmount` land with Phase 2.
 
 ## Phase 2 — Receipts, wallet and financial blocking
 

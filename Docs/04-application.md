@@ -17,12 +17,13 @@
 | `IBasicsApplication` | `BasicsApplication` | اطلاعات عمومی | `GetPrices` (بدون لاگین) |
 | `IServerManagementService` | `ServerManagementService` | مدیریت پس‌زمینه | `UpdateTrafficData`, `CheckUserServerBalance` |
 | `IAccountMonitoringService` | `AccountMonitoringService` | مانیتورینگ اکانت | `NotifSendServices`, `InactiveAbandonedUsers` |
+| `IOutboxService` | `OutboxService` (`Application/Outbox`) | outbox تراکنشی کارِ اعمال سرور (Docs/56 D9) | `Enqueue` (داخل تراکنشِ فراخوان), `RunDueAsync`, `Reactivate`, `Close` |
 
 سرویس‌های Radius (`IAccountRadiusSyncService`, `ISessionRadiusSyncService`) در `Infrastructure` پیاده شده‌اند (`Docs/06`) ولی اینترفیسشان در `Domain` است و Application از همان اینترفیس استفاده می‌کند — هرگز پیاده‌سازی خاصی را مستقیم فراخوانی نکنید.
 
 ## Background job (کار پس‌زمینه)
 
-`JobInterval` (`Backend/Application/Management/JobInterval.cs:11`) یک IJob کوارتز است که هر **۶۰ دقیقه** اجرا می‌شود (`IntervalInMinutes = 60`؛ trigger در `Application/ServiceFactory.cs:34`).
+`JobInterval` (`Backend/Application/Management/JobInterval.cs:11`) یک IJob کوارتز است که هر **۶۰ دقیقه** اجرا می‌شود (`IntervalInMinutes = 60`؛ trigger در `Application/ServiceFactory.cs:34`). کنارش، **`OutboxWorker`** (`Application/Outbox/OutboxWorker.cs`) هر **۵ ثانیه** (`IntervalSeconds = 5`، شروع ۵ ثانیه بعد از بالا آمدن host) کارِ dueی outbox را claim و اعمال می‌کند (Docs/56 D9) — تلاش اول هر آیتم را خود producer بعد از commit با `IOutboxService.RunDueAsync` می‌فرستد؛ این job فقط تور ایمنی retry/lease است و `IOutboxEffectHandler` فعلاً هندلری ثبت‌شده ندارد (فاز ۳ تسویه‌ی مالی وایر می‌کند؛ kind بدون هندلر terminal می‌شود، نه skip).
 
 ```mermaid
 flowchart TB
