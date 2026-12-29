@@ -65,7 +65,7 @@ If the balance is already negative, credit may be used again only when `B − E 
 
 ### Case B — prepayment required (`B − E < T`)
 
-If `B − E < T`, credit renewal is not allowed. A prepayment invoice is issued with `Payable = E − B`. Until payment is approved, the grant is not delivered and is not allowed to be applied on the server. A receipt in `Verifying` neither changes the balance nor delivers the renewal. After approval, payment and renewal run in the same settlement path. If the receipt is rejected, the invoice stays rejected and the next attempt needs a new invoice.
+If `B − E < T`, credit renewal is not allowed. A prepayment invoice is issued with `Payable = E − B`. A receipt in `Verifying` neither changes the balance nor delivers the renewal. After receipt approval, payment and renewal run in the same settlement path. If the receipt is rejected, the invoice stays rejected and the next attempt needs a new invoice. A `Pending` invoice can also be settled from the wallet if approved funds later cover the full price.
 
 If the balance is negative, the prepayment covers both the previous debt and the renewal price (`E − B`). Example: `B = −1000`, `T = −500` and `E = 100` issue an invoice of `1100`. Until approval, the renewal is not delivered. After approval, credit is recorded for the invoice amount and a renewal debit of `100` is taken from the wallet. A receipt awaiting review does not cover the debt by itself. If the payer already has a `Verifying` invoice, this issue does not happen and the renewal does not proceed.
 
@@ -75,7 +75,7 @@ Purchase on credit is impossible, but prepayment and debt settlement stay open. 
 
 ### Estimate
 
-A price estimate creates neither a purchase nor a credit commitment. The threshold floor is the same for `NewAccount` and renewal; a first purchase does not create a separate floor and does not turn A2 off. In A2 the estimate shows only that automatic credit renewal is possible and the bill amount if one will be issued. Below the floor it shows the prepayment amount `E − B`.
+A price estimate creates neither a purchase nor a credit commitment. The threshold floor is the same for `NewAccount` and renewal; a first purchase does not create a separate floor and does not turn A2 off. The estimate shows the full plan price and identifies the expected payment path. A1 is payment from the wallet, A2 shows the bill due after delivery, and B shows the prepayment due before delivery.
 
 ## 3. Receipt and invoice lifecycle as the user sees it
 
@@ -84,7 +84,7 @@ A price estimate creates neither a purchase nor a credit commitment. The thresho
 | User submits a receipt | The receipt awaits review. No credit is added. The plan purchase is not delivered. |
 | Admin approves a wallet top-up receipt | Approved credit is added to the wallet. Restorable debts and the sweep are evaluated again. |
 | Admin approves a plan-prepayment receipt | Payment is recorded. If live checks pass, the renewal is delivered (§5). The purchase is not issued or priced again. |
-| User submits a receipt for a bill | The receipt awaits review. The earlier purchase is not run again. After approval, the bill debt is paid. |
+| User submits a receipt for a bill | The receipt awaits review. After approval, the receipt amount credits the wallet and the bill closes. Any remaining wallet debt stays due. |
 | Admin rejects a receipt awaiting review | Only the payment evidence is rejected. No credit was recorded and nothing is taken from the wallet. A delivered plan and its purchase debit stay. |
 | Admin rejects a delivered purchase | Separate from receipt rejection. The debit leaves the counted balance and the grant is taken out of service according to section 4. |
 | Admin rejects an approved credit, including Gift | The credit leaves the counted balance. If a shortfall appears, the cascade and sweep run. The rejection reason and the earlier approval stay. This is not a delivered-purchase rejection and does not remove the purchase debit from the balance. |
@@ -95,7 +95,7 @@ A price estimate creates neither a purchase nor a credit commitment. The thresho
 
 The invoices page lists every invoice of the user: awaiting payment, awaiting receipt review, delivered and unpaid, completed, rejected and cancelled. "Invoice" and "bill" may look like two kinds of work to the user, but both are invoice records, and a bill means a delivered purchase with an open debt. Each invoice shows its own amount, and a submitted receipt amount must be that same amount. The badge counts only open invoices awaiting payment (`Pending` with a payable amount, and a `Delivered` bill). After a bill is cancelled, that row stays in the list, leaves the badge, and the debt is visible only as a negative balance.
 
-After a `Delivered` bill becomes `Failed` (receipt rejected) or `Canceled`, the remaining debt is collected only by a wallet top-up. The system does not issue a separate collection invoice. If the counted balance changes after an A2 delivery, the stale `Delivered` bill is not cancelled automatically. The user settles that debt by topping up the wallet. To issue that top-up while a previous invoice is still open, the user first cancels the previous invoice, then issues the top-up invoice.
+After a `Delivered` bill becomes `Failed` (receipt rejected) or `Canceled`, the remaining debt is collected only by a wallet top-up. The system does not issue a separate collection invoice. While the bill is open, a change in counted balance leaves it payable at its original amount. The payer may pay that amount or cancel the bill and top up the wallet. Approval credits the amount paid, so any difference stays visible as debt or credit in the wallet. The user explicitly cancels an open invoice before issuing a top-up.
 
 After an admin Gift or bank deposit, a stale open invoice stays payable. The user may pay that invoice in addition to the Gift or deposit, or cancel it.
 
@@ -116,7 +116,7 @@ Status mapping in the design:
 
 - When a previously approved credit is rejected, the debt cascade may revoke delivered purchases from newest to oldest until the shortfall against the threshold is covered. Each purchase is revoked in full. Its money is not refunded. Rejecting a receipt that was never approved does not run the cascade, because that receipt was never counted.
 - After approved credit arrives, revoked purchases are restored from oldest to newest, as far as the balance and the floor allow. A receipt that was only submitted and not yet approved does not restore anything.
-- **Q9, closed 2026-12-28.** A rejected receipt or a debt does not touch queued grants. The cascade and the threshold rule block service; they do not rewrite the sequential timeline. The blocked set is the whole account of the affected purchase, plus the Active accounts of dependents who cannot renew. A dependent who can renew is not blocked by this path. After the financial cause is cleared, the untouched queue continues.
+- **Q9, closed 2026-12-28.** The cascade and the threshold rule block service and leave queued grants untouched. The cascade affects the whole account of the affected purchase and the Active accounts of the payer's dependents who cannot renew. A dependent account without a cascade-rejected purchase of its own inherits the payer's applicable financial causes. Clear each cause separately. A threshold change can clear the below-floor cause while a cascade-rejected purchase still keeps the affected accounts blocked. The queue continues once all applicable causes clear.
 - The periodic sweep runs for every group, because every group threshold is mandatory and the default is zero. If the counted balance is below the floor, the payer's own Active VPN accounts and the Active accounts of dependents who cannot renew become `Blocked`. A dependent who can renew is not blocked by this sweep. When the balance reaches the floor or higher, the threshold cause is cleared. The account stays `Blocked` while another financial cause, such as a rejected purchase, remains. `Suspended` and `Deactivated` are not changed by the sweep.
 - Default zero means a group that never set a threshold has **no credit facility**, and any negative balance of that group is swept. `NOT NULL DEFAULT 0` therefore both removes the `null` ambiguity and makes the threshold policy mandatory for every group. Previous `null` values must be converted to zero.
 - The personal threshold is nullable. An empty value inherits the group; a set value overrides the group floor for that payer. Only the admin edits it, and the value is also `≤ 0`. Changing a personal or group threshold does not run an immediate sweep; the periodic sweep applies the change.
@@ -126,13 +126,16 @@ Status mapping in the design:
   - A consumed grant has nothing left on the server to remove. The lasting effect is that the debit leaves the counted balance.
   - A migrated grant (`Renewal.State` NULL) has no exception. If this rejection is used on it, the same timeline-place rules apply. No separate compensation path is added after `Adjust` is removed.
 
+  Record and show the rejection as the purchase outcome on the same invoice. An unpaid `Delivered` bill with no receipt is cancelled automatically. A bill already in `Verifying` stays in review. If the transfer is approved, it credits the wallet once and the purchase remains rejected. If the payment was already approved, the invoice stays `Completed` and the approved credit remains counted.
+
 Invoice cancel and grant revoke stay separate. Cancelling a `Delivered` bill removes only the collection instrument. The debit stays, and the delivered grant stays on the timeline.
 
 ## 5. Scope and settlement outcomes
 
 1. **Docs/50 D5 — grant revoke with refund.** Scheduled for a separate phase outside this finance implementation. The D5 rules stay as written in Docs/50: a queued grant is refunded in full; the current grant is refunded for its unused share; the basis is the amount actually paid; the admin's plan setting `RefundBasis` is `Time`, `Traffic` or `Max` and is snapshotted on the invoice; the refund goes to the payer of that grant.
 2. **Case B with a business refusal.** If the live floor or another business check fails after approval, the original invoice stays `Completed`. The payment counts once as a wallet top-up. No purchase debit or grant is created. Show the payer that the wallet was credited, why the purchase could not proceed and how to buy again with a new invoice. This invoice cannot be settled again.
-3. **Temporary failure.** Retry the interrupted operation. Show progress while recovery is pending. A server sync failure after purchase leaves the grant and debit intact. The payer does not submit another receipt or buy again.
+3. **Temporary failure before purchase.** The payer or an admin who can view the invoice can continue a `Pending` order from that invoice. Recheck the purchase rules and the current balance. When the wallet covers the full snapshotted price, settle the same invoice from the wallet. A failed A2 can continue on the same invoice when it still qualifies for credit and the bill amount is unchanged. If A2 still applies but its bill amount has changed, cancel and re-issue.
+4. **Server application after purchase.** Show progress while applying the plan. Try once immediately and up to twice more with five seconds after each preceding failure. If all three attempts fail, show that applying the plan failed. The recorded grant and debit remain in place. The payer or an admin who can view the invoice can use **Continue** to retry just that server operation after the eligibility check.
 
 ## 6. Closed decisions
 
@@ -154,7 +157,7 @@ Invoice cancel and grant revoke stay separate. Cancelling a `Delivered` bill rem
 - The invoices page lists every invoice. After a bill is cancelled, the badge drops it and the debt is visible only as a negative balance.
 - Invoice cancel is displayed as «لغو فاکتور». Grant revoke is displayed as «ابطال پلن».
 - After a bill is `Failed` or `Canceled`, debt collection is a wallet top-up only. No separate collection invoice is issued.
-- A `Delivered` bill whose amount is stale because the counted balance changed is not cancelled automatically. The user tops up the wallet to settle the debt.
+- A change in counted balance leaves an open `Delivered` bill payable at the original amount. The payer may pay that amount or cancel the bill and top up the wallet.
 - Before a top-up, the UI asks the payer to cancel an open invoice explicitly. If the payer declines, stop. The backend still cancels any remaining Pending or Delivered invoice atomically on issue. Verifying blocks issue until resolved or explicitly cancelled.
 - An open invoice does not block a Gift or an admin bank deposit. Both are stored already approved.
 - After a Gift or admin deposit, a stale open invoice stays payable. The user may pay it in addition to that credit, or cancel it.

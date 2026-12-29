@@ -36,7 +36,7 @@ After a `Delivered` bill is `Failed` or `Canceled`, this top-up is the only coll
 
 ### 2.2 Case B — plan prepayment receipt
 
-The grant is not delivered until approval. `Payable = E − B`.
+The receipt path requires approval before delivery. `Payable = E − B`. If approved wallet funds later cover the full price while the invoice is `Pending`, the payer can settle it from the wallet through §3.1.
 
 | Step | Who | Counted-money effect |
 |---|---|---|
@@ -52,7 +52,7 @@ If any live business check fails, the original invoice stays `Completed`. Count 
 
 ### 2.3 Paying a `Delivered` bill
 
-The purchase was already delivered in A2. This path only collects the open debt.
+The purchase was already delivered in A2. A `Delivered` bill stays payable at the snapshot amount when debt changes. Paying that amount reduces the live debt or leaves the remainder as wallet credit. The payer can also cancel and top up the wallet.
 
 | Step | Who | Counted-money effect |
 |---|---|---|
@@ -87,7 +87,7 @@ An open invoice of the payer does not block a Gift. Gift is ordinary credit and 
 |---|---|---|
 | Confirm renewal | User, then system in the same request | Debit `E` enters `B`. Grant is delivered. Invoice → `Completed`. `Payable` is zero. |
 | Automatic settlement fails after issue | System | None yet. Invoice stays `Pending`. |
-| "Settle from wallet" on the invoices page | User | Debit `E`. Invoice → `Completed`. |
+| **Continue** on a `Pending` Plan invoice when the wallet covers the full price | Payer or admin | Debit `E`. Invoice → `Completed`. This includes invoices originally issued for A2 or B. |
 
 ### 3.2 Case A2 — credit renewal (`B < E` and `B − E ≥ T`)
 
@@ -95,6 +95,7 @@ An open invoice of the payer does not block a Gift. Gift is ordinary credit and 
 |---|---|---|
 | Confirm renewal | User, then system in the same request | Debit `E`. `B` may go negative but not below `T`. Grant is delivered. Invoice → `Delivered` with bill amount `E − B`. |
 | Usage sync busy or failed at settlement | System | None. Invoice stays `Pending`. |
+| **Continue** while live checks still allow A2 and `E − B` is unchanged | Payer or admin | Debit `E` once, deliver the grant, and move the same invoice to `Delivered`. If the bill amount changed, cancel and re-issue. |
 
 A2 does not add credit. Collection of the bill is section 2.3 or, after the bill is `Failed`/`Canceled`, section 2.1.
 
@@ -104,7 +105,7 @@ A2 does not add credit. Collection of the bill is section 2.3 or, after the bill
 |---|---|---|
 | Reject a delivered purchase, with a reason | Admin | The purchase debit leaves counted `B`. This is not cascade `Rejected`. The grant leaves service by timeline place (Docs/51 §4). |
 
-Invoice status after this rejection is still unspecified in Docs/52 and must be closed before implementation.
+The invoice records the rejected purchase separately. An unpaid `Delivered` bill without a receipt moves to `Canceled`. A `Verifying` receipt stays in review and can still add wallet credit once if approved. An approved payment remains counted and its invoice stays `Completed`. These payment rules apply independently of the grant's timeline place.
 
 ## 4. Paths that change counted status without adding new money
 
@@ -116,7 +117,7 @@ These rows stay inside the counted set or leave a counted status for another cou
 | Cascade restore after approved credit arrives | System | Oldest `Rejected` purchase debits return to `Completed` while the shortfall allows. | Unchanged by restore itself. The arriving credit already raised `B`. |
 | Invoice cancel of `Pending`, `Verifying` or `Delivered` | User or admin | None. | Unchanged. A cancelled bill leaves the debit in the wallet. |
 | Receipt edit while `Verifying` | User or admin | None. | Unchanged. |
-| Threshold sweep | System | None. | Unchanged. Accounts become `Blocked` when `B < T`. |
+| Threshold sweep | System | None. | Unchanged. Below-floor and direct or inherited cascade causes are checked separately before releasing a `Blocked` account. |
 
 ## 5. Paths that must not change counted money
 
@@ -126,7 +127,7 @@ These rows stay inside the counted set or leave a counted status for another cou
 | Receipt submit or edit | `Verifying` is not counted. |
 | Receipt rejection before approval | No credit was recorded. |
 | A1/A2/B issue alone | Issue is not settlement. |
-| Grant push or queue (Docs/50) | Finance already decided delivery; push does not move wallet money. |
+| Grant application or retry (Docs/50 and Docs/52 §9) | Finance already delivered the grant. Attempting application or using **Continue** after application failure leaves all wallet postings intact. |
 | Direct admin `Adjust` | Removed. No free Credit or Debit. |
 | Admin debit of a wallet | Out of scope. |
 

@@ -307,8 +307,8 @@ Full reading order and per-file purpose is in [Docs/00-index.md](Docs/00-index.m
 - [Docs/48-history-admin-all-records.md](Docs/48-history-admin-all-records.md) — history page: description column, admin all-records endpoint. Implemented 2026-12-09.
 - [Docs/49-form-validation-feedback.md](Docs/49-form-validation-feedback.md) — shared `MobileValidators` and visible field feedback. Implemented 2026-12-11 (D7 on 2026-12-12).
 - [Docs/50-sequential-renewal.md](Docs/50-sequential-renewal.md) — sequential renewal: one plan model for Radius and x-ui, `PlanState` consumer classification. Phases 1–7 and 9 implemented 2026-12-23 … 2026-12-26 (push rule with `AppliedAt`, per-grant usage offset, D6, x-ui current-grant push without a reset); Q9 closed 2026-12-28; phase 8 (D5) is still open.
-- [Docs/51-renewal-payment-scenarios.md](Docs/51-renewal-payment-scenarios.md) — product requirements for threshold-based renewals, receipts, gifts, rejection and the `Blocked` sweep. Product decisions closed 2026-12-29. Implementation pending.
-- [Docs/52-renewal-payment-technical-design.md](Docs/52-renewal-payment-technical-design.md) — technical companion to Docs/51: receipt amounts, invoice transitions, prepayment settlement, cascade and sweep. Transactional outbox agreed 2026-12-29. Technical choices remain in §9.
+- [Docs/51-renewal-payment-scenarios.md](Docs/51-renewal-payment-scenarios.md) — agreed product rules for threshold renewals, open bills, purchase rejection, invoice recovery and financial blocking. Implementation pending.
+- [Docs/52-renewal-payment-technical-design.md](Docs/52-renewal-payment-technical-design.md) — agreed design for invoice and purchase status, estimate, settlement, threshold sweep and transactional outbox recovery. Implementation pending.
 - [Docs/53-wallet-money-flows.md](Docs/53-wallet-money-flows.md) — every counted wallet credit and debit: actor, stages, approval and rejection. Catalogue of the Docs/51–52 target model; written 2026-12-29.
 
 ---

@@ -425,6 +425,15 @@ probeها اندازه می‌گیرند و ثبت می‌کنند (`PROBE-A/B/C
 
 | Full gate 2026-12-24 (after the transition service) | — | — | ✅ | VM tier `Prerequisite=Vm`: 142 passed, 1 skipped (the sanctioned `MikrotikTunnelCapacityProbeTest` skip), 143 in 12 m 56 s on Mikrotik-Base + Mikrotik-Scenario + Xui-Test — the tunnel-pool test included this time; non-VM `Prerequisite!=Vm`: 1324/1324, three consecutive runs. The tier is runnable on this host through `DOTNET_USE_POLLING_FILE_WATCHER=true dotnet test Backend/Tests/Tests.csproj --filter "Prerequisite=Vm"` (the VMs stay running after a run by design; the next run restores their `clean-test-state` snapshots) |
 
+### Threshold renewal and payment (Docs/51–53)
+
+| Decision | Reference | Tests | Status | Notes |
+|---|---|---|---|---|
+| Wallet, credit and prepayment estimate, plus same-invoice continuation | Docs/51 §2, §5 and Docs/52 §2, §4 | Planned API and settlement tests | Specified | Cover a prepayment invoice later paid from the wallet, unchanged and changed A2 bill amounts, and live floor checks. |
+| Payment status and purchase outcome remain independent | Docs/51 §4 and Docs/52 §3 | Planned repository and invoice detail tests | Specified | Cover cancellation of an unpaid bill on purchase rejection, review of a previously submitted receipt, preservation of approved credit and payment at an open bill's snapshot amount. |
+| Financial causes on payer and dependent accounts | Docs/51 §4 and Docs/52 §6 | Planned cascade and sweep tests | Specified | Cover fresh and batched threshold reads, `NULL` backfill with first regular sweep, and an inherited cascade cause that survives clearing the threshold cause. |
+| Server application and invoice continuation | Docs/51 §5 and Docs/52 §9 | Planned outbox and API tests | Specified | Cover three attempts, five-second spacing, terminal failure, payer/admin access, concurrent requests, lost acknowledgement, and no duplicate purchase or debit. |
+
 ### دیپلوی (Docs/19)
 
 | نیازمندی | مرجع | تست‌ها | وضعیت | یادداشت |
