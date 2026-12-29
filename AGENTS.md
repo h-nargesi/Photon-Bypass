@@ -311,6 +311,7 @@ Full reading order and per-file purpose is in [Docs/00-index.md](Docs/00-index.m
 - [Docs/52-renewal-payment-technical-design.md](Docs/52-renewal-payment-technical-design.md) — agreed design for invoice and purchase status, estimate, settlement, threshold sweep and transactional outbox recovery. Implementation pending.
 - [Docs/53-wallet-money-flows.md](Docs/53-wallet-money-flows.md) — every counted wallet credit and debit: actor, stages, approval and rejection. Catalogue of the Docs/51–52 target model; written 2026-12-29.
 - [Docs/54-renewal-payment-implementation-plan.md](Docs/54-renewal-payment-implementation-plan.md) — phase tracker, completion criteria and release boundaries for the finance implementation, D5 refunds and legacy counter cleanup.
+- [Docs/55-finance-migration-baseline.md](Docs/55-finance-migration-baseline.md) — production baseline, Phase 0 cohort upgrade rules and first-sweep preview. Closed 2026-12-29; fixture classes land with Phase 1+.
 
 ---
 

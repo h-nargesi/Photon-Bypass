@@ -8,7 +8,7 @@ This plan sequences the agreed [product rules](51-renewal-payment-scenarios.md),
 
 | Phase | Work | Entry point | Status |
 |---|---|---|---|
-| 0 | Existing data and migration plan | Current schema and purchase flows | Planned |
+| 0 | Existing data and migration plan | Current schema and purchase flows | Closed 2026-12-29 — [Docs/55](55-finance-migration-baseline.md); fixture classes land with Phase 1+ |
 | 1 | Invoice, threshold and outbox foundation | Phase 0 migration plan | Planned |
 | 2 | Receipts, wallet and financial blocking | Phase 1 foundation | Planned |
 | 3 | Purchase, renewal and invoices page | Phase 2 financial rules | Planned |
@@ -24,6 +24,8 @@ Land each phase in small commits grouped by responsibility. Record its commit re
 - Define the upgrade fixtures alongside fresh-install fixtures. Include groups with `NULL` thresholds and the expected preview of accounts affected by the new floor before the regular sweep.
 
 **Complete when.** Each existing invoice and receipt cohort has an upgrade rule and representative fixtures, and the first-sweep preview has defined eligibility and counted-balance inputs.
+
+**Evidence 2026-12-29 ([Docs/55](55-finance-migration-baseline.md)).** Production reviewed read-only: 88 invoices with **zero open** (`Pending`/`Verifying`), 916 wallet rows all `Completed`, both group thresholds already −500,000 (no `NULL` backfill rows), no cascade-rejected rows, no `Blocked` accounts — the first-sweep preview is empty. Owner decisions: every invoice is resolved before the first finance deployment (Docs/55 D1) and the boundary `Verifying` residual is auto-completed by the migration block (D2). Production runs `master` (no `Renewal.State`), so the release carries the full develop delta. V1–V5 answered 2026-12-29: the 8 canceled invoices were never settled (stay `Canceled`), zero orphan wallet codes (no collision guard needed), zero negative balances, and exactly two inert receipt-holding half-states (10002, 10132) that stay untouched. Phase 0 is closed at the decision level; the executable fixture classes (Docs/55 §5) land with the phases that write the guarded blocks, per Phase 1's completion criterion.
 
 ## Phase 1 — Invoice, threshold and outbox foundation
 

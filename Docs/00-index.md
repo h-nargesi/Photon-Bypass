@@ -75,6 +75,7 @@ on 2026-12-29 for the wallet money-flow catalogue.
 | 52 | [52-renewal-payment-technical-design.md](52-renewal-payment-technical-design.md) | Invoice and purchase status, estimate, settlement, threshold sweep and transactional outbox recovery. | Technical design agreed. Implementation pending. |
 | 53 | [53-wallet-money-flows.md](53-wallet-money-flows.md) | Every path that increases or decreases counted wallet money: actor, stages, approval and rejection. | Catalogue of the Docs/51–52 target model; written 2026-12-29; implementation is pending. |
 | 54 | [54-renewal-payment-implementation-plan.md](54-renewal-payment-implementation-plan.md) | Implementation sequence, dependencies, completion criteria and release boundaries for Docs/50–53. | Phases planned. |
+| 55 | [55-finance-migration-baseline.md](55-finance-migration-baseline.md) | Production baseline, Phase 0 cohort upgrade rules, cutover decisions and first-sweep preview. | Closed 2026-12-29 (V1–V5); fixture classes land with Phase 1+. |
 
 ## Read this file when…
 
@@ -132,6 +133,7 @@ on 2026-12-29 for the wallet money-flow catalogue.
 | Implement the technical design for the renewal/payment scenarios (wallet accounting, receipt transitions, settlement, cascade, sweep, API and tests) | [52-renewal-payment-technical-design](52-renewal-payment-technical-design.md) |
 | Trace every wallet credit or debit, who starts it, and the stages until approval or rejection | [53-wallet-money-flows](53-wallet-money-flows.md) |
 | Plan and track the finance implementation, D5 refunds and legacy counter cleanup | [54-renewal-payment-implementation-plan](54-renewal-payment-implementation-plan.md) |
+| Execute Phase 0: production baseline, cohort upgrade rules, sweep preview | [55-finance-migration-baseline](55-finance-migration-baseline.md) |
 
 ## Related material outside `Docs/`
 
