@@ -242,6 +242,8 @@ The renewal API response (`RenewalResult`) must return the decision explicitly: 
 
 ## 8. Implementation work list
 
+Follow [Docs/54](54-renewal-payment-implementation-plan.md) for the phase order, migration checks and release boundaries.
+
 **Backend**
 
 1. Invoice model. Use the separate `InvoiceStatus` type with preserved values and store `PurchaseOutcome` on `Invoice` (§3). Guard `Completed → Failed` for an approved bank receipt or Gift. Apply the invoice disposition rules when an admin rejects a delivered purchase.

@@ -707,6 +707,8 @@ Each phase lands as small themed commits, gets its own amendment here, and updat
 [Docs/18](18-test-coverage.md) §4 matrix when it adds tests. `AGENTS.md` conventions change only
 with the phase that changes the behaviour they describe.
 
+Follow [Docs/54](54-renewal-payment-implementation-plan.md) for the remaining D5 refund work and the release-gated legacy counter cleanup.
+
 ## 8. References
 
 - [Docs/15](15-payment-p2.md) — receipt review and the debt cascade (Q9).

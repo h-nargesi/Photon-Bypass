@@ -310,6 +310,7 @@ Full reading order and per-file purpose is in [Docs/00-index.md](Docs/00-index.m
 - [Docs/51-renewal-payment-scenarios.md](Docs/51-renewal-payment-scenarios.md) — agreed product rules for threshold renewals, open bills, purchase rejection, invoice recovery and financial blocking. Implementation pending.
 - [Docs/52-renewal-payment-technical-design.md](Docs/52-renewal-payment-technical-design.md) — agreed design for invoice and purchase status, estimate, settlement, threshold sweep and transactional outbox recovery. Implementation pending.
 - [Docs/53-wallet-money-flows.md](Docs/53-wallet-money-flows.md) — every counted wallet credit and debit: actor, stages, approval and rejection. Catalogue of the Docs/51–52 target model; written 2026-12-29.
+- [Docs/54-renewal-payment-implementation-plan.md](Docs/54-renewal-payment-implementation-plan.md) — phase tracker, completion criteria and release boundaries for the finance implementation, D5 refunds and legacy counter cleanup.
 
 ---
 
