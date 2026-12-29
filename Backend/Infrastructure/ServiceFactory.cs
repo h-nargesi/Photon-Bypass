@@ -1,6 +1,7 @@
 ﻿using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
 using PhotonBypass.Domain.Account;
+using PhotonBypass.Domain.Outbox;
 using PhotonBypass.Domain.Plan;
 using PhotonBypass.Domain.Servers;
 using PhotonBypass.Domain.Static;
@@ -52,6 +53,8 @@ public static class ServiceFactory
         builder.Services.AddLazyTransient<IPricingPlanRepository, PricingPlanRepository>();
         builder.Services.AddLazyTransient<IWalletRepository, WalletRepository>();
         builder.Services.AddLazyTransient<IInvoiceRepository, InvoiceRepository>();
+        // Docs/56 D6: transactional-outbox storage (server application work)
+        builder.Services.AddLazyTransient<IOutboxRepository, OutboxRepository>();
         builder.Services.AddLazyTransient<IAccountRadiusSyncService, AccountRadiusSyncService>();
         builder.Services.AddLazyTransient<ISessionRadiusSyncService, SessionRadiusSyncService>();
 

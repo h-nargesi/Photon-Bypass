@@ -13,9 +13,9 @@
 | 1 | `Database.sql` | database `FastBypass` | بدون `USE` — در بافت master اجرا می‌شود |
 | 2 | `Realm.sql` | `Realm` | |
 | 3 | `Price.sql` | `Price` | کاتالوگ عمومی صفحه‌ی اول. **مهاجرت داده‌ی یک‌باره** روی DB موجود: `State` ۲→۱ و ۱→۰ (guard: ستون legacy `IsDefault` هنوز هست و `State = 2` وجود دارد)، default constraint به ۱؛ سپس drop ستون‌های legacy (`IsDefault`، `CalculatorCode`) |
-| 3b | `UserGroup.sql` | `UserGroup` | گروه قیمت و آستانه (Docs/28)؛ seed گروه `website` |
+| 3b | `UserGroup.sql` | `UserGroup` | گروه قیمت و آستانه (Docs/28)؛ seed گروه `website`. از Docs/56 D4: آستانه `NOT NULL DEFAULT 0` (backfill تهی→صفر، تعویض CHECK) — «null = جارو خاموش» منسوخ است |
 | 3c | `PricingPlan.sql` | `PricingPlan`, `PricingPlanRealm` | پلن خرید (Docs/29)؛ `CalculatorCode NVARCHAR(MAX)` = اسکریپت C# قرارداد `IPlanCalculator`؛ `CK_PricingPlan_AxisRanges` (روز ≤ ۳۲۷۶۷، پهنای باند ≤ ۲۵۵)؛ seed پلن `website` (mirrorِ `WebsitePlanCalculator.Source`؛ متن داخل literal نباید `'` داشته باشد؛ سقف اتصال ۸). بلوک‌های guard برای DB ساخته‌شده از پیش‌نویس اولیه‌ی این جدول |
-| 4 | `PanelUser.sql` | `PanelUser` | سابق `Account.sql` (Docs/22 D1)؛ بدون seed؛ `Role`/`UserType`/`TelegramChatId`/`GroupId` ادغام‌شده؛ ستون legacy `CalculationMethod` (+ FK به `Price`) با guard drop می‌شود |
+| 4 | `PanelUser.sql` | `PanelUser` | سابق `Account.sql` (Docs/22 D1)؛ بدون seed؛ `Role`/`UserType`/`TelegramChatId`/`GroupId` ادغام‌شده؛ ستون legacy `CalculationMethod` (+ FK به `Price`) با guard drop می‌شود. از Docs/56 D5: `PersonalThreshold` (nullable، `<= 0`) |
 | 5 | `Server.sql` | `Server` | `Config VARCHAR(4000)` — **legacy carrier** (Docs/20 D7/D10): از ۲۰۲۶-۱۲ کانفیگ سرورها فایل‌های `<vhost>/config/<id>.config` + `<id>.key` هستند؛ sweep یک‌باره‌ی startup این ستون را migrate و NULL می‌کند و بعد از آن هیچ کدی در آن نمی‌نویسد. ستون فقط تا release بعد می‌ماند (حذفش کار release بعد است) |
 | 6 | `VpnAccount.sql` | `VpnAccount` | اکانت VPN (Docs/22 D1) |
 | 7 | `Wallet.sql` | `Wallet` | |
@@ -26,7 +26,9 @@
 | 12 | `Renewal.sql` | `Renewal` | ستون‌های x-ui (Docs/17 D6/D14) ادغام‌شده؛ از Docs/50: `State` (صف ترتیبی + backfill کوهورت D11)، `StartAt` و `ActivationDeadlineDays` (گذارها، D8)، `AppliedAt` و `UsageAtStart` (قاعده‌ی push و offset مصرف، فاز ۷ — ۲۰۲۶-۱۲-۲۶) |
 | 12b | `AccountEntitlement.sql` | `AccountEntitlement` | Docs/50 فاز ۴ — read model ماده‌شده‌ی خط زمانی ترتیبی (سایه؛ FK به VpnAccount) |
 | 12c | `DataPlaneBinding.sql` | `DataPlaneBinding` | Docs/50 فاز ۶ — لنگر شمارنده‌ی x-ui (کپی D11 از آخرین Renewal؛ FK/UNIQUE به VpnAccount) |
-| 13 | `Invoice.sql` | `Invoice` | سابق `PaymentP2.sql` |
+| 12d | `Outbox.sql` | `Outbox` | Docs/56 — outbox تراکنشی کارِ اعمال سرور (کلید یکتای کار `(Kind, SourceId, DestinationId)`؛ بدون FK — kind معنا را تعیین می‌کند) |
+| 12e | `OutboxAttempt.sql` | `OutboxAttempt` | Docs/56 — حسابرسی هر تلاش (FK/CASCADE به Outbox؛ تاریخچه در همه‌ی runها می‌ماند) |
+| 13 | `Invoice.sql` | `Invoice` | سابق `PaymentP2.sql`؛ از Docs/56: `PurchaseOutcome` و `ReceiptAmount` (CHECK تساوی با Payable) + بلوک مرزی D2 (باقیمانده‌ی `Verifying` به `Completed`، stamp `Delivered` فقط روی همان باقیمانده) |
 | 14 | `InvoiceSequence.sql` | sequence | start ثابت ۱۰۰۰۱؛ بدون وابستگی به Wallet |
 | 15 | `Indexes.sql` | indexes | مسیرهای داغ (Docs/14 H20) |
 | 16 | `TotalPlanState.sql` | view | منبع حقیقت وضعیت پلن‌ها |

@@ -7,6 +7,7 @@ using PhotonBypass.Application.Billing;
 using PhotonBypass.Application.Connection;
 using PhotonBypass.Application.Management;
 using PhotonBypass.Application.Management.Model;
+using PhotonBypass.Application.Outbox;
 using PhotonBypass.Application.Plan;
 using PhotonBypass.Application.Vpn;
 using PhotonBypass.Domain.Management;
@@ -60,6 +61,9 @@ public static class ServiceFactory
         builder.Services.AddLazyTransient<IServerConnectionTester, ServerConnectionTester>();
         builder.Services.AddLazyTransient<IAccountMonitoringService, AccountMonitoringService>();
         builder.Services.AddLazyScoped<IWalletThresholdService, WalletThresholdService>();
+        // Docs/56 D9: the outbox worker core — its effect handlers land with
+        // the phases that dispatch real server work (Phase 3 settlement)
+        builder.Services.AddLazyTransient<IOutboxService, OutboxService>();
 
         builder.Services.AddQuartz(quartz =>
         {
@@ -74,6 +78,23 @@ public static class ServiceFactory
                 .StartAt(JobInterval.FirstFireAt(DateTimeOffset.UtcNow))
                 .WithSimpleSchedule(x => x
                     .WithIntervalInMinutes(JobInterval.IntervalInMinutes)
+                    .RepeatForever()
+                    .WithMisfireHandlingInstructionFireNow()
+                )
+            );
+
+            // Docs/56 D9: the outbox poller — a five-second cadence so the
+            // five-second retry spacing stays honest; producers still run the
+            // first attempt right after their commit.
+            var outbox_key = new JobKey("OutboxWorker");
+            quartz.AddJob<OutboxWorker>(opts => opts.WithIdentity(outbox_key));
+
+            quartz.AddTrigger(opts => opts
+                .ForJob(outbox_key)
+                .WithIdentity("OutboxWorker-trigger")
+                .StartAt(OutboxWorker.FirstFireAt(DateTimeOffset.UtcNow))
+                .WithSimpleSchedule(x => x
+                    .WithIntervalInSeconds(OutboxWorker.IntervalSeconds)
                     .RepeatForever()
                     .WithMisfireHandlingInstructionFireNow()
                 )
