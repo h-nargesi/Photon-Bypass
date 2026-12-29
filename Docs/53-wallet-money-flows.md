@@ -32,7 +32,7 @@ The payer is resolved by Docs/40. A dependent with a manager pays from that mana
 | Cancel invoice while `Pending` or `Verifying` | User or admin | None. Invoice → `Canceled`. A `Verifying` receipt can no longer be approved. |
 | Reject the approved credit later | Admin | Credit leaves `B`. Cascade and sweep run if a shortfall appears. Invoice `Completed` → `Failed`. |
 
-After a `Delivered` bill is `Failed` or `Canceled`, this top-up is the only collection path for the remaining debt. To issue a top-up while a previous invoice is still open, the user first cancels that invoice, then issues the top-up.
+After a `Delivered` bill is `Failed` or `Canceled`, this top-up is the only collection path for the remaining debt. The UI asks for explicit cancellation first and stops if declined. The API still enforces the issue rules above.
 
 ### 2.2 Case B — plan prepayment receipt
 
@@ -42,13 +42,13 @@ The grant is not delivered until approval. `Payable = E − B`.
 |---|---|---|
 | Confirm renewal when `B − E < T` | User | None. Invoice issued `Pending`. No debit yet. |
 | Submit receipt | User | None. Invoice → `Verifying`. |
-| Approve receipt | Admin | Credit of `Payable` enters `B`, then settlement takes debit `E` and delivers the grant if the live floor check passes. Invoice → `Completed`. |
+| Approve receipt | Admin | Credit of `Payable` enters `B`, then settlement takes debit `E` and delivers the grant if all live business checks pass. Invoice → `Completed`. |
 | Reject receipt before approval | Admin | None. Invoice → `Failed`. No debit was created. |
 | Cancel while `Pending` or `Verifying` | User or admin | None. Invoice → `Canceled`. No grant, no debit. |
 | Leave the invoice unpaid | User | None. The invoice stays `Pending` until the payer or admin cancels it, or a later Plan/TopUp issue cancels it. |
 | Reject the approved credit later | Admin | Credit leaves `B`. The delivered purchase is not refunded by this rejection. Cascade may revoke purchases. |
 
-What happens when approval credits the wallet and the live floor check then fails is still an open product decision (Docs/51 §5). The 2026-12-29 proposal is: keep the credit, do not deliver the plan, and let the user buy again with a new invoice.
+If any live business check fails, the original invoice stays `Completed`. Count the payment once as a wallet top-up, record the reason and create no debit or grant. A later purchase needs a new invoice. Temporary failures follow Docs/52 §9. Retrying server synchronization has no wallet effect.
 
 ### 2.3 Paying a `Delivered` bill
 

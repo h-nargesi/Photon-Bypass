@@ -2,7 +2,7 @@
 
 > **خلاصه**: قواعد محصولی تمدید با آستانه، بررسی رسید، هدیه، رد اعتبار و مسدودی مالی؛ جزئیات فنی در Docs/52 است.
 
-Status: **Product specification for implementation. Closed and open decisions are separated. Current code does not yet follow every rule in this record.** Amended 2026-12-28 after the sequential-renewal implementation (Docs/50) and the finance discussion of the same day. Amended 2026-12-29: display names of invoice cancel and grant revoke; bill collection after `Failed`/`Canceled`; a stale `Delivered` bill is not auto-cancelled; Gift and admin bank deposit are not blocked by an open invoice; the user cancels an open invoice before a top-up; no exception for migrated grants; a stale invoice stays payable after Gift or admin deposit.
+Status: **Product specification for implementation. Product decisions for this phase are closed. Current code does not yet follow every rule in this record.** Amended 2026-12-28 after the sequential-renewal implementation (Docs/50) and the finance discussion of the same day. Amended 2026-12-29: display names of invoice cancel and grant revoke; bill collection after `Failed`/`Canceled`; a stale `Delivered` bill is not auto-cancelled; Gift and admin bank deposit are not blocked by an open invoice; the user cancels an open invoice before a top-up; no exception for migrated grants; a stale invoice stays payable after Gift or admin deposit.
 
 This record owns the user-visible behaviour and the money policy. Persistence, transactions, APIs, locking and tests live in [Docs/52](52-renewal-payment-technical-design.md). If the two records disagree, this one wins for product behaviour and Docs/52 wins for implementation shape.
 
@@ -28,7 +28,7 @@ The sequential grant model of Docs/50 is already live. Finance decides whether a
 ### Receipts and the admin
 
 1. A receipt in `Verifying` has no financial effect until the admin approves it, and it delivers no purchase. The receipt amount is numeric, in Toman, and equal to the invoice `Payable`. Any other amount is refused. To pay a different amount, cancel that invoice and issue a new one. Image and text of a `Verifying` receipt may be replaced in place; the previous file is not kept. That replacement is an edit, not a cancel, and it does not return the invoice to `Pending`. The edit itself is not written to History.
-2. After approval, the credit enters the calculations. If the payment is a plan prepayment, the same approval also delivers the renewal.
+2. After approval, the credit enters the calculations. If the payment is a plan prepayment, approval triggers settlement subject to the live checks in §5.
 3. An admin who records a bank deposit on behalf of a user must hold the receipt evidence, attach it to the related invoice, and the invoice starts approved. On an on-behalf renewal, if a prepayment invoice is issued, the admin may attach the evidence to that invoice and approve it. This is not a manual wallet adjustment.
 4. A gift is ordinary credit recorded through a Gift invoice. It has no bank-receipt image, and its invoice kind is `Gift`. A Gift invoice can be rejected, and rejection has the same money consequences as rejecting any other approved credit.
 5. The admin may reject a previously approved receipt or a Gift invoice. The credit leaves the counted balance and the debt cascade and sweep run when needed. A rejection reason is mandatory and is written to History. The earlier approval stays in the record.
@@ -83,7 +83,7 @@ A price estimate creates neither a purchase nor a credit commitment. The thresho
 |---|---|
 | User submits a receipt | The receipt awaits review. No credit is added. The plan purchase is not delivered. |
 | Admin approves a wallet top-up receipt | Approved credit is added to the wallet. Restorable debts and the sweep are evaluated again. |
-| Admin approves a plan-prepayment receipt | Payment is recorded and that invoice's renewal is delivered. The purchase is not issued or priced again. |
+| Admin approves a plan-prepayment receipt | Payment is recorded. If live checks pass, the renewal is delivered (§5). The purchase is not issued or priced again. |
 | User submits a receipt for a bill | The receipt awaits review. The earlier purchase is not run again. After approval, the bill debt is paid. |
 | Admin rejects a receipt awaiting review | Only the payment evidence is rejected. No credit was recorded and nothing is taken from the wallet. A delivered plan and its purchase debit stay. |
 | Admin rejects a delivered purchase | Separate from receipt rejection. The debit leaves the counted balance and the grant is taken out of service according to section 4. |
@@ -128,10 +128,11 @@ Status mapping in the design:
 
 Invoice cancel and grant revoke stay separate. Cancelling a `Delivered` bill removes only the collection instrument. The debit stays, and the delivered grant stays on the timeline.
 
-## 5. Open product decisions
+## 5. Scope and settlement outcomes
 
-1. **Docs/50 D5 — grant revoke with refund.** Not in this finance implementation unless a later decision brings it in. The D5 rules stay as written in Docs/50: a queued grant is refunded in full; the current grant is refunded for its unused share; the basis is the amount actually paid; the admin's plan setting `RefundBasis` is `Time`, `Traffic` or `Max` and is snapshotted on the invoice; the refund goes to the payer of that grant.
-2. **Approval of a case-B receipt when the live floor check fails, or when another settlement check fails after the credit.** Still open. On 2026-12-29 the owner proposed: keep the approved credit, do not deliver the plan, and let the user buy again with a new invoice. That proposal is not yet a closed rule.
+1. **Docs/50 D5 — grant revoke with refund.** Scheduled for a separate phase outside this finance implementation. The D5 rules stay as written in Docs/50: a queued grant is refunded in full; the current grant is refunded for its unused share; the basis is the amount actually paid; the admin's plan setting `RefundBasis` is `Time`, `Traffic` or `Max` and is snapshotted on the invoice; the refund goes to the payer of that grant.
+2. **Case B with a business refusal.** If the live floor or another business check fails after approval, the original invoice stays `Completed`. The payment counts once as a wallet top-up. No purchase debit or grant is created. Show the payer that the wallet was credited, why the purchase could not proceed and how to buy again with a new invoice. This invoice cannot be settled again.
+3. **Temporary failure.** Retry the interrupted operation. Show progress while recovery is pending. A server sync failure after purchase leaves the grant and debit intact. The payer does not submit another receipt or buy again.
 
 ## 6. Closed decisions
 
@@ -154,7 +155,7 @@ Invoice cancel and grant revoke stay separate. Cancelling a `Delivered` bill rem
 - Invoice cancel is displayed as «لغو فاکتور». Grant revoke is displayed as «ابطال پلن».
 - After a bill is `Failed` or `Canceled`, debt collection is a wallet top-up only. No separate collection invoice is issued.
 - A `Delivered` bill whose amount is stale because the counted balance changed is not cancelled automatically. The user tops up the wallet to settle the debt.
-- To issue a top-up while a previous invoice is still open, the user first cancels that invoice, then issues the top-up.
+- Before a top-up, the UI asks the payer to cancel an open invoice explicitly. If the payer declines, stop. The backend still cancels any remaining Pending or Delivered invoice atomically on issue. Verifying blocks issue until resolved or explicitly cancelled.
 - An open invoice does not block a Gift or an admin bank deposit. Both are stored already approved.
 - After a Gift or admin deposit, a stale open invoice stays payable. The user may pay it in addition to that credit, or cancel it.
 - Migrated grants have no finance exception. Delivered-purchase rejection, if used, follows the same timeline-place rules as any other grant. No replacement compensation path is added after `Adjust` is removed.
@@ -164,7 +165,7 @@ Invoice cancel and grant revoke stay separate. Cancelling a `Delivered` bill rem
 
 ## 7. Document ownership
 
-- This record (51) owns product requirements, scenarios, visible consequences, and open decisions.
+- This record (51) owns product requirements, scenarios, visible consequences, and phase boundaries.
 - [Docs/52](52-renewal-payment-technical-design.md) owns the data model, state transitions, calculations, transaction boundary, API, cascade and sweep algorithms, tests, and the implementation work list.
 - [Docs/53](53-wallet-money-flows.md) lists every path that increases or decreases counted wallet money, who starts it, and the stages until approval or rejection.
 - Docs/15, Docs/28, Docs/34, Docs/39, Docs/44, Docs/50, AGENTS.md and the current code may still describe earlier rules. They are updated in the implementation phase. Until then, this record and Docs/52 are the change specification.
