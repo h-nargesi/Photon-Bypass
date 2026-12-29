@@ -130,7 +130,7 @@ public class ReceiptReviewScenarioTest(ProgramLevelInitializer.Factory factory) 
             var invoice = await scope.ServiceProvider.GetRequiredService<IInvoiceRepository>().GetByCode(code);
             var wallet_repo = scope.ServiceProvider.GetRequiredService<IWalletRepository>();
 
-            Assert.Equal(BalanceStatus.Completed, invoice!.Status);
+            Assert.Equal(InvoiceStatus.Completed, invoice!.Status);
             Assert.Equal(5_000, await wallet_repo.GetBalance(invoice.UserId));
         }
 

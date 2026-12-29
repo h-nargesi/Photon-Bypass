@@ -79,7 +79,7 @@ class BillingApplication(
                 TotalPrice = value,
                 WalletDeduction = 0,
                 Payable = value,
-                Status = BalanceStatus.Pending,
+                Status = InvoiceStatus.Pending,
             });
 
             await InvoiceRepo.DbContext.CommitAsync();
@@ -133,7 +133,7 @@ class BillingApplication(
                 QuoteStartsOnFirstAuth = quote?.StartsOnFirstAuth,
                 QuoteActivationDeadlineDays = quote?.ActivationDeadlineDays,
                 ActorId = actor_id,
-                Status = BalanceStatus.Pending,
+                Status = InvoiceStatus.Pending,
             });
 
             await InvoiceRepo.DbContext.CommitAsync();
@@ -194,7 +194,7 @@ class BillingApplication(
             WalletBalance = wallet_balance,
             AllowWallet = self_view &&
                           invoice.Kind == InvoiceKind.Plan &&
-                          invoice.Status == BalanceStatus.Pending &&
+                          invoice.Status == InvoiceStatus.Pending &&
                           wallet_balance >= invoice.TotalPrice,
             HasReceipt = invoice.HasReceipt,
             Items = [.. items],
@@ -230,7 +230,7 @@ class BillingApplication(
             ValidateReceiptImage(image!, file_name, content_type);
         }
 
-        if (invoice.Status != BalanceStatus.Pending || invoice.Payable <= 0)
+        if (invoice.Status != InvoiceStatus.Pending || invoice.Payable <= 0)
         {
             throw new UserException("این فاکتور در انتظار ثبت رسید نیست!",
                 $"Invoice is not awaiting a receipt: code={code}, status={invoice.Status}, payable={invoice.Payable}");
@@ -306,7 +306,7 @@ class BillingApplication(
         var invoice = await InvoiceRepo.GetByCodeOwner(JobContext.Value.Target, code)
                       ?? throw new UserException("فاکتور مورد نظر پیدا نشد!", $"Invoice not found: code={code}");
 
-        if (invoice.Kind != InvoiceKind.Plan || invoice.Status != BalanceStatus.Pending)
+        if (invoice.Kind != InvoiceKind.Plan || invoice.Status != InvoiceStatus.Pending)
         {
             throw new UserException("این فاکتور قابل تسویه از کیف پول نیست!",
                 $"Invoice is not settle-able by wallet: code={code}, kind={invoice.Kind}, status={invoice.Status}");
@@ -325,7 +325,7 @@ class BillingApplication(
                 $"Wallet balance is not enough to settle: code={code}, balance={balance}, total-price={invoice.TotalPrice}");
         }
 
-        var updated = await InvoiceRepo.TransitionStatus(invoice.Code, BalanceStatus.Pending, BalanceStatus.Canceled);
+        var updated = await InvoiceRepo.TransitionStatus(invoice.Code, InvoiceStatus.Pending, InvoiceStatus.Canceled);
 
         if (updated < 1)
         {
@@ -364,7 +364,7 @@ class BillingApplication(
         // failure here never reaches the user.
         try
         {
-            if (await InvoiceRepo.TransitionStatus(invoice.Code, BalanceStatus.Canceled, BalanceStatus.Completed) < 1)
+            if (await InvoiceRepo.TransitionStatus(invoice.Code, InvoiceStatus.Canceled, InvoiceStatus.Completed) < 1)
             {
                 Log.Error("Marking the wallet-settled invoice completed failed: code={0}", invoice.Code);
             }
@@ -424,7 +424,7 @@ class BillingApplication(
     {
         try
         {
-            await InvoiceRepo.TransitionStatus(code, BalanceStatus.Canceled, BalanceStatus.Pending);
+            await InvoiceRepo.TransitionStatus(code, InvoiceStatus.Canceled, InvoiceStatus.Pending);
         }
         catch (Exception e)
         {

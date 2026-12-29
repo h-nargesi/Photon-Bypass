@@ -2186,9 +2186,17 @@ public class PlanApplicationTest : UnitLevelServiceInitializer
     private static void UseGroupThreshold(IServiceProvider provider, string username, int? threshold)
     {
         var groups = provider.GetRequiredService<UserGroupRepositoryMoq>();
-        groups.Data[0].Threshold = threshold;
-        provider.GetRequiredService<PanelUserRepositoryMoq>().Data[username].GroupId =
-            threshold == null ? null : groups.Data[0].Id;
+
+        if (threshold is { } value)
+        {
+            groups.Data[0].Threshold = value;
+            provider.GetRequiredService<PanelUserRepositoryMoq>().Data[username].GroupId = groups.Data[0].Id;
+        }
+        else
+        {
+            // cleanup: the user leaves the group — the groupless are unruled
+            provider.GetRequiredService<PanelUserRepositoryMoq>().Data[username].GroupId = null;
+        }
     }
 
     [Fact]

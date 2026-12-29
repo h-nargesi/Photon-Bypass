@@ -77,8 +77,8 @@ public class BillingApplicationTest : UnitLevelServiceInitializer
         var first_invoice = invoice_moq.Data.Single(i => i.Code == first.Data);
         var second_invoice = invoice_moq.Data.Single(i => i.Code == second.Data);
 
-        Assert.Equal(BalanceStatus.Canceled, first_invoice.Status);
-        Assert.Equal(BalanceStatus.Pending, second_invoice.Status);
+        Assert.Equal(InvoiceStatus.Canceled, first_invoice.Status);
+        Assert.Equal(InvoiceStatus.Pending, second_invoice.Status);
         Assert.Equal(InvoiceKind.TopUp, second_invoice.Kind);
         Assert.Equal(800, second_invoice.TotalPrice);
         Assert.Equal(800, second_invoice.Payable);
@@ -100,8 +100,8 @@ public class BillingApplicationTest : UnitLevelServiceInitializer
 
         var top_up_code = (await billing_app.IssueTopUp(500)).Data!.Value;
 
-        Assert.Equal(BalanceStatus.Pending, invoice_moq.Data.Single(i => i.Code == plan_code).Status);
-        Assert.Equal(BalanceStatus.Pending, invoice_moq.Data.Single(i => i.Code == top_up_code).Status);
+        Assert.Equal(InvoiceStatus.Pending, invoice_moq.Data.Single(i => i.Code == plan_code).Status);
+        Assert.Equal(InvoiceStatus.Pending, invoice_moq.Data.Single(i => i.Code == top_up_code).Status);
     }
 
     [Fact]
@@ -254,7 +254,7 @@ public class BillingApplicationTest : UnitLevelServiceInitializer
         Assert.Equal(2, result.Code / 100);
 
         var invoice = invoice_moq.Data.Single(i => i.Code == code);
-        Assert.Equal(BalanceStatus.Verifying, invoice.Status);
+        Assert.Equal(InvoiceStatus.Verifying, invoice.Status);
         Assert.Equal("receipt text", invoice.ReceiptText);
         Assert.NotNull(invoice.ReceiptAt);
         Assert.True(invoice.HasReceipt);
@@ -302,7 +302,7 @@ public class BillingApplicationTest : UnitLevelServiceInitializer
 
         Assert.Equal(0, await wallet_repo.GetBalance(99));
 
-        Assert.Equal(BalanceStatus.Verifying, invoice_moq.Data.Single(i => i.Code == code).Status);
+        Assert.Equal(InvoiceStatus.Verifying, invoice_moq.Data.Single(i => i.Code == code).Status);
     }
 
     [Fact]
@@ -324,7 +324,7 @@ public class BillingApplicationTest : UnitLevelServiceInitializer
 
         // delivered and paid: the invoice records Completed, like the receipt
         // path — never left as canceled (Docs/34 D4)
-        Assert.Equal(BalanceStatus.Completed, invoice_moq.Data.Single(i => i.Code == code).Status);
+        Assert.Equal(InvoiceStatus.Completed, invoice_moq.Data.Single(i => i.Code == code).Status);
 
         var debit = (await wallet_repo.GetTransactions(2)).Single(w => w.Direction == BalanceDirection.Debit && w.Amount == 180);
 
@@ -353,7 +353,7 @@ public class BillingApplicationTest : UnitLevelServiceInitializer
 
         await Assert.ThrowsAsync<UserException>(() => billing_app.SettleWallet(code));
 
-        Assert.Equal(BalanceStatus.Pending, invoice_moq.Data.Single(i => i.Code == code).Status);
+        Assert.Equal(InvoiceStatus.Pending, invoice_moq.Data.Single(i => i.Code == code).Status);
     }
 
     [Fact]
@@ -380,7 +380,7 @@ public class BillingApplicationTest : UnitLevelServiceInitializer
 
         var invoice = invoice_moq.Data.Single(i => i.Code == code);
 
-        Assert.Equal(BalanceStatus.Pending, invoice.Status);
+        Assert.Equal(InvoiceStatus.Pending, invoice.Status);
 
         Assert.Empty((await wallet_repo.GetTransactions(2)).Where(w => w.Direction == BalanceDirection.Debit));
 
@@ -408,7 +408,7 @@ public class BillingApplicationTest : UnitLevelServiceInitializer
 
         await Assert.ThrowsAsync<UserException>(() => billing_app.SettleWallet(code));
 
-        Assert.Equal(BalanceStatus.Pending, invoice_moq.Data.Single(i => i.Code == code).Status);
+        Assert.Equal(InvoiceStatus.Pending, invoice_moq.Data.Single(i => i.Code == code).Status);
     }
 
     [Fact]
@@ -427,7 +427,7 @@ public class BillingApplicationTest : UnitLevelServiceInitializer
 
         await Assert.ThrowsAsync<UserException>(() => billing_app.SettleWallet(code));
 
-        Assert.Equal(BalanceStatus.Pending, invoice_moq.Data.Single(i => i.Code == code).Status);
+        Assert.Equal(InvoiceStatus.Pending, invoice_moq.Data.Single(i => i.Code == code).Status);
     }
 
     [Fact]
@@ -461,7 +461,7 @@ public class BillingApplicationTest : UnitLevelServiceInitializer
         var second = (await billing_app.IssuePlanInvoice(230, "User2t|2u|120d|75g", "پلن تست")).Data!.Value;
 
         // issuing the second invoice canceled the first one; bring it back to Pending
-        await invoice_repo.TransitionStatus(first, BalanceStatus.Canceled, BalanceStatus.Pending);
+        await invoice_repo.TransitionStatus(first, InvoiceStatus.Canceled, InvoiceStatus.Pending);
 
         var successes = 0;
         var failures = 0;
@@ -492,8 +492,8 @@ public class BillingApplicationTest : UnitLevelServiceInitializer
         var codes = new[] { first, second }.ToHashSet();
 
         // the winner completed (Docs/34 D4), the loser reverted to pending
-        Assert.Single(invoice_moq.Data.Where(i => codes.Contains(i.Code) && i.Status == BalanceStatus.Completed));
-        Assert.Single(invoice_moq.Data.Where(i => codes.Contains(i.Code) && i.Status == BalanceStatus.Pending));
+        Assert.Single(invoice_moq.Data.Where(i => codes.Contains(i.Code) && i.Status == InvoiceStatus.Completed));
+        Assert.Single(invoice_moq.Data.Where(i => codes.Contains(i.Code) && i.Status == InvoiceStatus.Pending));
     }
 
     [Fact]
@@ -548,7 +548,7 @@ public class BillingApplicationTest : UnitLevelServiceInitializer
         // Already-settled (Canceled) invoice must not take a receipt either.
         var topup_code = (await billing_app.IssueTopUp(500)).Data!.Value;
 
-        await invoice_repo.TransitionStatus(topup_code, BalanceStatus.Pending, BalanceStatus.Canceled);
+        await invoice_repo.TransitionStatus(topup_code, InvoiceStatus.Pending, InvoiceStatus.Canceled);
 
         await Assert.ThrowsAsync<UserException>(() =>
             billing_app.RegisterReceipt(topup_code, null, null, null, "receipt"));
@@ -596,7 +596,7 @@ public class BillingApplicationTest : UnitLevelServiceInitializer
             billing_app.RegisterReceipt(code, null, null, null, "receipt text"));
 
         var invoice = invoice_moq.Data.Single(i => i.Code == code);
-        Assert.Equal(BalanceStatus.Verifying, invoice.Status);
+        Assert.Equal(InvoiceStatus.Verifying, invoice.Status);
 
         var credit = (await wallet_repo.GetTransactions(99)).Single(w => w.InvoiceCode == code && w.Direction == BalanceDirection.Credit);
         Assert.Equal(BalanceStatus.Verifying, credit.Status);

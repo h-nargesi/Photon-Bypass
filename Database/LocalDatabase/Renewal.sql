@@ -94,9 +94,10 @@ ALTER TABLE Renewal ADD
 GO
 
 -- Docs/50 D8: the first-auth activation deadline in days, snapshotted beside the
--- flag at settlement (the quote value, like Invoice.QuoteActivationDeadlineDays).
--- A queued first-auth grant's deadline counts from the moment it actually reaches
--- the head, so the transition service needs the number, not just the stored date.
+-- flag at settlement (the quote value, like the invoice's twin column of
+-- Docs/39). A queued first-auth grant's deadline counts from the moment it
+-- actually reaches the head, so the transition service needs the number, not
+-- just the stored date.
 IF COL_LENGTH('Renewal', 'ActivationDeadlineDays') IS NULL
 ALTER TABLE Renewal ADD
 	ActivationDeadlineDays	SMALLINT		NULL

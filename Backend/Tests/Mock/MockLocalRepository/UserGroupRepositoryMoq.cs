@@ -18,7 +18,8 @@ internal class UserGroupRepositoryMoq : Mock<IUserGroupRepository>, IUnitLevelSe
             Id = 1,
             Code = UserGroupEntity.WebsiteCode,
             Title = "وب سایت",
-            Threshold = null,
+            // Docs/56 D4: mandatory floor — the mock seeds the default 0
+            Threshold = 0,
             Created = new DateTime(2026, 1, 1),
         },
     ];

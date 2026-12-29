@@ -65,11 +65,16 @@ public class ReceiptReviewTest : UnitLevelServiceInitializer
     private static void UseGroupFloor(IServiceProvider provider, int? threshold)
     {
         var groups = provider.GetRequiredService<UserGroupRepositoryMoq>();
-        groups.Data[0].Threshold = threshold;
 
         if (provider.GetRequiredService<PanelUserRepositoryMoq>().Data.TryGetValue("User10", out var user))
         {
-            user.GroupId = threshold == null ? null : groups.Data[0].Id;
+            // null = cleanup: the user leaves the group (the groupless are unruled)
+            user.GroupId = threshold is { } value ? groups.Data[0].Id : null;
+
+            if (threshold is { } set_value)
+            {
+                groups.Data[0].Threshold = set_value;
+            }
         }
     }
 
@@ -209,7 +214,7 @@ public class ReceiptReviewTest : UnitLevelServiceInitializer
         var result = await provider.GetRequiredService<IReceiptReviewApplication>().Approve(code);
 
         Assert.Equal(2, result.Code / 100);
-        Assert.Equal(BalanceStatus.Completed, (await invoice_repo.GetByCode(code))!.Status);
+        Assert.Equal(InvoiceStatus.Completed, (await invoice_repo.GetByCode(code))!.Status);
         Assert.Equal(BalanceStatus.Completed, ReceiptCreditRow(provider, code).Status);
         Assert.Equal(500, await wallet_repo.GetBalance(PayerId));
 
@@ -244,7 +249,7 @@ public class ReceiptReviewTest : UnitLevelServiceInitializer
         Assert.Equal(2, result.Code / 100);
         Assert.Equal("رسید رد شد.", result.Message);
 
-        Assert.Equal(BalanceStatus.Failed, (await invoice_repo.GetByCode(code))!.Status);
+        Assert.Equal(InvoiceStatus.Failed, (await invoice_repo.GetByCode(code))!.Status);
         Assert.Equal(BalanceStatus.Failed, ReceiptCreditRow(provider, code).Status);
 
         // D1: the balance before the receipt is back; the purchase is untouched
@@ -297,7 +302,7 @@ public class ReceiptReviewTest : UnitLevelServiceInitializer
         Assert.Equal(-700, await wallet_repo.GetBalance(PayerId));
         Assert.Equal(-700, await wallet_repo.GetBalance(PayerId, include_verifying: false));
 
-        Assert.Equal(BalanceStatus.Failed, (await invoice_repo.GetByCode(code))!.Status);
+        Assert.Equal(InvoiceStatus.Failed, (await invoice_repo.GetByCode(code))!.Status);
         Assert.Equal(EventType.Warning, Assert.Single(history_moq.Data, h => h.Description == "رسید رد شد.").Type);
         var summary = Assert.Single(history_moq.Data, h => h.Description == "2 خرید به علت بدهی باطل شد.");
         Assert.Equal(PayerId, summary.Target);
@@ -370,7 +375,7 @@ public class ReceiptReviewTest : UnitLevelServiceInitializer
         Assert.Equal(BalanceStatus.Rejected, WalletRow(provider, 9002).Status);
         Assert.Equal(VpnAccountStatus.Blocked, AccountStatus(provider, PayerId));
 
-        Assert.Equal(BalanceStatus.Verifying, (await invoice_repo.GetByCode(other_code))!.Status);
+        Assert.Equal(InvoiceStatus.Verifying, (await invoice_repo.GetByCode(other_code))!.Status);
         Assert.Equal(BalanceStatus.Verifying, ReceiptCreditRow(provider, other_code).Status);
 
         // note 4: the other Verifying receipt stops counting while a rejected purchase exists
@@ -726,7 +731,7 @@ public class ReceiptReviewTest : UnitLevelServiceInitializer
         var result = await provider.GetRequiredService<IReceiptReviewApplication>().Reject(second_code);
 
         Assert.Equal(2, result.Code / 100);
-        Assert.Equal(BalanceStatus.Failed, (await provider.GetRequiredService<IInvoiceRepository>().GetByCode(second_code))!.Status);
+        Assert.Equal(InvoiceStatus.Failed, (await provider.GetRequiredService<IInvoiceRepository>().GetByCode(second_code))!.Status);
         Assert.Equal(1, emails);
     }
 
@@ -917,7 +922,7 @@ public class ReceiptReviewTest : UnitLevelServiceInitializer
         LoginAdmin(provider);
 
         (await Assert.ThrowsAsync<UserException>(() => review.Approve(pending))).UserMessage.Should().Contain("رسیدی");
-        Assert.Equal(BalanceStatus.Pending, (await invoice_repo.GetByCode(pending))!.Status);
+        Assert.Equal(InvoiceStatus.Pending, (await invoice_repo.GetByCode(pending))!.Status);
         await Assert.ThrowsAsync<UserException>(() => review.Approve(999_999));
     }
 
@@ -940,7 +945,7 @@ public class ReceiptReviewTest : UnitLevelServiceInitializer
         (await Assert.ThrowsAsync<UserException>(() => review.GetReceiptImage(code))).HttpCode.Should().Be(403);
 
         // the receipt is untouched
-        Assert.Equal(BalanceStatus.Verifying, (await provider.GetRequiredService<IInvoiceRepository>().GetByCode(code))!.Status);
+        Assert.Equal(InvoiceStatus.Verifying, (await provider.GetRequiredService<IInvoiceRepository>().GetByCode(code))!.Status);
     }
 
     [Fact]
@@ -966,7 +971,7 @@ public class ReceiptReviewTest : UnitLevelServiceInitializer
             Title = "T-plan-undelivered",
             TotalPrice = 300,
             Payable = 300,
-            Status = BalanceStatus.Verifying,
+            Status = InvoiceStatus.Verifying,
             ReceiptAt = DateTime.Now,
         });
 
@@ -975,14 +980,14 @@ public class ReceiptReviewTest : UnitLevelServiceInitializer
         await review.Reject(failed_code);
 
         // default queue: the unreviewed receipts, oldest first
-        var verifying = (await review.GetReceipts(new ReceiptSearchFilter { Status = BalanceStatus.Verifying }, 1)).Data!;
+        var verifying = (await review.GetReceipts(new ReceiptSearchFilter { Status = InvoiceStatus.Verifying }, 1)).Data!;
 
         Assert.Equal(3, verifying.TotalCount);
         Assert.Equal(20, verifying.PageSize);
         Assert.Equal([image_code, text_code, 777_000], verifying.Items.Select(r => r.Code).ToArray());
         Assert.All(verifying.Items, row =>
         {
-            Assert.Equal(BalanceStatus.Verifying, row.Status);
+            Assert.Equal(InvoiceStatus.Verifying, row.Status);
             Assert.Equal("User10", row.Username);
             // the two unreviewed receipts count: no rejected purchase exists
             Assert.Equal(1_100, row.Balance);
@@ -1001,10 +1006,10 @@ public class ReceiptReviewTest : UnitLevelServiceInitializer
         Assert.Equal(InvoiceKind.Plan, verifying.Items[2].Kind);
         Assert.True(verifying.Items[2].PlanNotDelivered);
 
-        var failed = (await review.GetReceipts(new ReceiptSearchFilter { Status = BalanceStatus.Failed }, 1)).Data!;
+        var failed = (await review.GetReceipts(new ReceiptSearchFilter { Status = InvoiceStatus.Failed }, 1)).Data!;
         Assert.Equal(failed_code, Assert.Single(failed.Items).Code);
 
-        Assert.Empty((await review.GetReceipts(new ReceiptSearchFilter { Status = BalanceStatus.Completed }, 1)).Data!.Items);
+        Assert.Empty((await review.GetReceipts(new ReceiptSearchFilter { Status = InvoiceStatus.Completed }, 1)).Data!.Items);
 
         var all = (await review.GetReceipts(new ReceiptSearchFilter(), 1)).Data!;
         Assert.Equal(4, all.TotalCount);

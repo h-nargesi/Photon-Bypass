@@ -55,7 +55,26 @@ public class InvoiceEntity : IBaseEntity
     /// <summary>The logged-in user who issued the invoice. Differs from <see cref="UserId"/> when an admin pays for someone.</summary>
     public int? ActorId { get; set; }
 
-    public BalanceStatus Status { get; set; } = BalanceStatus.Pending;
+    /// <summary>
+    /// The invoice lifecycle (Docs/52 §3, Docs/56 D1) — its own enum since the
+    /// finance phase; the stored values carry over from the shared-enum era.
+    /// </summary>
+    public InvoiceStatus Status { get; set; } = InvoiceStatus.Pending;
+
+    /// <summary>
+    /// What became of the purchase (Docs/52 §3, Docs/56 D2), independent of
+    /// <see cref="Status"/>: a receipt decision changes the payment status,
+    /// this records the purchase result. Null = unset (unexecuted purchase,
+    /// non-purchase invoice, or a pre-finance invoice).
+    /// </summary>
+    public PurchaseOutcome? PurchaseOutcome { get; set; }
+
+    /// <summary>
+    /// The numeric receipt amount in Toman (Docs/56 D3): equal to
+    /// <see cref="Payable"/> when set — written by the Phase 2 submission and
+    /// edit paths; historical reviewed receipts keep null.
+    /// </summary>
+    public int? ReceiptAmount { get; set; }
 
     public byte[]? ReceiptImage { get; set; }
 

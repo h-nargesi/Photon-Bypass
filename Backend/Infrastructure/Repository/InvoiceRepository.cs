@@ -84,6 +84,8 @@ class InvoiceRepository(LocalDbContext context) : DapperRepository<InvoiceEntity
                                                  , i.{nameof(InvoiceEntity.QuoteActivationDeadlineDays)}
                                                  , i.{nameof(InvoiceEntity.ActorId)}
                                                  , i.{nameof(InvoiceEntity.Status)}
+                                                 , i.{nameof(InvoiceEntity.PurchaseOutcome)}
+                                                 , i.{nameof(InvoiceEntity.ReceiptAmount)}
                                                  , i.{nameof(InvoiceEntity.ReceiptAt)}
                                                  , i.{nameof(InvoiceEntity.Created)}
                                                  """;
@@ -125,7 +127,7 @@ class InvoiceRepository(LocalDbContext context) : DapperRepository<InvoiceEntity
                      and i.{nameof(InvoiceEntity.Status)} = @status
                    """;
 
-        var result = await QueryAsync<InvoiceEntity>(sql, new { user_id, status = (byte)BalanceStatus.Pending });
+        var result = await QueryAsync<InvoiceEntity>(sql, new { user_id, status = (byte)InvoiceStatus.Pending });
 
         return [.. result];
     }
@@ -146,13 +148,13 @@ class InvoiceRepository(LocalDbContext context) : DapperRepository<InvoiceEntity
         return ExecuteAsync(sql, new
         {
             user_id,
-            pending = (byte)BalanceStatus.Pending,
-            canceled = (byte)BalanceStatus.Canceled,
+            pending = (byte)InvoiceStatus.Pending,
+            canceled = (byte)InvoiceStatus.Canceled,
             kind = (byte?)kind,
         });
     }
 
-    public Task<int> TransitionStatus(int code, BalanceStatus from, BalanceStatus to)
+    public Task<int> TransitionStatus(int code, InvoiceStatus from, InvoiceStatus to)
     {
         var sql = $"""
                    update {TableName}
@@ -177,7 +179,7 @@ class InvoiceRepository(LocalDbContext context) : DapperRepository<InvoiceEntity
                      and {nameof(InvoiceEntity.ReceiptAt)} is null
                    """;
 
-        return ExecuteAsync(sql, new { code, image, text, verifying = BalanceStatus.Verifying, pending = BalanceStatus.Pending });
+        return ExecuteAsync(sql, new { code, image, text, verifying = InvoiceStatus.Verifying, pending = InvoiceStatus.Pending });
     }
 
     public async Task<(List<ReceiptRowModel> Rows, int TotalCount)> Search(ReceiptSearchFilter filter, int page, int page_size)

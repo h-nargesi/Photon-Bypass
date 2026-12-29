@@ -86,11 +86,12 @@ internal class WalletRepositoryMoq : Mock<IWalletRepository>, IUnitLevelService
                 var thresholds = group_moq.Data.ToDictionary(group => group.Id, group => group.Threshold);
 
                 var result = panel_user_moq.Data.Values
-                    .Where(user => user.GroupId is int group_id && thresholds.TryGetValue(group_id, out var threshold) && threshold != null)
+                    .Where(user => user.GroupId is int group_id && thresholds.ContainsKey(group_id))
                     .Select(user =>
                     {
-                        // the filter above guarantees a group with a numeric threshold
-                        var threshold = thresholds[user.GroupId!.Value]!.Value;
+                        // the threshold is mandatory (Docs/56 D4): every
+                        // grouped user is ruled — only the groupless are out
+                        var threshold = thresholds[user.GroupId!.Value];
                         var rows = Data.TryGetValue(user.Id, out var found) ? found : [];
 
                         return new GroupSweepRow { UserId = user.Id, Below = CountedBalance(rows, true) < threshold };

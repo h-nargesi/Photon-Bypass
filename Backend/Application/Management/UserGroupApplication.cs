@@ -73,8 +73,8 @@ class UserGroupApplication(
 
         if (model.Threshold is > 0)
         {
-            throw new UserException("آستانه باید خالی یا صفر یا منفی باشد!",
-                $"User group threshold must be null or <= 0: {model.Threshold}");
+            throw new UserException("آستانه باید خالی، صفر یا منفی باشد!",
+                $"User group threshold must be null (floor 0) or <= 0: {model.Threshold}");
         }
 
         if (model.Id is int id)
@@ -83,7 +83,7 @@ class UserGroupApplication(
                            ?? throw new UserException("گروه کاربری پیدا نشد!", $"User group not found: id={id}");
 
             existing.Title = title;
-            existing.Threshold = model.Threshold;
+            existing.Threshold = model.Threshold ?? 0;
             await Groups.Save(existing);
 
             return ApiResult.Success("گروه ذخیره شد.");
@@ -106,7 +106,7 @@ class UserGroupApplication(
         {
             Code = code,
             Title = title,
-            Threshold = model.Threshold,
+            Threshold = model.Threshold ?? 0,
         });
 
         return ApiResult.Success("گروه ساخته شد.");

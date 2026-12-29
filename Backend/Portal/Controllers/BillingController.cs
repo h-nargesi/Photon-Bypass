@@ -148,11 +148,11 @@ public class BillingController(
 
     private static ReceiptSearchFilter ParseReceiptFilter(string? status)
     {
-        if (string.IsNullOrWhiteSpace(status)) return new ReceiptSearchFilter { Status = BalanceStatus.Verifying };
+        if (string.IsNullOrWhiteSpace(status)) return new ReceiptSearchFilter { Status = InvoiceStatus.Verifying };
 
         if (string.Equals(status.Trim(), ReceiptStatusAll, StringComparison.OrdinalIgnoreCase)) return new ReceiptSearchFilter();
 
-        if (!Enum.TryParse<BalanceStatus>(status, out var value) || !Enum.IsDefined(value))
+        if (!Enum.TryParse<InvoiceStatus>(status, out var value) || !Enum.IsDefined(value))
         {
             throw new UserException("فیلتر وضعیت رسید نامعتبر است!", $"Invalid receipt status filter: {status}");
         }

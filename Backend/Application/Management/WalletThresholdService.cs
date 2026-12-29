@@ -42,8 +42,9 @@ class WalletThresholdService(
 
     public async Task CheckAndApply()
     {
-        // A null group threshold means the sweep is off for that user: they
-        // are neither deactivated nor reactivated here (Docs/28 D4).
+        // The sweep covers every grouped user — the group threshold is
+        // mandatory since Docs/56 D4, so no "null threshold = sweep off"
+        // filter exists anymore (Docs/28 D4 as amended).
         var sweep = await WalletRepo.GetUserGroupSweep();
 
         if (sweep.Count == 0)
@@ -101,6 +102,9 @@ class WalletThresholdService(
             return;
         }
 
+        // NULL answers "the user belongs to no group" (the groupless admin)
+        // since the threshold became mandatory (Docs/56 D4) — such a user is
+        // outside the sweep.
         var threshold = await GroupThreshold.ThresholdOf(user_id);
 
         if (threshold == null)

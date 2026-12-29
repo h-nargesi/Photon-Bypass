@@ -60,9 +60,12 @@ class UserGroupRepository(LocalDbContext context) : EditableRepository<UserGroup
 
     public async Task<int?> GetThresholdOfUser(int user_id)
     {
-        // no status filter: a deactivated debtor keeps the floor of their group
+        // no status filter: a deactivated debtor keeps the floor of their group.
+        // The column is NOT NULL since Docs/56 D4 — a NULL answer now means
+        // the user belongs to no group at all (the groupless admin), never a
+        // NULL threshold.
         var sql = $"""
-                   select g.{nameof(UserGroupEntity.Threshold)}
+                   select isnull(g.{nameof(UserGroupEntity.Threshold)}, 0)
                    from {PanelUserRepository.TableName} u
                    inner join {TableName} g on g.{nameof(UserGroupEntity.Id)} = u.{nameof(PanelUserEntity.GroupId)}
                    where u.{nameof(PanelUserEntity.Id)} = @user_id

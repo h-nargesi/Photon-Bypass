@@ -33,7 +33,7 @@ public interface IInvoiceRepository
     /// </summary>
     Task<int> CancelPreviousPending(int user_id, InvoiceKind? kind = null);
 
-    Task<int> TransitionStatus(int code, BalanceStatus from, BalanceStatus to);
+    Task<int> TransitionStatus(int code, InvoiceStatus from, InvoiceStatus to);
 
     Task<int> RegisterReceipt(int code, byte[]? image, string? text);
 

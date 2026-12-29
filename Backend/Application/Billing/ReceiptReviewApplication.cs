@@ -142,7 +142,7 @@ class ReceiptReviewApplication(
 
         try
         {
-            await TransitionReviewed(invoice.Code, BalanceStatus.Completed);
+            await TransitionReviewed(invoice.Code, InvoiceStatus.Completed);
 
             await WalletRepo.SetInvoiceRowsStatus(invoice.Code, BalanceDirection.Credit, BalanceStatus.Verifying, BalanceStatus.Completed);
 
@@ -183,7 +183,7 @@ class ReceiptReviewApplication(
 
         try
         {
-            await TransitionReviewed(invoice.Code, BalanceStatus.Failed);
+            await TransitionReviewed(invoice.Code, InvoiceStatus.Failed);
 
             await WalletRepo.SetInvoiceRowsStatus(invoice.Code, BalanceDirection.Credit, BalanceStatus.Verifying, BalanceStatus.Failed);
 
@@ -251,7 +251,7 @@ class ReceiptReviewApplication(
             throw new UserException("برای این فاکتور رسیدی ثبت نشده است!", $"Invoice carries no receipt: code={code}");
         }
 
-        if (invoice.Status != BalanceStatus.Verifying)
+        if (invoice.Status != InvoiceStatus.Verifying)
         {
             throw new UserException("این رسید قبلاً بررسی شده است!",
                 $"Receipt already reviewed: code={code}, status={invoice.Status}");
@@ -260,9 +260,9 @@ class ReceiptReviewApplication(
         return invoice;
     }
 
-    private async Task TransitionReviewed(int code, BalanceStatus to)
+    private async Task TransitionReviewed(int code, InvoiceStatus to)
     {
-        var updated = await InvoiceRepo.TransitionStatus(code, BalanceStatus.Verifying, to);
+        var updated = await InvoiceRepo.TransitionStatus(code, InvoiceStatus.Verifying, to);
 
         if (updated < 1)
         {

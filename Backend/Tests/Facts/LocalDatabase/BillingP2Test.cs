@@ -33,7 +33,7 @@ public class BillingP2Test : OutSourceLevelServiceInitializer
     }
 
     private static async Task<InvoiceEntity> InsertInvoice(IInvoiceRepository repo, int account_id,
-        InvoiceKind kind = InvoiceKind.TopUp, int total = 700, BalanceStatus status = BalanceStatus.Pending)
+        InvoiceKind kind = InvoiceKind.TopUp, int total = 700, InvoiceStatus status = InvoiceStatus.Pending)
     {
         var invoice = new InvoiceEntity
         {
@@ -80,7 +80,7 @@ public class BillingP2Test : OutSourceLevelServiceInitializer
         var result = await repo_a.GetByCode(invoice.Code);
 
         Assert.NotNull(result);
-        Assert.Equal(BalanceStatus.Verifying, result.Status);
+        Assert.Equal(InvoiceStatus.Verifying, result.Status);
         Assert.True(result.HasReceipt);
         Assert.Null(result.ReceiptText);
 
@@ -170,7 +170,7 @@ public class BillingP2Test : OutSourceLevelServiceInitializer
             TotalPrice = 230,
             Payable = 230,
             Action = "Alphat",
-            Status = BalanceStatus.Pending,
+            Status = InvoiceStatus.Pending,
             PlanId = 1,
             QuoteUsers = null,
             QuoteDays = 100,
@@ -193,7 +193,7 @@ public class BillingP2Test : OutSourceLevelServiceInitializer
             TotalPrice = 230,
             Payable = 230,
             Action = "Alphat",
-            Status = BalanceStatus.Pending,
+            Status = InvoiceStatus.Pending,
             PlanId = 1,
         }));
 
@@ -228,18 +228,18 @@ public class BillingP2Test : OutSourceLevelServiceInitializer
 
         var invoice = await InsertInvoice(invoice_repo, account_ids["Alpha"]);
 
-        var updated = await invoice_repo.TransitionStatus(invoice.Code, BalanceStatus.Pending, BalanceStatus.Canceled);
+        var updated = await invoice_repo.TransitionStatus(invoice.Code, InvoiceStatus.Pending, InvoiceStatus.Canceled);
 
         Assert.Equal(1, updated);
 
-        updated = await invoice_repo.TransitionStatus(invoice.Code, BalanceStatus.Pending, BalanceStatus.Canceled);
+        updated = await invoice_repo.TransitionStatus(invoice.Code, InvoiceStatus.Pending, InvoiceStatus.Canceled);
 
         Assert.Equal(0, updated);
 
         var result = await invoice_repo.GetByCode(invoice.Code);
 
         Assert.NotNull(result);
-        Assert.Equal(BalanceStatus.Canceled, result.Status);
+        Assert.Equal(InvoiceStatus.Canceled, result.Status);
     }
 
     [Fact]
@@ -256,8 +256,8 @@ public class BillingP2Test : OutSourceLevelServiceInitializer
         var account_ids = await GetTestAccountIds(scope_a.ServiceProvider);
         var invoice = await InsertInvoice(repo_a, account_ids["Alpha"]);
 
-        var first = repo_a.TransitionStatus(invoice.Code, BalanceStatus.Pending, BalanceStatus.Canceled);
-        var second = repo_b.TransitionStatus(invoice.Code, BalanceStatus.Pending, BalanceStatus.Canceled);
+        var first = repo_a.TransitionStatus(invoice.Code, InvoiceStatus.Pending, InvoiceStatus.Canceled);
+        var second = repo_b.TransitionStatus(invoice.Code, InvoiceStatus.Pending, InvoiceStatus.Canceled);
 
         await Task.WhenAll(first, second);
 
@@ -266,7 +266,7 @@ public class BillingP2Test : OutSourceLevelServiceInitializer
         var result = await repo_a.GetByCode(invoice.Code);
 
         Assert.NotNull(result);
-        Assert.Equal(BalanceStatus.Canceled, result.Status);
+        Assert.Equal(InvoiceStatus.Canceled, result.Status);
     }
 
     [Fact]
@@ -316,7 +316,7 @@ public class BillingP2Test : OutSourceLevelServiceInitializer
         var result = await invoice_repo.GetByCode(invoice.Code);
 
         Assert.NotNull(result);
-        Assert.Equal(BalanceStatus.Verifying, result.Status);
+        Assert.Equal(InvoiceStatus.Verifying, result.Status);
         Assert.True(result.HasReceipt);
         Assert.NotNull(result.ReceiptAt);
         Assert.Null(result.ReceiptImage);
@@ -337,7 +337,7 @@ public class BillingP2Test : OutSourceLevelServiceInitializer
 
         await InsertInvoice(invoice_repo, alpha_id);
         await InsertInvoice(invoice_repo, alpha_id);
-        var verifying = await InsertInvoice(invoice_repo, alpha_id, status: BalanceStatus.Verifying);
+        var verifying = await InsertInvoice(invoice_repo, alpha_id, status: InvoiceStatus.Verifying);
         var other = await InsertInvoice(invoice_repo, account_ids["Beta"], kind: InvoiceKind.Plan);
 
         var pending_before = await invoice_repo.GetPendingByUser(alpha_id);
@@ -351,12 +351,12 @@ public class BillingP2Test : OutSourceLevelServiceInitializer
         var other_invoice = await invoice_repo.GetByCode(other.Code);
 
         Assert.NotNull(other_invoice);
-        Assert.Equal(BalanceStatus.Pending, other_invoice.Status);
+        Assert.Equal(InvoiceStatus.Pending, other_invoice.Status);
 
         var verifying_invoice = await invoice_repo.GetByCode(verifying.Code);
 
         Assert.NotNull(verifying_invoice);
-        Assert.Equal(BalanceStatus.Verifying, verifying_invoice.Status);
+        Assert.Equal(InvoiceStatus.Verifying, verifying_invoice.Status);
     }
 
     [Fact]
@@ -416,6 +416,6 @@ public class BillingP2Test : OutSourceLevelServiceInitializer
         var result = await invoice_repo.GetByCode(invoice.Code);
 
         Assert.NotNull(result);
-        Assert.Equal(BalanceStatus.Pending, result.Status);
+        Assert.Equal(InvoiceStatus.Pending, result.Status);
     }
 }

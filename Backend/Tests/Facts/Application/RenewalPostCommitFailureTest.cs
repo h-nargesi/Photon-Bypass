@@ -86,7 +86,7 @@ public class RenewalPostCommitFailureTest : UnitLevelServiceInitializer
         // invoice records Completed (Docs/34 D4), close failure or not
         Assert.Equal(2, result.Code / 100);
 
-        Assert.Equal(BalanceStatus.Completed, invoice_moq.Data.Single(i => i.Code == code).Status);
+        Assert.Equal(InvoiceStatus.Completed, invoice_moq.Data.Single(i => i.Code == code).Status);
 
         var debit = (await wallet_repo.GetTransactions(2)).Single(w => w.InvoiceCode == code && w.Direction == BalanceDirection.Debit);
 

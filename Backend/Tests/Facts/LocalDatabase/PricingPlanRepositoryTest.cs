@@ -272,7 +272,7 @@ public class PricingPlanRepositoryTest : OutSourceLevelServiceInitializer
                 TotalPrice = 100,
                 WalletDeduction = 0,
                 Payable = 100,
-                Status = BalanceStatus.Pending,
+                Status = InvoiceStatus.Pending,
                 PlanId = plan.Id,
             });
 

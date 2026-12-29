@@ -9,7 +9,7 @@ namespace PhotonBypass.Domain.Account.Model;
 /// </summary>
 public class ReceiptSearchFilter
 {
-    public BalanceStatus? Status { get; set; }
+    public InvoiceStatus? Status { get; set; }
 }
 
 /// <summary>
@@ -39,7 +39,7 @@ public class ReceiptRowModel
     /// <summary>Amount the receipt claims — the registered credit row.</summary>
     public int Payable { get; set; }
 
-    public BalanceStatus Status { get; set; }
+    public InvoiceStatus Status { get; set; }
 
     [JsonConverter(typeof(UnixTimestampConverter))]
     public DateTime? ReceiptAt { get; set; }

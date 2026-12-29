@@ -80,4 +80,11 @@ public class PanelUserEntity : IBaseEntity
     /// creation for this user. Existing VPN account names never change.
     /// </summary>
     public string? AccountPrefix { get; set; }
+
+    /// <summary>
+    /// The payer's personal threshold override (Docs/56 D5, Docs/51 §4): null
+    /// inherits the group floor, a set value (always &lt;= 0) overrides it for
+    /// this payer alone. Admin-edited.
+    /// </summary>
+    public int? PersonalThreshold { get; set; }
 }

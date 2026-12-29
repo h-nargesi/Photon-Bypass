@@ -9,7 +9,7 @@ public class InvoiceModel
 
     public InvoiceKind Kind { get; set; }
 
-    public BalanceStatus Status { get; set; }
+    public InvoiceStatus Status { get; set; }
 
     public int TotalPrice { get; set; }
 

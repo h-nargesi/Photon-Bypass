@@ -23,12 +23,10 @@ public class WalletThresholdServiceTest : UnitLevelServiceInitializer
     }
 
     [Fact]
-    public async Task Disabled_WhenThresholdIsNull()
+    public async Task GrouplessUsers_AreOutsideTheSweep()
     {
         using var scope = App.Services.CreateScope();
         var history_moq = scope.ServiceProvider.GetRequiredService<HistoryRepositoryMoq>();
-
-        UseGroupThreshold(scope.ServiceProvider, null);
 
         var service = scope.ServiceProvider.GetRequiredService<IWalletThresholdService>();
 
@@ -284,11 +282,17 @@ public class WalletThresholdServiceTest : UnitLevelServiceInitializer
     }
 
     [Fact]
-    public async Task Evaluate_RuleOff_Noop()
+    public async Task Evaluate_GrouplessUser_Noop()
     {
         using var scope = App.Services.CreateScope();
         var provider = scope.ServiceProvider;
-        UseGroupThreshold(provider, null);
+
+        // Docs/56 D4: the threshold is mandatory — the only unruled user is
+        // the groupless one (User3 stays outside every group here)
+        provider.GetRequiredService<PanelUserRepositoryMoq>().Data.Values
+            .Where(user => user.Username == "User3")
+            .ToList()
+            .ForEach(user => user.GroupId = null);
 
         await provider.GetRequiredService<IWalletThresholdService>().Evaluate(3);
 
@@ -373,14 +377,14 @@ public class WalletThresholdServiceTest : UnitLevelServiceInitializer
         states.Should().ContainSingle(h => h.Target == 8).Which.Value.Should().Be("deactivated");
     }
 
-    private static void UseGroupThreshold(IServiceProvider provider, int? threshold)
+    private static void UseGroupThreshold(IServiceProvider provider, int threshold)
     {
         var groups = provider.GetRequiredService<UserGroupRepositoryMoq>();
         groups.Data[0].Threshold = threshold;
 
         foreach (var user in provider.GetRequiredService<PanelUserRepositoryMoq>().Data.Values)
         {
-            user.GroupId = threshold == null ? null : groups.Data[0].Id;
+            user.GroupId = groups.Data[0].Id;
         }
     }
 

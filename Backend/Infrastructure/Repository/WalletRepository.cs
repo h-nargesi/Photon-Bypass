@@ -94,10 +94,11 @@ class WalletRepository(LocalDbContext context) : EditableRepository<WalletEntity
 
     public async Task<List<GroupSweepRow>> GetUserGroupSweep()
     {
-        // One scan for the hourly sweep (Docs/28 D4): every user ruled by a
-        // numeric group threshold, flagged when their counted balance is below
-        // it. Users with no wallet rows count as balance 0. The group filter
-        // sits inside the balance subquery so only ruled users are aggregated.
+        // One scan for the hourly sweep (Docs/28 D4, amended Docs/56 D4):
+        // every user of every group — the threshold is mandatory since the
+        // finance migration, so no "null = sweep off" filter exists anymore —
+        // flagged when their counted balance is below the group floor. Users
+        // with no wallet rows count as balance 0.
         var sql = $"""
                    select u.{nameof(PanelUserEntity.Id)} as {nameof(GroupSweepRow.UserId)}
                         , cast(case when isnull(b.Balance, 0) < g.{nameof(UserGroupEntity.Threshold)} then 1 else 0 end as bit) as {nameof(GroupSweepRow.Below)}
@@ -110,10 +111,8 @@ class WalletRepository(LocalDbContext context) : EditableRepository<WalletEntity
                        inner join {PanelUserRepository.TableName} pu on pu.{nameof(PanelUserEntity.Id)} = {RowAlias}.{nameof(WalletEntity.UserId)}
                        inner join {UserGroupRepository.TableName} pg on pg.{nameof(UserGroupEntity.Id)} = pu.{nameof(PanelUserEntity.GroupId)}
                        where {CountedRowSql}
-                         and pg.{nameof(UserGroupEntity.Threshold)} is not null
                        group by {RowAlias}.{nameof(WalletEntity.UserId)}
                    ) b on b.{nameof(WalletEntity.UserId)} = u.{nameof(PanelUserEntity.Id)}
-                   where g.{nameof(UserGroupEntity.Threshold)} is not null
                    """;
 
         var rows = await QueryAsync<GroupSweepRow>(sql, new { include_verifying = 1 });

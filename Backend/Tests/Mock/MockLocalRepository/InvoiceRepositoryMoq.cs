@@ -54,7 +54,7 @@ internal class InvoiceRepositoryMoq : Mock<IInvoiceRepository>, IUnitLevelServic
 
         Setup(x => x.GetPendingByUser(It.IsAny<int>()))
             .Returns<int>(user_id => Task.FromResult(Data
-                .Where(i => i.UserId == user_id && i.Status == BalanceStatus.Pending)
+                .Where(i => i.UserId == user_id && i.Status == InvoiceStatus.Pending)
                 .ToList()));
 
         Setup(x => x.CancelPreviousPending(It.IsAny<int>(), It.IsAny<InvoiceKind?>()))
@@ -63,21 +63,21 @@ internal class InvoiceRepositoryMoq : Mock<IInvoiceRepository>, IUnitLevelServic
                 var updated = 0;
 
                 var pending = Data.Where(i => i.UserId == user_id
-                                               && i.Status == BalanceStatus.Pending
+                                               && i.Status == InvoiceStatus.Pending
                                                && (kind == null || i.Kind == kind)).ToList();
 
                 foreach (var invoice in pending)
                 {
-                    invoice.Status = BalanceStatus.Canceled;
-                    db_context.RegisterUndo(() => invoice.Status = BalanceStatus.Pending);
+                    invoice.Status = InvoiceStatus.Canceled;
+                    db_context.RegisterUndo(() => invoice.Status = InvoiceStatus.Pending);
                     updated++;
                 }
 
                 return Task.FromResult(updated);
             });
 
-        Setup(x => x.TransitionStatus(It.IsAny<int>(), It.IsAny<BalanceStatus>(), It.IsAny<BalanceStatus>()))
-            .Returns<int, BalanceStatus, BalanceStatus>((code, from, to) =>
+        Setup(x => x.TransitionStatus(It.IsAny<int>(), It.IsAny<InvoiceStatus>(), It.IsAny<InvoiceStatus>()))
+            .Returns<int, InvoiceStatus, InvoiceStatus>((code, from, to) =>
             {
                 var invoice = Data.FirstOrDefault(i => i.Code == code && i.Status == from);
 
@@ -96,7 +96,7 @@ internal class InvoiceRepositoryMoq : Mock<IInvoiceRepository>, IUnitLevelServic
             .Returns<int, byte[]?, string?>((code, image, text) =>
             {
                 var invoice = Data.FirstOrDefault(i =>
-                    i.Code == code && i.Status == BalanceStatus.Pending && i.ReceiptAt == null);
+                    i.Code == code && i.Status == InvoiceStatus.Pending && i.ReceiptAt == null);
 
                 if (invoice == null)
                 {
@@ -107,7 +107,7 @@ internal class InvoiceRepositoryMoq : Mock<IInvoiceRepository>, IUnitLevelServic
                 var previous_image = invoice.ReceiptImage;
                 var previous_text = invoice.ReceiptText;
 
-                invoice.Status = BalanceStatus.Verifying;
+                invoice.Status = InvoiceStatus.Verifying;
                 invoice.ReceiptImage = image;
                 invoice.ReceiptText = text;
                 invoice.ReceiptAt = DateTime.Now;

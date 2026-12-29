@@ -279,7 +279,7 @@ public class ReceiptReviewRepositoryTest : OutSourceLevelServiceInitializer
 
         var third = await InsertReceiptInvoiceAsync(provider, seed.UserId, 700);
         await invoice_repo.RegisterReceipt(third.Code, null, "third text");
-        await invoice_repo.TransitionStatus(third.Code, BalanceStatus.Verifying, BalanceStatus.Failed);
+        await invoice_repo.TransitionStatus(third.Code, InvoiceStatus.Verifying, InvoiceStatus.Failed);
 
         var pending = await InsertReceiptInvoiceAsync(provider, seed.UserId, 800);
 
@@ -294,7 +294,7 @@ public class ReceiptReviewRepositoryTest : OutSourceLevelServiceInitializer
             TotalPrice = 300,
             WalletDeduction = 0,
             Payable = 300,
-            Status = BalanceStatus.Pending,
+            Status = InvoiceStatus.Pending,
         };
 
         Assert.Equal(1, await invoice_repo.Insert(plan_receipt));
@@ -312,7 +312,7 @@ public class ReceiptReviewRepositoryTest : OutSourceLevelServiceInitializer
             TotalPrice = 300,
             WalletDeduction = 0,
             Payable = 300,
-            Status = BalanceStatus.Pending,
+            Status = InvoiceStatus.Pending,
         }));
 
         await invoice_repo.RegisterReceipt(delivered_code, null, "delivered text");
@@ -332,7 +332,7 @@ public class ReceiptReviewRepositoryTest : OutSourceLevelServiceInitializer
         });
 
         // default queue: the unreviewed receipts, oldest first
-        var (verifying, verifying_total) = await invoice_repo.Search(new ReceiptSearchFilter { Status = BalanceStatus.Verifying }, 1, 20);
+        var (verifying, verifying_total) = await invoice_repo.Search(new ReceiptSearchFilter { Status = InvoiceStatus.Verifying }, 1, 20);
 
         Assert.Equal(4, verifying_total);
         Assert.Equal([first.Code, second.Code, plan_code, delivered_code], verifying.Select(r => r.Code).ToArray());
@@ -340,7 +340,7 @@ public class ReceiptReviewRepositoryTest : OutSourceLevelServiceInitializer
         Assert.Equal("", verifying[0].Fullname);
         Assert.Equal(InvoiceKind.TopUp, verifying[0].Kind);
         Assert.Equal(500, verifying[0].Payable);
-        Assert.Equal(BalanceStatus.Verifying, verifying[0].Status);
+        Assert.Equal(InvoiceStatus.Verifying, verifying[0].Status);
         Assert.NotNull(verifying[0].ReceiptAt);
         Assert.True(verifying[0].HasImage);
         Assert.Null(verifying[0].ReceiptText);
@@ -352,7 +352,7 @@ public class ReceiptReviewRepositoryTest : OutSourceLevelServiceInitializer
         Assert.True(verifying[2].PlanNotDelivered);
         Assert.False(verifying[3].PlanNotDelivered);
 
-        var (failed, failed_total) = await invoice_repo.Search(new ReceiptSearchFilter { Status = BalanceStatus.Failed }, 1, 20);
+        var (failed, failed_total) = await invoice_repo.Search(new ReceiptSearchFilter { Status = InvoiceStatus.Failed }, 1, 20);
 
         Assert.Equal(1, failed_total);
         Assert.Equal(third.Code, Assert.Single(failed).Code);
@@ -383,7 +383,7 @@ public class ReceiptReviewRepositoryTest : OutSourceLevelServiceInitializer
         Assert.True(by_owner.HasReceipt);
         Assert.Null(by_owner.ReceiptImage);
         Assert.Null(by_owner.ReceiptText);
-        Assert.Equal(BalanceStatus.Verifying, by_owner.Status);
+        Assert.Equal(InvoiceStatus.Verifying, by_owner.Status);
         Assert.Equal(500, by_owner.Payable);
 
         var by_code = await invoice_repo.GetByCode(first.Code);
@@ -415,7 +415,7 @@ public class ReceiptReviewRepositoryTest : OutSourceLevelServiceInitializer
             TotalPrice = amount,
             WalletDeduction = 0,
             Payable = amount,
-            Status = BalanceStatus.Pending,
+            Status = InvoiceStatus.Pending,
         };
 
         Assert.Equal(1, await invoice_repo.Insert(invoice));

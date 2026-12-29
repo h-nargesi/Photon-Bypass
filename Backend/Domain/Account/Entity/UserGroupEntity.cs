@@ -22,10 +22,12 @@ public class UserGroupEntity : IBaseEntity
     public string Title { get; set; } = null!;
 
     /// <summary>
-    /// null = the hourly sweep ignores members and the purchase floor is 0.
-    /// A value is the floor and is always &lt;= 0.
+    /// The group's wallet floor (Docs/56 D4, amending Docs/28): mandatory,
+    /// always &lt;= 0, default 0. Zero means no credit facility — a negative
+    /// balance is below the floor. The personal override lives on
+    /// <see cref="PanelUserEntity.PersonalThreshold"/>.
     /// </summary>
-    public int? Threshold { get; set; }
+    public int Threshold { get; set; } = 0;
 
     public DateTime Created { get; init; } = DateTime.Now;
 }

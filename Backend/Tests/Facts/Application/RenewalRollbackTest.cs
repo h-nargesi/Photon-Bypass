@@ -53,7 +53,7 @@ public class SettlementRollbackTest : UnitLevelServiceInitializer
 
         await Assert.ThrowsAsync<UserException>(() => billing_app.SettleWallet(code));
 
-        Assert.Equal(BalanceStatus.Pending, invoice_moq.Data.Single(i => i.Code == code).Status);
+        Assert.Equal(InvoiceStatus.Pending, invoice_moq.Data.Single(i => i.Code == code).Status);
 
         Assert.Empty(wallet_moq.Data[2].Where(w => w.Direction == BalanceDirection.Debit));
 
@@ -123,7 +123,7 @@ public class SettlementRollbackPayerSeparationTest : UnitLevelServiceInitializer
 
         await Assert.ThrowsAsync<UserException>(() => billing_app.SettleWallet(code));
 
-        Assert.Equal(BalanceStatus.Pending, invoice_moq.Data.Single(i => i.Code == code).Status);
+        Assert.Equal(InvoiceStatus.Pending, invoice_moq.Data.Single(i => i.Code == code).Status);
 
         // the payer's debit is rolled back and the target plan stays untouched
         Assert.Empty(wallet_moq.Data[2].Where(w => w.Direction == BalanceDirection.Debit));
@@ -185,7 +185,7 @@ public class SettlementRollbackCompensationFailureTest : UnitLevelServiceInitial
 
         await Assert.ThrowsAsync<UserException>(() => billing_app.SettleWallet(code));
 
-        Assert.Equal(BalanceStatus.Pending, invoice_moq.Data.Single(i => i.Code == code).Status);
+        Assert.Equal(InvoiceStatus.Pending, invoice_moq.Data.Single(i => i.Code == code).Status);
 
         Assert.Empty(wallet_moq.Data[2].Where(w => w.Direction == BalanceDirection.Debit));
 

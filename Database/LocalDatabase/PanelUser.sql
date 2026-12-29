@@ -21,8 +21,10 @@ IF OBJECT_ID('PanelUser') IS NULL BEGIN
 		Email				VARCHAR(320)		NULL,
 		IsMobileValid		BIT				NOT NULL	CONSTRAINT DF_PanelUser_IsMobileValid DEFAULT 0,
 		IsEmailValid		BIT				NOT NULL	CONSTRAINT DF_PanelUser_IsEmailValid DEFAULT 0,
-		-- Docs/28: null only for the admin. Every other user belongs to one group.
-		GroupId				INT					NULL	CONSTRAINT FK_PanelUser_GroupId_UserGroup FOREIGN KEY REFERENCES UserGroup (Id),
+	-- Docs/28: null only for the admin. Every other user belongs to one group.
+	GroupId				INT				NULL	CONSTRAINT FK_PanelUser_GroupId_UserGroup FOREIGN KEY REFERENCES UserGroup (Id),
+	-- Docs/56 D5: personal threshold override (null = inherit the group floor).
+	PersonalThreshold	INT				NULL	CONSTRAINT CK_PanelUser_PersonalThreshold CHECK (PersonalThreshold IS NULL OR PersonalThreshold <= 0),
 		-- Docs/40: the ordered user-type ladder — 0=Dependent, 1=Customer,
 		-- 2=AccountCreator, 3=Manager, 4=Admin. Owner != NULL forces
 		-- Dependent (CK_PanelUser_Type_Owner below). Role/UserType stay
@@ -124,6 +126,23 @@ GO
 IF NOT EXISTS (SELECT * FROM sys.indexes WHERE name = 'UK_PanelUser_AccountPrefix')
 CREATE UNIQUE NONCLUSTERED INDEX UK_PanelUser_AccountPrefix
 ON PanelUser(AccountPrefix) WHERE AccountPrefix IS NOT NULL;
+GO
+
+-- Docs/56 D5: the personal threshold override (nullable, always <= 0). NULL
+-- inherits the group floor; a set value overrides it for this payer
+-- (Docs/51 §4). The guarded block adds the column with no backfill — every
+-- existing row inherits its group floor at the cutover. Phase 1 adds storage
+-- only: the effective-floor reads and the admin edit surface land with the
+-- phases that consume them.
+IF COL_LENGTH('PanelUser', 'PersonalThreshold') IS NULL BEGIN
+	ALTER TABLE PanelUser ADD PersonalThreshold INT NULL;
+END
+GO
+
+IF COL_LENGTH('PanelUser', 'PersonalThreshold') IS NOT NULL
+   AND NOT EXISTS (SELECT * FROM sys.check_constraints WHERE name = 'CK_PanelUser_PersonalThreshold')
+ALTER TABLE PanelUser ADD CONSTRAINT CK_PanelUser_PersonalThreshold
+	CHECK (PersonalThreshold IS NULL OR PersonalThreshold <= 0);
 GO
 
 -- Docs/28/29: the pricing group replaced CalculationMethod and nothing reads

@@ -3,10 +3,13 @@ using PhotonBypass.Domain.Account;
 namespace PhotonBypass.Application.Account;
 
 /// <summary>
-/// The wallet owner's group threshold (Docs/28). A missing group or a null
-/// threshold turns the hourly sweep off for that user and makes the purchase
-/// and debt floor 0. The owner's panel status plays no part: a deactivated
-/// debtor keeps the floor of their group.
+/// The wallet owner's effective group threshold (Docs/28, amended Docs/56 D4).
+/// The threshold is mandatory on every group, so a NULL answer means the user
+/// belongs to no group at all (the groupless admin): outside the sweep, with
+/// a purchase and debt floor of 0. The owner's panel status plays no part: a
+/// deactivated debtor keeps the floor of their group. The personal override
+/// (<c>PanelUser.PersonalThreshold</c>) joins this read with the phases that
+/// consume it (Docs/54 Phase 2).
 /// </summary>
 public interface IGroupThreshold
 {
