@@ -79,6 +79,37 @@ public class BillingController(
         return SafeApiResult(result);
     }
 
+    /// <summary>
+    /// Records a bank receipt the user gave the admin (Docs/51 §1.3): the
+    /// evidence attaches to the target payer's invoice, which starts approved.
+    /// </summary>
+    [Authorize(Policy = ServiceFactory.AdminPolicy)]
+    [HttpPost("admin-deposit")]
+    [Consumes("multipart/form-data")]
+    [RequestSizeLimit(3_145_728)]
+    public async Task<ApiResult> AdminDeposit([FromForm] int amount, [FromForm] string? target, IFormFile? file, [FromForm] string? text)
+    {
+        await LoadJobContextAsync(target);
+
+        var payload = await ReadReceiptFile(file);
+
+        var result = await application.IssueBankDeposit(amount, payload.Image, payload.FileName, payload.ContentType, text);
+
+        return SafeApiResult(result);
+    }
+
+    /// <summary>Records a gift on the target payer (Docs/51 §1.4): ordinary credit without a receipt.</summary>
+    [Authorize(Policy = ServiceFactory.AdminPolicy)]
+    [HttpPost("gift")]
+    public async Task<ApiResult> Gift([FromBody] GiftRequest request)
+    {
+        await LoadJobContextAsync(request.Target);
+
+        var result = await application.IssueGift(request.Amount);
+
+        return SafeApiResult(result);
+    }
+
     [Authorize]
     [HttpPost("settle-wallet")]
     public async Task<ApiResult> SettleWallet([FromBody] SettleWalletRequest request)

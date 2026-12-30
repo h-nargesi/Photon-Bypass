@@ -1,4 +1,4 @@
-﻿using FluentAssertions;
+using FluentAssertions;
 using Microsoft.Extensions.Hosting;
 using Moq;
 using PhotonBypass.Application.Billing;
@@ -645,6 +645,135 @@ public class BillingApplicationTest : UnitLevelServiceInitializer
         var wallet_moq = scope.ServiceProvider.GetRequiredService<WalletRepositoryMoq>();
 
         wallet_moq.Verify(repo => repo.GetFinancialBlockingScope(It.IsAny<IReadOnlyCollection<int>?>()), Times.Never);
+    }
+
+    [Fact]
+    public async Task IssueBankDeposit_IssuesACompletedCreditWithEvidence()
+    {
+        using var scope = App.Services.CreateScope();
+        var job_context = scope.ServiceProvider.GetRequiredService<IJobContext>();
+        var billing_app = scope.ServiceProvider.GetRequiredService<IBillingApplication>();
+        var wallet_repo = scope.ServiceProvider.GetRequiredService<IWalletRepository>();
+        var invoice_moq = scope.ServiceProvider.GetRequiredService<InvoiceRepositoryMoq>();
+        var history_moq = scope.ServiceProvider.GetRequiredService<HistoryRepositoryMoq>();
+        var wallet_moq = scope.ServiceProvider.GetRequiredService<WalletRepositoryMoq>();
+
+        job_context.InjectJobContext(99, "User99", "User10");
+
+        scope.ServiceProvider.GetRequiredService<PanelUserRepositoryMoq>().Data["User99"].Type = PanelUserType.Admin;
+
+        var balance_before = await wallet_repo.GetBalance(10);
+
+        var result = await billing_app.IssueBankDeposit(500, null, null, null, "bank receipt 1234");
+
+        Assert.Equal(2, result.Code / 100);
+
+        // the deposit starts Completed with its evidence attached (Docs/53 §2.4)
+        var invoice = invoice_moq.Data.Single(i => i.Kind == InvoiceKind.BankDeposit);
+        Assert.Equal(InvoiceStatus.Completed, invoice.Status);
+        Assert.Equal(10, invoice.UserId);
+        Assert.Equal(99, invoice.ActorId);
+        Assert.Equal(500, invoice.Payable);
+        Assert.Equal(500, invoice.ReceiptAmount);
+        Assert.NotNull(invoice.ReceiptAt);
+        Assert.Equal("bank receipt 1234", invoice.ReceiptText);
+
+        // the credit is counted at once
+        var credit = (await wallet_repo.GetTransactions(10)).Single(w => w.InvoiceCode == invoice.Code);
+        Assert.Equal(BalanceDirection.Credit, credit.Direction);
+        Assert.Equal(BalanceStatus.Completed, credit.Status);
+        Assert.Equal(500, credit.Amount);
+        Assert.Equal(balance_before + 500, await wallet_repo.GetBalance(10));
+
+        // real money: the causes were re-evaluated for the payer
+        wallet_moq.Verify(repo => repo.GetFinancialBlockingScope(
+            It.Is<IReadOnlyCollection<int>?>(ids => ids!.Count == 1 && ids.Contains(10))), Times.Once);
+
+        Assert.Contains(history_moq.Data, h => h.Target == 10 && h.Description == "واریز بانکی ثبت شد." && h.Price == 500);
+    }
+
+    [Fact]
+    public async Task IssueBankDeposit_RequiresEvidenceAmountAndAdmin()
+    {
+        using var scope = App.Services.CreateScope();
+        var job_context = scope.ServiceProvider.GetRequiredService<IJobContext>();
+        var billing_app = scope.ServiceProvider.GetRequiredService<IBillingApplication>();
+
+        job_context.InjectJobContext(99, "User99", "User10");
+
+        scope.ServiceProvider.GetRequiredService<PanelUserRepositoryMoq>().Data["User99"].Type = PanelUserType.Admin;
+
+        await Assert.ThrowsAsync<UserException>(() => billing_app.IssueBankDeposit(500, null, null, null, null));
+        await Assert.ThrowsAsync<UserException>(() => billing_app.IssueBankDeposit(0, null, null, null, "text"));
+        await Assert.ThrowsAsync<UserException>(() => billing_app.IssueBankDeposit(5_000_001, null, null, null, "text"));
+
+        // only the admin records a bank deposit
+        job_context.InjectJobContext(10, "User10", "User10");
+
+        (await Assert.ThrowsAsync<UserException>(() =>
+            billing_app.IssueBankDeposit(500, null, null, null, "text"))).HttpCode.Should().Be(403);
+    }
+
+    [Fact]
+    public async Task IssueGift_IssuesCountedCreditWithoutAReceipt()
+    {
+        using var scope = App.Services.CreateScope();
+        var job_context = scope.ServiceProvider.GetRequiredService<IJobContext>();
+        var billing_app = scope.ServiceProvider.GetRequiredService<IBillingApplication>();
+        var wallet_repo = scope.ServiceProvider.GetRequiredService<IWalletRepository>();
+        var invoice_moq = scope.ServiceProvider.GetRequiredService<InvoiceRepositoryMoq>();
+        var history_moq = scope.ServiceProvider.GetRequiredService<HistoryRepositoryMoq>();
+
+        job_context.InjectJobContext(99, "User99", "User10");
+
+        scope.ServiceProvider.GetRequiredService<PanelUserRepositoryMoq>().Data["User99"].Type = PanelUserType.Admin;
+
+        var balance_before = await wallet_repo.GetBalance(10);
+
+        var result = await billing_app.IssueGift(300);
+
+        Assert.Equal(2, result.Code / 100);
+
+        var invoice = invoice_moq.Data.Single(i => i.Kind == InvoiceKind.Gift);
+        Assert.Equal(InvoiceStatus.Completed, invoice.Status);
+        Assert.Equal(300, invoice.Payable);
+
+        // a Gift carries no receipt at all (Docs/53 §2.5)
+        Assert.Null(invoice.ReceiptAt);
+        Assert.Null(invoice.ReceiptAmount);
+        Assert.False(invoice.HasReceipt);
+
+        Assert.Equal(balance_before + 300, await wallet_repo.GetBalance(10));
+
+        Assert.Contains(history_moq.Data, h => h.Target == 10 && h.Description == "هدیه ثبت شد." && h.Price == 300);
+
+        await Assert.ThrowsAsync<UserException>(() => billing_app.IssueGift(0));
+    }
+
+    [Fact]
+    public async Task IssueGift_IsExemptFromTheOpenInvoiceLock()
+    {
+        using var scope = App.Services.CreateScope();
+        var job_context = scope.ServiceProvider.GetRequiredService<IJobContext>();
+        var billing_app = scope.ServiceProvider.GetRequiredService<IBillingApplication>();
+
+        // the payer holds submitted, unreviewed evidence: user-issued kinds
+        // refuse, the admin credits do not (Docs/52 D5)
+        job_context.InjectJobContext(10, "User10", "User10");
+        var code = (await billing_app.IssueTopUp(500)).Data!.Value;
+        await billing_app.RegisterReceipt(code, 500, null, null, null, "receipt text");
+
+        job_context.InjectJobContext(99, "User99", "User10");
+
+        scope.ServiceProvider.GetRequiredService<PanelUserRepositoryMoq>().Data["User99"].Type = PanelUserType.Admin;
+
+        (await billing_app.IssueGift(300)).Code.Should().Be(200);
+        (await billing_app.IssueBankDeposit(200, null, null, null, "bank text")).Code.Should().Be(200);
+
+        // the user-issued kinds still refuse: the payer's own issue is held
+        job_context.InjectJobContext(10, "User10", "User10");
+
+        await Assert.ThrowsAsync<UserException>(() => billing_app.IssueTopUp(100));
     }
 
     [Fact]

@@ -21,6 +21,8 @@ class BillingApplication(
     IInvoiceRepository invoice_repo,
     Lazy<IHistoryRepository> history_repo,
     Lazy<IPlanApplication> plan_app,
+    Lazy<IAccountApplication> account_app,
+    Lazy<IDebtCascadeService> debt_cascade,
     IFinancialBlockingService financial_blocking,
     IAccountSettlementGate settlement_gate,
     IOptions<ManagementOptions> options,
@@ -33,6 +35,9 @@ class BillingApplication(
     /// <summary>The debt part embedded in a payable above the total (Docs/34 D6).</summary>
     private const string DebtSettlementItemTitle = "تسویه بدهی قبلی";
 
+    /// <summary>Amounts are Toman (Docs/35); the cap keeps every wallet sum far inside INT (D8) — user credits included.</summary>
+    private const int MaxCreditAmount = 5_000_000;
+
     private static readonly string[] ReceiptImageContentTypes = ["image/jpeg", "image/png", "image/webp"];
 
     private static readonly string[] ReceiptImageExtensions = [".jpg", ".jpeg", ".png", ".webp"];
@@ -41,6 +46,8 @@ class BillingApplication(
     private IInvoiceRepository InvoiceRepo { get; } = invoice_repo;
     private Lazy<IHistoryRepository> HistoryRepo { get; } = history_repo;
     private Lazy<IPlanApplication> PlanApp { get; } = plan_app;
+    private Lazy<IAccountApplication> AccountApp { get; } = account_app;
+    private Lazy<IDebtCascadeService> DebtCascade { get; } = debt_cascade;
     private IFinancialBlockingService FinancialBlocking { get; } = financial_blocking;
     private IAccountSettlementGate SettlementGate { get; } = settlement_gate;
     private IOptions<ManagementOptions> Options { get; } = options;
@@ -51,7 +58,7 @@ class BillingApplication(
     {
         // amounts are Toman (Docs/35); the 5M cap keeps an int wallet column
         // and its balance sums far from the INT ceiling for monthly traffic
-        if (value is < 1 or > 5_000_000)
+        if (value is < 1 or > MaxCreditAmount)
         {
             throw new UserException("مبلغ وارد شده معتبر نیست!", $"Invalid pay amount: {value}");
         }
@@ -163,6 +170,160 @@ class BillingApplication(
         await SaveIssueHistory(user_id, estimate);
 
         return ApiResult<int?>.Success(code);
+    }
+
+    public async Task<ApiResult> IssueBankDeposit(int amount, byte[]? image, string? file_name, string? content_type, string? text)
+    {
+        var actor = await EnsureAdmin("ثبت واریز بانکی فقط برای ادمین مجاز است!", "bank deposit");
+
+        if (amount is < 1 or > MaxCreditAmount)
+        {
+            throw new UserException("مبلغ وارد شده معتبر نیست!", $"Invalid bank deposit amount: {amount}");
+        }
+
+        var has_image = image is { Length: > 0 };
+        var has_text = !string.IsNullOrEmpty(text);
+
+        // the admin must hold the receipt evidence and attach it to the
+        // payer's invoice (Docs/51 §1.3): image XOR text, like a receipt
+        if (has_image == has_text)
+        {
+            throw new UserException("برای ثبت واریز بانکی باید تصویر یا متن (فقط یکی) ارسال شود!",
+                $"Invalid bank deposit payload: has-image={has_image}, has-text={has_text}");
+        }
+
+        if (has_text && text!.Length > 1000)
+        {
+            throw new UserException("متن رسید بیش از حد طولانی است!", $"Bank deposit text too long: {text.Length}");
+        }
+
+        if (has_image)
+        {
+            ValidateReceiptImage(image!, file_name, content_type);
+        }
+
+        var target = await ResolveTargetPayer();
+
+        return await SettlementGate.RunExclusively(target.Id, () => IssueCreditCore(
+            target.Id, actor.Id, InvoiceKind.BankDeposit, "واریز بانکی", amount,
+            has_image ? image : null, has_text ? text : null,
+            "واریز بانکی ثبت و به کیف پول کاربر اضافه شد."));
+    }
+
+    public async Task<ApiResult> IssueGift(int amount)
+    {
+        var actor = await EnsureAdmin("ثبت هدیه فقط برای ادمین مجاز است!", "gift");
+
+        if (amount is < 1 or > MaxCreditAmount)
+        {
+            throw new UserException("مبلغ وارد شده معتبر نیست!", $"Invalid gift amount: {amount}");
+        }
+
+        var target = await ResolveTargetPayer();
+
+        return await SettlementGate.RunExclusively(target.Id, () => IssueCreditCore(
+            target.Id, actor.Id, InvoiceKind.Gift, "هدیه", amount,
+            null, null,
+            "هدیه ثبت و به کیف پول کاربر اضافه شد."));
+    }
+
+    /// <summary>
+    /// The shared core of the admin-issued credits (Docs/53 §2.4/§2.5): the
+    /// invoice starts <see cref="InvoiceStatus.Completed"/> — never the review
+    /// queue — with a counted credit row, and the money acts like any real
+    /// credit: rejected purchases come back oldest-first and the financial
+    /// causes are recomputed, all in one transaction. The single-open-invoice
+    /// lock never applies to these kinds (Docs/52 D5).
+    /// </summary>
+    private async Task<ApiResult> IssueCreditCore(int payer_id, int actor_id, InvoiceKind kind, string title, int amount,
+        byte[]? image, string? text, string success_message)
+    {
+        FinancialBlockingResult blocking;
+
+        var code = await InvoiceRepo.GenerateNewInvoiceCode();
+
+        await InvoiceRepo.DbContext.BeginTransactionAsync();
+
+        try
+        {
+            await InvoiceRepo.Insert(new InvoiceEntity
+            {
+                Code = code,
+                UserId = payer_id,
+                Kind = kind,
+                Title = title,
+                TotalPrice = amount,
+                WalletDeduction = 0,
+                Payable = amount,
+                Status = InvoiceStatus.Completed,
+                ActorId = actor_id,
+                // a Gift carries no receipt at all (Docs/53 §2.5): only the
+                // bank deposit attaches its evidence to the invoice
+                ReceiptAmount = kind == InvoiceKind.BankDeposit ? amount : null,
+                ReceiptAt = kind == InvoiceKind.BankDeposit ? DateTime.Now : null,
+                ReceiptImage = image,
+                ReceiptText = text,
+            });
+
+            await WalletRepo.Save(new WalletEntity
+            {
+                UserId = payer_id,
+                Amount = amount,
+                Direction = BalanceDirection.Credit,
+                Status = BalanceStatus.Completed,
+                InvoiceCode = code,
+                Description = title,
+                ActorId = actor_id,
+            });
+
+            // real money arrived: restore and re-evaluate like an approval
+            await DebtCascade.Value.RestoreForCredit(payer_id);
+
+            blocking = await FinancialBlocking.Evaluate([payer_id]);
+
+            await InvoiceRepo.DbContext.CommitAsync();
+        }
+        catch
+        {
+            await InvoiceRepo.DbContext.RollbackAsync();
+            throw;
+        }
+
+        await FinancialBlocking.ApplyAfterCommit(blocking, JobContext.Value.Username);
+
+        await HistoryRepo.Value.Save(JobContext.Value.Username, new HistoryEntity
+        {
+            Target = payer_id,
+            Category = EventCategory.Transaction,
+            Type = EventType.Information,
+            Title = "مالی",
+            Description = kind == InvoiceKind.Gift ? "هدیه ثبت شد." : "واریز بانکی ثبت شد.",
+            Price = amount,
+        });
+
+        Log.Information("Admin credit issued: kind={0}, user-id={1}, actor-id={2}, code={3}, amount={4}",
+            kind, payer_id, actor_id, code, amount);
+
+        return ApiResult.Success(success_message);
+    }
+
+    private async Task<PanelUserEntity> ResolveTargetPayer()
+    {
+        return await AccountApp.Value.GetActiveUser(JobContext.Value.Target)
+               ?? throw new UserException("کاربر مورد نظر پیدا نشد یا فعال نیست!",
+                   $"Credit target not found or inactive: target={JobContext.Value.Target}");
+    }
+
+    private async Task<PanelUserEntity> EnsureAdmin(string message, string operation)
+    {
+        var actor = await SelfServiceGuard.Value.ResolveActor();
+
+        if (actor.Type != PanelUserType.Admin)
+        {
+            throw new UserException(message, $"Admin-only operation ({operation}): actor={actor.Username}, type={actor.Type}", 403);
+        }
+
+        return actor;
     }
 
     public async Task<ApiResult<InvoiceModel?>> GetInvoice(int code)

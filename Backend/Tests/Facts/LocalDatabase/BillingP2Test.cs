@@ -411,6 +411,96 @@ public class BillingP2Test : OutSourceLevelServiceInitializer
     }
 
     [Fact]
+    public async Task Insert_AdminCreditInvoices_StartCompletedWithTheirReceiptShape()
+    {
+        using var scope = App.Services.CreateScope();
+        await scope.Register<LocalDatabaseInitializer>(TestPackage, this);
+
+        var invoice_repo = scope.ServiceProvider.GetRequiredService<IInvoiceRepository>();
+        var account_ids = await GetTestAccountIds(scope.ServiceProvider);
+        var alpha_id = account_ids["Alpha"];
+
+        var image = new byte[] { 0xFF, 0xD8, 0xFF, 0xE0, 9, 8, 7 };
+
+        // the bank deposit carries its evidence (Docs/53 §2.4)
+        var deposit = new InvoiceEntity
+        {
+            Code = await invoice_repo.GenerateNewInvoiceCode(),
+            UserId = alpha_id,
+            Kind = InvoiceKind.BankDeposit,
+            Title = "T2-deposit",
+            TotalPrice = 400,
+            WalletDeduction = 0,
+            Payable = 400,
+            Status = InvoiceStatus.Completed,
+            ActorId = 999,
+            ReceiptAmount = 400,
+            ReceiptAt = DateTime.Now,
+            ReceiptImage = image,
+        };
+
+        Assert.Equal(1, await invoice_repo.Insert(deposit));
+
+        // the gift carries no receipt at all (Docs/53 §2.5)
+        var gift = new InvoiceEntity
+        {
+            Code = await invoice_repo.GenerateNewInvoiceCode(),
+            UserId = alpha_id,
+            Kind = InvoiceKind.Gift,
+            Title = "T2-gift",
+            TotalPrice = 100,
+            WalletDeduction = 0,
+            Payable = 100,
+            Status = InvoiceStatus.Completed,
+            ActorId = 999,
+        };
+
+        Assert.Equal(1, await invoice_repo.Insert(gift));
+
+        var deposit_row = await invoice_repo.GetByCode(deposit.Code);
+
+        Assert.NotNull(deposit_row);
+        Assert.Equal(InvoiceStatus.Completed, deposit_row.Status);
+        Assert.True(deposit_row.HasReceipt);
+        Assert.Equal(400, deposit_row.ReceiptAmount);
+        Assert.Null(deposit_row.ReceiptImage);
+        Assert.Equal(image, await invoice_repo.GetReceiptImage(deposit.Code));
+
+        var gift_row = await invoice_repo.GetByCode(gift.Code);
+
+        Assert.NotNull(gift_row);
+        Assert.Equal(InvoiceStatus.Completed, gift_row.Status);
+        Assert.False(gift_row.HasReceipt);
+        Assert.Null(gift_row.ReceiptAmount);
+
+        // the money-document queue lists the deposit through its evidence and
+        // the gift through its kind (Docs/51 §1.4)
+        var (rows, total) = await invoice_repo.Search(new ReceiptSearchFilter { Status = InvoiceStatus.Completed }, 1, 20);
+
+        Assert.Equal(2, total);
+        Assert.Contains(rows, r => r.Code == deposit.Code);
+        Assert.Contains(rows, r => r.Code == gift.Code);
+
+        // the receipt-amount equality CHECK backs the declared amount
+        var mismatch = new InvoiceEntity
+        {
+            Code = await invoice_repo.GenerateNewInvoiceCode(),
+            UserId = alpha_id,
+            Kind = InvoiceKind.BankDeposit,
+            Title = "T2-mismatch",
+            TotalPrice = 400,
+            WalletDeduction = 0,
+            Payable = 400,
+            Status = InvoiceStatus.Completed,
+            ReceiptAmount = 399,
+            ReceiptAt = DateTime.Now,
+            ReceiptText = "text",
+        };
+
+        await Assert.ThrowsAnyAsync<Exception>(() => invoice_repo.Insert(mismatch));
+    }
+
+    [Fact]
     public async Task CancelOpenInvoices_CancelsEveryOpenInvoice_LeavesVerifying()
     {
         using var scope = App.Services.CreateScope();

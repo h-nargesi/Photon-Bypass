@@ -32,5 +32,21 @@ public interface IBillingApplication
     /// </summary>
     Task<ApiResult> EditReceipt(int code, byte[]? image, string? file_name, string? content_type, string? text);
 
+    /// <summary>
+    /// Records a bank receipt the user gave the admin (Docs/51 §1.3,
+    /// Docs/53 §2.4): the evidence attaches to a new invoice of the target
+    /// payer that starts <see cref="InvoiceStatus.Completed"/> — the credit
+    /// counts at once, never the review queue, and the single-open-invoice
+    /// lock does not apply.
+    /// </summary>
+    Task<ApiResult> IssueBankDeposit(int amount, byte[]? image, string? file_name, string? content_type, string? text);
+
+    /// <summary>
+    /// Records a gift (Docs/51 §1.4, Docs/53 §2.5): ordinary credit on the
+    /// target payer, no receipt, starts <see cref="InvoiceStatus.Completed"/>
+    /// and is rejectable later like any approved credit.
+    /// </summary>
+    Task<ApiResult> IssueGift(int amount);
+
     Task<ApiResult> SettleWallet(int code);
 }
