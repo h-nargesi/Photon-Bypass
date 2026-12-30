@@ -79,7 +79,7 @@ describe('PaymentService', () => {
     const file = new File(['image-bytes'], 'receipt.jpg', { type: 'image/jpeg' });
 
     const result_promise = firstValueFrom(
-      service.registerReceipt(5, file, 'bank receipt 123'),
+      service.registerReceipt(5, 25_000, file, 'bank receipt 123'),
     );
     const request = http.expectOne(
       req => req.method === 'POST' && req.url === '/api/billing/register-receipt',
@@ -88,6 +88,7 @@ describe('PaymentService', () => {
     const body = request.request.body;
     expect(body).toBeInstanceOf(FormData);
     expect((body as FormData).get('code')).toBe('5');
+    expect((body as FormData).get('amount')).toBe('25000');
     expect(((body as FormData).get('file') as File).name).toBe('receipt.jpg');
     expect((body as FormData).get('text')).toBe('bank receipt 123');
 
@@ -96,7 +97,7 @@ describe('PaymentService', () => {
   });
 
   it('registerReceipt sends text-only forms without a file part', async () => {
-    const result_promise = firstValueFrom(service.registerReceipt(5, undefined, 'text only'));
+    const result_promise = firstValueFrom(service.registerReceipt(5, 25_000, undefined, 'text only'));
     const request = http.expectOne(
       req => req.method === 'POST' && req.url === '/api/billing/register-receipt',
     );

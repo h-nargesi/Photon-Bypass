@@ -74,15 +74,20 @@ describe('ReceiptsService (Docs/15 review phase)', () => {
     expect(result).toBeNull();
   });
 
-  it('approve and reject post the receipt code', () => {
+  it('posts the receipt code and requires a reason on both rejection paths', () => {
     service.approve(7).subscribe();
     const approve = http.expectOne(isCall('POST', '/api/billing/approve-receipt'));
     expect(approve.request.body).toEqual({ code: 7 });
     approve.flush({ code: 200 }, { status: 200, statusText: 'OK' });
 
-    service.reject(8).subscribe();
+    service.reject(8, 'Wrong reference').subscribe();
     const reject = http.expectOne(isCall('POST', '/api/billing/reject-receipt'));
-    expect(reject.request.body).toEqual({ code: 8 });
+    expect(reject.request.body).toEqual({ code: 8, reason: 'Wrong reference' });
     reject.flush({ code: 200 }, { status: 200, statusText: 'OK' });
+
+    service.rejectApproved(9, 'Credit reversed').subscribe();
+    const reversal = http.expectOne(isCall('POST', '/api/billing/reject-approved'));
+    expect(reversal.request.body).toEqual({ code: 9, reason: 'Credit reversed' });
+    reversal.flush({ code: 200 }, { status: 200, statusText: 'OK' });
   });
 });

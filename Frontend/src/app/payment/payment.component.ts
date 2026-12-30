@@ -19,6 +19,7 @@ import { PaymentInvoice } from '../@models';
 import { TranslationPipe, TranslationService, UserService } from '../@services';
 import { printMoney } from '../@services';
 import { PaymentService } from './payment-service';
+import { finalize } from 'rxjs';
 
 enum InvoiceStatus {
   Pending = 0,
@@ -26,6 +27,9 @@ enum InvoiceStatus {
   Failed = 2,
   Canceled = 3,
   Verifying = 4,
+  /// A delivered purchase waiting for its money (Docs/52 §3): the bill takes
+  /// the same card-to-card receipt a Pending invoice does.
+  Delivered = 6,
 }
 
 enum ReceiptMode {
@@ -92,11 +96,22 @@ export class PaymentComponent implements OnInit {
     return !!this.invoice?.allowWallet;
   }
 
+  /// A Pending invoice and a delivered bill both take card-to-card evidence
+  /// (Docs/51 §1.1, Docs/52 §3 rule 1): a delivered bill keeps its purchase —
+  /// only the credit arrives late.
   get can_register_receipt(): boolean {
     return (
       !!this.invoice &&
-      this.invoice.status === InvoiceStatus.Pending &&
+      (this.invoice.status === InvoiceStatus.Pending ||
+        this.invoice.status === InvoiceStatus.Delivered) &&
       this.invoice.payable > 0
+    );
+  }
+
+  /// A Verifying receipt may replace its evidence in place (Docs/51 §1.1).
+  get can_edit_receipt(): boolean {
+    return (
+      !!this.invoice && this.invoice.status === InvoiceStatus.Verifying && this.invoice.payable > 0
     );
   }
 
@@ -122,7 +137,18 @@ export class PaymentComponent implements OnInit {
   }
 
   registerReceipt() {
-    if (!this.invoice || this.busy) return;
+    if (this.can_register_receipt) this.saveReceipt(false);
+  }
+
+  /// Replaces the evidence of the Verifying receipt (Docs/51 §1.1): the
+  /// amount stays, the previous image or text is not kept.
+  editReceipt() {
+    if (this.can_edit_receipt) this.saveReceipt(true);
+  }
+
+  private saveReceipt(edit: boolean) {
+    const invoice = this.invoice;
+    if (!invoice || this.busy) return;
 
     const file =
       this.receipt_mode === ReceiptMode.File ? this.receipt_file : undefined;
@@ -135,16 +161,18 @@ export class PaymentComponent implements OnInit {
 
     this.busy = true;
 
-    this.service
-      .registerReceipt(this.invoice.code, file, text, this.target)
+    const request = edit
+      ? this.service.editReceipt(invoice.code, file, text, this.target)
+      : this.service.registerReceipt(invoice.code, invoice.payable, file, text, this.target);
+
+    request.pipe(finalize(() => (this.busy = false)))
       .subscribe({
         next: () => {
           this.receipt_file = undefined;
           this.receipt_text = '';
-          this.loadInvoice(this.invoice!.code);
+          this.loadInvoice(invoice.code);
         },
-        error: () => (this.busy = false),
-        complete: () => (this.busy = false),
+        error: () => {},
       });
   }
 
@@ -168,6 +196,9 @@ export class PaymentComponent implements OnInit {
         break;
       case InvoiceStatus.Verifying:
         key = 'payment.statuses.verifying';
+        break;
+      case InvoiceStatus.Delivered:
+        key = 'payment.statuses.delivered';
         break;
       default:
         key = 'payment.statuses.pending';

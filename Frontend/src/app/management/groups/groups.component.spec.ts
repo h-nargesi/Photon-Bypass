@@ -50,7 +50,7 @@ describe('GroupsComponent', () => {
       .toContain('گروه فقط برای ادمین است');
   });
 
-  it('saves a new group without a threshold', () => {
+  it('saves a new group with a zero threshold by default', () => {
     fixture.detectChanges();
     flushList();
 
@@ -60,10 +60,24 @@ describe('GroupsComponent', () => {
     component.save();
 
     const request = http.expectOne(req => req.method === 'POST' && req.url === '/api/user-group/save');
-    expect(request.request.body).toEqual({ code: 'partners', title: 'شرکا', threshold: null });
+    expect(request.request.body).toEqual({ code: 'partners', title: 'شرکا', threshold: 0 });
     request.flush({ code: 200 }, { status: 200, statusText: 'OK' });
     flushList();
     expect(component.visible).toBeFalse();
+  });
+
+  it('sends a numeric negative group threshold in Toman', () => {
+    fixture.detectChanges();
+    flushList();
+
+    component.openEdit(component.rows[0]);
+    component.threshold = -25_000;
+    component.save();
+
+    const request = http.expectOne({ method: 'POST', url: '/api/user-group/save' });
+    expect(request.request.body).toEqual({ id: 1, title: 'وب‌سایت', threshold: -25_000 });
+    request.flush({ code: 200 });
+    flushList();
   });
 
   it('asks before deleting a group and deletes it on the confirmation only', () => {

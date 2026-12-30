@@ -55,7 +55,7 @@
                     </div>
                 </div>
             </c-card-body>
-            @if (invoice && invoice.status === status.Pending && invoice.payable > 0) {
+            @if (invoice && (invoice.status === status.Pending || invoice.status === status.Delivered) && invoice.payable > 0) {
             <c-card-body>
                 <h6>{{ 'payment.methods.card-to-card' | translate }}</h6>
                 <div class="d-flex p-4 item-record col-header">
@@ -78,18 +78,33 @@
                 }
             </c-card-body>
             }
-            @if (invoice && invoice.status === status.Pending) {
+            @if (invoice && (can_settle_wallet || can_register_receipt || can_edit_receipt)) {
             <c-card-body>
                 <h6>{{ 'payment.methods.title' | translate }}</h6>
                 <div class="d-grid gap-2">
-                    @if (invoice.allowWallet) {
+                    @if (can_settle_wallet) {
                     <button cButton color="primary" type="button" [disabled]="busy" (click)="settleWallet()">
                         {{ 'payment.methods.wallet' | translate }}
                     </button>
                     }
-                    @if (invoice.payable > 0) {
+                    @if (can_register_receipt || can_edit_receipt) {
                     <div class="p-3 border rounded">
+                        @if (can_edit_receipt) {
+                        <h6>{{ 'payment.receipt.edit-title' | translate }}</h6>
+                        } @else {
                         <h6>{{ 'payment.receipt.title' | translate }}</h6>
+                        }
+                        @if (can_register_receipt) {
+                        <div class="mb-3">
+                            <label class="form-label" for="receiptAmount">{{ 'payment.receipt.amount' | translate }}</label>
+                            <div class="input-group">
+                                <input cFormControl id="receiptAmount" class="digits" type="text" readonly
+                                    [value]="showBalance(invoice.payable)" />
+                                <span class="input-group-text"> {{ 'payment.receipt.toman' | translate }}</span>
+                            </div>
+                            <div class="form-text">{{ 'payment.receipt.amount-note' | translate }}</div>
+                        </div>
+                        }
                         <c-button-group class="mb-3">
                             <input type="radio" class="btn-check" name="receiptMode" [value]="receipt_modes.File"
                                 id="receipt-mode-file" autocomplete="off" [(ngModel)]="receipt_mode" />
@@ -111,10 +126,17 @@
                         <textarea cFormControl rows="3" [(ngModel)]="receipt_text" [disabled]="busy"
                             [placeholder]="'payment.receipt.text-placeholder' | translate"></textarea>
                         }
+                        @if (can_edit_receipt) {
+                        <button cButton class="mt-3" color="success" type="button" [disabled]="busy"
+                            (click)="editReceipt()">
+                            {{ 'payment.receipt.replace' | translate }}
+                        </button>
+                        } @else {
                         <button cButton class="mt-3" color="success" type="button" [disabled]="busy"
                             (click)="registerReceipt()">
                             {{ 'payment.receipt.submit' | translate }}
                         </button>
+                        }
                     </div>
                     }
                 </div>

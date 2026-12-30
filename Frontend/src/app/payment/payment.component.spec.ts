@@ -99,10 +99,24 @@ describe('PaymentComponent', () => {
     expect(component.statusTitle()).toBe(translation.translate('payment.statuses.pending'));
   });
 
-  it('accepts no receipt once the invoice moved to Verifying', async () => {
+  it('allows replacing evidence on a Verifying invoice without resending the amount', async () => {
     const component = await openPayment('?invoice=5');
     flushInvoice({ ...pending_invoice, status: 4 } as PaymentInvoice);
     expect(component.can_register_receipt).toBeFalse();
+    expect(component.can_edit_receipt).toBeTrue();
+
+    component.receipt_mode = component.receipt_modes.Text;
+    component.receipt_text = ' replacement ';
+    component.editReceipt();
+
+    const request = http.expectOne({ method: 'POST', url: '/api/billing/edit-receipt' });
+    const body = request.request.body as FormData;
+    expect(body.get('code')).toBe('5');
+    expect(body.get('text')).toBe('replacement');
+    expect(body.has('amount')).toBeFalse();
+    request.flush({ code: 200, data: null });
+    flushInvoice({ ...pending_invoice, status: 4 } as PaymentInvoice);
+    expect(component.receipt_text).toBe('');
   });
 
   it('accepts no receipt when the payable is fully covered by the wallet', async () => {
@@ -149,6 +163,7 @@ describe('PaymentComponent', () => {
     );
     const body = request.request.body as FormData;
     expect(body.get('code')).toBe('5');
+    expect(body.get('amount')).toBe(pending_invoice.payable.toString());
     expect(body.get('text')).toBe('bank receipt 77');
     expect(body.get('file')).toBeNull();
 

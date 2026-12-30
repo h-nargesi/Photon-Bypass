@@ -2,6 +2,7 @@ import { ComponentFixture, TestBed } from '@angular/core/testing';
 import { SecurityContext } from '@angular/core';
 import { provideNoopAnimations } from '@angular/platform-browser/animations';
 import { DomSanitizer } from '@angular/platform-browser';
+import { provideRouter } from '@angular/router';
 import { of } from 'rxjs';
 import {
   BalanceStatus,
@@ -12,6 +13,7 @@ import {
 import { ResultStatus } from '../../@models';
 import { ReceiptsService } from './receipts.service';
 import { ReceiptsComponent } from './receipts.component';
+import { MessageService } from '../../@services';
 
 describe('ReceiptsComponent (Docs/15 review phase)', () => {
   let fixture: ComponentFixture<ReceiptsComponent>;
@@ -50,11 +52,16 @@ describe('ReceiptsComponent (Docs/15 review phase)', () => {
   });
 
   beforeEach(async () => {
-    service = jasmine.createSpyObj('ReceiptsService', ['receipts', 'image', 'approve', 'reject']);
+    service = jasmine.createSpyObj('ReceiptsService', ['receipts', 'image', 'approve', 'reject', 'rejectApproved']);
 
     await TestBed.configureTestingModule({
       imports: [ReceiptsComponent],
-      providers: [provideNoopAnimations(), { provide: ReceiptsService, useValue: service }],
+      providers: [
+        provideNoopAnimations(),
+        provideRouter([]),
+        { provide: ReceiptsService, useValue: service },
+        { provide: MessageService, useValue: jasmine.createSpyObj('MessageService', ['messageHandler']) },
+      ],
     }).compileComponents();
 
     sanitizer = TestBed.inject(DomSanitizer);
@@ -136,16 +143,21 @@ describe('ReceiptsComponent (Docs/15 review phase)', () => {
     service.reject.and.returnValue(of(ok('رسید رد شد.')) as never);
 
     component.openDetail(textRow);
-    component.review(true);
+    component.review();
 
     expect(service.approve).toHaveBeenCalledWith(textRow.code);
     expect(component.detail_visible).toBeFalse();
     expect(service.receipts.calls.count()).toBe(1);
 
     component.openDetail(textRow);
-    component.review(false);
+    component.startReject(false);
+    component.submitRejection();
+    expect(service.reject).not.toHaveBeenCalled();
 
-    expect(service.reject).toHaveBeenCalledWith(textRow.code);
+    component.reject_reason = ' Wrong receipt ';
+    component.submitRejection();
+
+    expect(service.reject).toHaveBeenCalledWith(textRow.code, 'Wrong receipt');
     expect(component.detail_visible).toBeFalse();
     expect(service.receipts.calls.count()).toBe(2);
   });
@@ -154,7 +166,9 @@ describe('ReceiptsComponent (Docs/15 review phase)', () => {
     service.reject.and.returnValue(of({ code: 400, status: () => ResultStatus.error, message: 'x' }) as never);
 
     component.openDetail(textRow);
-    component.review(false);
+    component.startReject(false);
+    component.reject_reason = 'Wrong receipt';
+    component.submitRejection();
 
     expect(component.detail_visible).toBeTrue();
     expect(service.receipts).not.toHaveBeenCalled();
@@ -166,8 +180,24 @@ describe('ReceiptsComponent (Docs/15 review phase)', () => {
 
     component.openDetail(textRow);
     component.busy = true;
-    component.review(true);
+    component.review();
 
     expect(service.approve).not.toHaveBeenCalled();
+  });
+
+  it('offers credit reversal for a completed gift and keeps its reason', () => {
+    service.receipts.and.returnValue(of(empty));
+    service.rejectApproved.and.returnValue(of(ok('ok')) as never);
+    component.openDetail({ ...textRow, kind: InvoiceKind.Gift, status: BalanceStatus.Completed });
+
+    expect(component.can_review).toBeFalse();
+    expect(component.can_reject_credit).toBeTrue();
+    component.startReject(true);
+    component.reject_reason = 'Credit reversed';
+    component.submitRejection();
+
+    expect(service.rejectApproved).toHaveBeenCalledWith(textRow.code, 'Credit reversed');
+    expect(service.reject).not.toHaveBeenCalled();
+    expect(component.detail_visible).toBeFalse();
   });
 });

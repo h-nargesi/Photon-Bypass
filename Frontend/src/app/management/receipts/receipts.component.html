@@ -44,7 +44,7 @@
                 {{ "management.receipts.columns.invoice" | translate }}
               </th>
               <td mat-cell *matCellDef="let row">
-                <c-badge [color]="row.kind === 2 ? 'info' : 'secondary'">{{ kindTitle(row) }}</c-badge>
+                <c-badge [color]="kindColor(row.kind)">{{ kindTitle(row) }}</c-badge>
                 @if (row.planNotDelivered) {
                   <c-badge color="warning" class="ms-1"
                     [cTooltip]="'management.receipts.plan-not-delivered' | translate">!</c-badge>
@@ -125,7 +125,7 @@
 
         <dt class="col-sm-4">{{ "management.receipts.columns.invoice" | translate }}</dt>
         <dd class="col-sm-8">
-          <c-badge [color]="detail.kind === 2 ? 'info' : 'secondary'">{{ kindTitle(detail) }}</c-badge>
+          <c-badge [color]="kindColor(detail.kind)">{{ kindTitle(detail) }}</c-badge>
           <small class="d-block text-body-secondary ltr">{{ detail.title }}</small>
           @if (detail.planNotDelivered) {
             <c-badge color="warning" class="mt-1">{{ "management.receipts.plan-not-delivered" | translate }}</c-badge>
@@ -163,16 +163,45 @@
     }
   </c-modal-body>
   <c-modal-footer>
-    <button cButton color="secondary" [disabled]="busy" (click)="closeDetail()">
-      {{ "management.modals.cancel" | translate }}
-    </button>
-    <button cButton color="danger" [disabled]="busy" (click)="review(false)">
-      <svg [cIcon]="icons.cilXCircle" class="me-1"></svg>
-      {{ "management.receipts.actions.reject" | translate }}
-    </button>
-    <button cButton color="success" [disabled]="busy" (click)="review(true)">
-      <svg [cIcon]="icons.cilCheckCircle" class="me-1"></svg>
-      {{ "management.receipts.actions.approve" | translate }}
-    </button>
+    @if (!reject_confirm) {
+      <button cButton color="secondary" [disabled]="busy" (click)="closeDetail()">
+        {{ "management.modals.cancel" | translate }}
+      </button>
+      @if (can_reject_credit) {
+        <button cButton color="danger" [disabled]="busy" (click)="startReject(true)">
+          <svg [cIcon]="icons.cilXCircle" class="me-1"></svg>
+          {{ "management.receipts.actions.reject-credit" | translate }}
+        </button>
+      }
+      @if (can_review && detail) {
+        <a cButton color="secondary" [disabled]="busy" [routerLink]="['/payment']"
+          [queryParams]="{ invoice: detail.code, target: detail.username }">
+          {{ "management.receipts.actions.edit" | translate }}
+        </a>
+        <button cButton color="danger" [disabled]="busy" (click)="startReject(false)">
+          <svg [cIcon]="icons.cilXCircle" class="me-1"></svg>
+          {{ "management.receipts.actions.reject" | translate }}
+        </button>
+        <button cButton color="success" [disabled]="busy" (click)="review()">
+          <svg [cIcon]="icons.cilCheckCircle" class="me-1"></svg>
+          {{ "management.receipts.actions.approve" | translate }}
+        </button>
+      }
+    } @else {
+      <div class="w-100">
+        <label cLabel for="rejectReason">{{ "management.receipts.modals.reject-reason" | translate }}</label>
+        <textarea cFormControl id="rejectReason" rows="3" maxlength="100" [(ngModel)]="reject_reason" [disabled]="busy"
+          [placeholder]="'management.receipts.modals.reject-reason-holder' | translate"></textarea>
+        <div class="d-flex justify-content-end gap-2 mt-3">
+          <button cButton color="secondary" [disabled]="busy" (click)="resetReject()">
+            {{ "management.modals.cancel" | translate }}
+          </button>
+          <button cButton color="danger" [disabled]="busy" (click)="submitRejection()">
+            <svg [cIcon]="icons.cilXCircle" class="me-1"></svg>
+            {{ "management.receipts.actions.confirm-reject" | translate }}
+          </button>
+        </div>
+      </div>
+    }
   </c-modal-footer>
 </c-modal>

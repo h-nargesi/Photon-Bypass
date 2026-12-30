@@ -1,9 +1,12 @@
 import { BalanceStatus } from './wallet-transaction';
 
-/// Invoice kind (backend `InvoiceKind`): 1 = top-up, 2 = plan purchase.
+/// Invoice kind (backend `InvoiceKind`): 1 = top-up, 2 = plan purchase,
+/// 3 = admin bank deposit, 4 = gift (Docs/51 §1.2–§1.4).
 export enum InvoiceKind {
   TopUp = 1,
   Plan = 2,
+  BankDeposit = 3,
+  Gift = 4,
 }
 
 /// Receipt queue filter (Docs/15 review phase, D8): the three review states

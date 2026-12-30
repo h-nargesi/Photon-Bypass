@@ -27,7 +27,7 @@
       </ng-container>
       <ng-container matColumnDef="threshold">
         <th mat-header-cell *matHeaderCellDef>{{ "management.groups.columns.threshold" | translate }}</th>
-        <td mat-cell *matCellDef="let row" class="digits">{{ row.threshold == null ? "—" : printMoney(row.threshold) }}</td>
+        <td mat-cell *matCellDef="let row" class="digits">{{ printMoney(row.threshold ?? 0) }}</td>
       </ng-container>
       <ng-container matColumnDef="actions">
         <th mat-header-cell *matHeaderCellDef></th>
@@ -66,8 +66,8 @@
     }
     <label class="form-label">{{ "management.groups.fields.title" | translate }}</label>
     <input cFormControl class="mb-3" [(ngModel)]="title" />
-    <label class="form-label">{{ "management.groups.fields.threshold" | translate }}</label>
-    <input cFormControl class="ltr" type="number" [(ngModel)]="threshold" />
+    <label class="form-label" for="groupThreshold">{{ "management.groups.fields.threshold" | translate }}</label>
+    <input cFormControl id="groupThreshold" class="ltr" type="number" max="0" step="1" [(ngModel)]="threshold" />
   </c-modal-body>
   <c-modal-footer>
     <button cButton color="secondary" (click)="visible = false">

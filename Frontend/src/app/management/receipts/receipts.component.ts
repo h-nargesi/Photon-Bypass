@@ -2,6 +2,7 @@ import { CommonModule } from '@angular/common';
 import { Component, OnDestroy, OnInit, ViewChild, inject } from '@angular/core';
 import { FormsModule } from '@angular/forms';
 import { DomSanitizer, SafeUrl } from '@angular/platform-browser';
+import { RouterLink } from '@angular/router';
 import {
   MatPaginator,
   MatPaginatorIntl,
@@ -18,6 +19,8 @@ import {
   CardComponent,
   CardHeaderComponent,
   ColComponent,
+  FormControlDirective,
+  FormLabelDirective,
   FormSelectDirective,
   InputGroupComponent,
   InputGroupTextDirective,
@@ -40,18 +43,27 @@ import {
   ReceiptRow,
   ResultStatus,
 } from '../../@models';
-import { TranslationPipe, TranslationService, printMoney } from '../../@services';
+import {
+  MessageService,
+  TranslationPipe,
+  TranslationService,
+  printMoney,
+} from '../../@services';
 import { PaginatorInt } from '../../history/paginator-int';
 import { ReceiptsService } from './receipts.service';
 
-/// Admin receipt review queue (Docs/15 review phase, D8): the card-to-card
-/// receipts with the stored image or text, approve and reject. Reject runs
-/// the debt cascade server-side — the response message carries the counts.
+/// Admin money-document review (Docs/15 review phase, amended Docs/51
+/// §1.5/§3): the card-to-card receipts and the Gift rows with their stored
+/// image or text; approve counts the credit, reject refuses the evidence with
+/// a mandatory reason, and rejecting a previously approved credit removes it
+/// from the balance and runs the debt cascade server-side — the response
+/// message carries the counts.
 @Component({
   selector: 'app-receipts',
   imports: [
     CommonModule,
     FormsModule,
+    RouterLink,
     RowComponent,
     ColComponent,
     CardComponent,
@@ -61,6 +73,8 @@ import { ReceiptsService } from './receipts.service';
     InputGroupTextDirective,
     IconDirective,
     FormSelectDirective,
+    FormControlDirective,
+    FormLabelDirective,
     ButtonDirective,
     BadgeComponent,
     CalloutComponent,
@@ -103,12 +117,19 @@ export class ReceiptsComponent implements OnInit, OnDestroy {
   detail_image_loading = false;
   busy = false;
 
+  /// The reason-entry mode of the detail footer (Docs/51 §1.5): every
+  /// rejection carries a mandatory reason kept in History.
+  reject_confirm = false;
+  reject_reason = '';
+  rejecting_credit = false;
+
   @ViewChild(MatPaginator) paginator?: MatPaginator;
 
   private readonly destroy$ = new Subject<void>();
   private readonly service = inject(ReceiptsService);
   private readonly sanitizer = inject(DomSanitizer);
   private readonly translation = inject(TranslationService);
+  private readonly messages = inject(MessageService);
   private image_url?: string;
 
   ngOnInit(): void {
@@ -171,9 +192,43 @@ export class ReceiptsComponent implements OnInit, OnDestroy {
   }
 
   kindTitle(row: ReceiptRow): string {
-    return this.translation.translate(
-      `management.receipts.kind.${row.kind === InvoiceKind.Plan ? 'plan' : 'topup'}`,
-    );
+    return this.kindTitleOf(row.kind);
+  }
+
+  kindColor(kind: InvoiceKind): string {
+    switch (kind) {
+      case InvoiceKind.Plan:
+        return 'info';
+      case InvoiceKind.BankDeposit:
+        return 'primary';
+      case InvoiceKind.Gift:
+        return 'success';
+      default:
+        return 'secondary';
+    }
+  }
+
+  private kindTitleOf(kind: InvoiceKind): string {
+    const key = kind === InvoiceKind.Plan
+      ? 'plan'
+      : kind === InvoiceKind.BankDeposit
+        ? 'bank-deposit'
+        : kind === InvoiceKind.Gift
+          ? 'gift'
+          : 'topup';
+    return this.translation.translate(`management.receipts.kind.${key}`);
+  }
+
+  /// Whether the detail row's review is still open (Docs/51 §3): approve and
+  /// reject apply; a reviewed row only allows the credit's rejection.
+  get can_review(): boolean {
+    return this.detail?.status === BalanceStatus.Verifying;
+  }
+
+  /// Whether the detail row carries a rejectable approved credit (Docs/51
+  /// §1.5): a receipt that was approved, a bank deposit or a gift.
+  get can_reject_credit(): boolean {
+    return this.detail?.status === BalanceStatus.Completed;
   }
 
   /// Opens a receipt: its details, the stored image (or the text) and the review actions.
@@ -183,6 +238,7 @@ export class ReceiptsComponent implements OnInit, OnDestroy {
     this.detail_image = undefined;
     this.detail_image_loading = row.hasImage;
     this.detail_visible = true;
+    this.resetReject();
 
     if (!row.hasImage) return;
 
@@ -203,15 +259,60 @@ export class ReceiptsComponent implements OnInit, OnDestroy {
   closeDetail(): void {
     this.detail_visible = false;
     this.revokeImage();
+    this.resetReject();
   }
 
-  review(approve: boolean): void {
+  /// Enters the reason-entry mode for a rejection (Docs/51 §1.5). The
+  /// `credit` variant rejects a previously approved credit and runs the debt
+  /// cascade server-side.
+  startReject(credit: boolean): void {
+    if (this.busy || !(credit ? this.can_reject_credit : this.can_review)) return;
+
+    this.reject_confirm = true;
+    this.rejecting_credit = credit;
+  }
+
+  resetReject(): void {
+    this.reject_confirm = false;
+    this.reject_reason = '';
+    this.rejecting_credit = false;
+  }
+
+  review(): void {
     const row = this.detail;
-    if (!row || this.busy) return;
+    if (!row || this.busy || !this.can_review) return;
 
     this.busy = true;
 
-    const call = approve ? this.service.approve(row.code) : this.service.reject(row.code);
+    this.service.approve(row.code).subscribe((result) => {
+      this.busy = false;
+      if (result.status() !== ResultStatus.success) return;
+
+      this.closeDetail();
+      this.load();
+    });
+  }
+
+  submitRejection(): void {
+    const row = this.detail;
+    if (!row || this.busy || !this.reject_confirm) return;
+
+    const reason = this.reject_reason.trim();
+
+    if (!reason) {
+      this.messages.messageHandler(
+        ResultStatus.error,
+        this.translation.translate('management.receipts.title'),
+        this.translation.translate('management.receipts.messages.reason-required'),
+      );
+      return;
+    }
+
+    this.busy = true;
+
+    const call = this.rejecting_credit
+      ? this.service.rejectApproved(row.code, reason)
+      : this.service.reject(row.code, reason);
 
     call.subscribe((result) => {
       this.busy = false;

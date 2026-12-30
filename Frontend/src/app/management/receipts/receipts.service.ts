@@ -28,7 +28,14 @@ export class ReceiptsService extends ApiBaseService {
     return this.job(`${BILLING_API_URL}/approve-receipt`, { code });
   }
 
-  reject(code: number): Observable<ApiResult> {
-    return this.job(`${BILLING_API_URL}/reject-receipt`, { code });
+  /// Rejects a receipt awaiting review: the reason is mandatory (Docs/51 §1.5).
+  reject(code: number, reason: string): Observable<ApiResult> {
+    return this.job(`${BILLING_API_URL}/reject-receipt`, { code, reason });
+  }
+
+  /// Rejects a previously approved credit (Docs/51 §1.5): the credit leaves
+  /// the counted balance and the debt cascade follows.
+  rejectApproved(code: number, reason: string): Observable<ApiResult> {
+    return this.job(`${BILLING_API_URL}/reject-approved`, { code, reason });
   }
 }

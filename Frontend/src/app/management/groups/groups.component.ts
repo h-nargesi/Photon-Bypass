@@ -59,7 +59,7 @@ export class GroupsComponent implements OnInit {
   editing?: UserGroupRow;
   code = '';
   title = '';
-  threshold = '';
+  threshold: number | null = 0;
 
   /// the group the delete confirmation is about; the delete is sent on the
   /// modal's button only — the row button just asks
@@ -85,7 +85,7 @@ export class GroupsComponent implements OnInit {
     this.editing = undefined;
     this.code = '';
     this.title = '';
-    this.threshold = '';
+    this.threshold = 0;
     this.visible = true;
   }
 
@@ -93,7 +93,7 @@ export class GroupsComponent implements OnInit {
     this.editing = row;
     this.code = row.code;
     this.title = row.title;
-    this.threshold = row.threshold == null ? '' : String(row.threshold);
+    this.threshold = row.threshold ?? 0;
     this.visible = true;
   }
 
@@ -102,7 +102,7 @@ export class GroupsComponent implements OnInit {
 
     const model: SaveUserGroup = {
       title: this.title.trim(),
-      threshold: this.threshold.trim() === '' ? null : Number(this.threshold),
+      threshold: this.threshold ?? 0,
     };
     if (this.editing) model.id = this.editing.id;
     else model.code = this.code.trim();
