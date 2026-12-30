@@ -38,10 +38,13 @@ internal class UserGroupRepositoryMoq : Mock<IUserGroupRepository>, IUnitLevelSe
         Setup(x => x.GetThresholdOfUser(It.IsAny<int>()))
             .Returns<int>(user_id =>
             {
+                // the effective floor (Docs/51 §4): the personal override when
+                // set, otherwise the group threshold; NULL only when the user
+                // belongs to no group
                 var user = panel_users.Data.Values.FirstOrDefault(user => user.Id == user_id);
-                var threshold = Data.FirstOrDefault(group => group.Id == user?.GroupId)?.Threshold;
+                var group_threshold = Data.FirstOrDefault(group => group.Id == user?.GroupId)?.Threshold;
 
-                return Task.FromResult(threshold);
+                return Task.FromResult(user?.PersonalThreshold ?? group_threshold);
             });
 
         Setup(x => x.HasMember(It.IsAny<int>()))

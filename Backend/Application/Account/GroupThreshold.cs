@@ -3,13 +3,12 @@ using PhotonBypass.Domain.Account;
 namespace PhotonBypass.Application.Account;
 
 /// <summary>
-/// The wallet owner's effective group threshold (Docs/28, amended Docs/56 D4).
-/// The threshold is mandatory on every group, so a NULL answer means the user
-/// belongs to no group at all (the groupless admin): outside the sweep, with
-/// a purchase and debt floor of 0. The owner's panel status plays no part: a
-/// deactivated debtor keeps the floor of their group. The personal override
-/// (<c>PanelUser.PersonalThreshold</c>) joins this read with the phases that
-/// consume it (Docs/54 Phase 2).
+/// The wallet owner's effective floor (Docs/28, amended Docs/51 §4 and
+/// Docs/56 D4/D5): the personal override when one is set, otherwise the
+/// mandatory group threshold. A NULL answer means the user belongs to no
+/// group at all (the groupless admin): outside the sweep, with a purchase
+/// and debt floor of 0. The owner's panel status plays no part: a
+/// deactivated debtor keeps their floor.
 /// </summary>
 public interface IGroupThreshold
 {

@@ -17,9 +17,10 @@ public interface IUserGroupRepository : IEditableRepository<UserGroupEntity>
     Task<int> AssignMissingNonAdmins(int website_group_id);
 
     /// <summary>
-    /// Threshold of the user's group whatever their panel status: a deactivated
-    /// debtor keeps the floor of their group (Docs/28 D4). The threshold is
-    /// mandatory (Docs/56 D4), so NULL means the user belongs to no group.
+    /// The user's effective floor whatever their panel status: a deactivated
+    /// debtor keeps the floor of their group (Docs/28 D4). The personal
+    /// override wins over the group threshold (Docs/51 §4, Docs/56 D5); NULL
+    /// means the user belongs to no group.
     /// </summary>
     Task<int?> GetThresholdOfUser(int user_id);
 }

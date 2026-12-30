@@ -114,6 +114,45 @@ public class BillingP2Test : OutSourceLevelServiceInitializer
     }
 
     [Fact]
+    public async Task EffectiveThreshold_PersonalOverridesGroup()
+    {
+        using var scope = App.Services.CreateScope();
+        await scope.Register<LocalDatabaseInitializer>(TestPackage, this);
+
+        var provider = scope.ServiceProvider;
+        var groups = provider.GetRequiredService<IUserGroupRepository>();
+        var users = provider.GetRequiredService<IPanelUserRepository>();
+        var account_ids = await GetTestAccountIds(provider);
+
+        // the group floor −300 applies while no personal override is set
+        var website = await groups.GetByCode(UserGroupEntity.WebsiteCode);
+        website!.Threshold = -300;
+        await groups.Save(website);
+
+        var alpha = await users.GetUser("Alpha");
+        alpha!.GroupId = website.Id;
+        alpha.PersonalThreshold = null;
+        await users.Save(alpha);
+
+        Assert.Equal(-300, await groups.GetThresholdOfUser(account_ids["Alpha"]));
+
+        // a set personal override wins over the group floor (Docs/51 §4)
+        alpha.PersonalThreshold = -800;
+        await users.Save(alpha);
+
+        Assert.Equal(-800, await groups.GetThresholdOfUser(account_ids["Alpha"]));
+
+        // clearing the override falls back to the group floor
+        alpha.PersonalThreshold = null;
+        await users.Save(alpha);
+
+        Assert.Equal(-300, await groups.GetThresholdOfUser(account_ids["Alpha"]));
+
+        // a user with no group answers NULL (the groupless admin semantics)
+        Assert.Null(await groups.GetThresholdOfUser(account_ids["Beta"]));
+    }
+
+    [Fact]
     public async Task GetUserGroupSweep()
     {
         using var scope = App.Services.CreateScope();
