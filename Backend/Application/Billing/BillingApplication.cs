@@ -19,7 +19,6 @@ namespace PhotonBypass.Application.Billing;
 class BillingApplication(
     IWalletRepository wallet_repo,
     IInvoiceRepository invoice_repo,
-    Lazy<IRenewalRepository> renewal_repo,
     Lazy<IHistoryRepository> history_repo,
     Lazy<IPlanApplication> plan_app,
     Lazy<IWalletThresholdService> wallet_threshold_srv,
@@ -40,7 +39,6 @@ class BillingApplication(
 
     private IWalletRepository WalletRepo { get; } = wallet_repo;
     private IInvoiceRepository InvoiceRepo { get; } = invoice_repo;
-    private Lazy<IRenewalRepository> RenewalRepo { get; } = renewal_repo;
     private Lazy<IHistoryRepository> HistoryRepo { get; } = history_repo;
     private Lazy<IPlanApplication> PlanApp { get; } = plan_app;
     private Lazy<IWalletThresholdService> WalletThresholdSrv { get; } = wallet_threshold_srv;
@@ -271,20 +269,10 @@ class BillingApplication(
         Log.Information("Receipt registered: user-id={0}, code={1}, has-image={2}, amount={3}",
             invoice.UserId, invoice.Code, has_image, invoice.Payable);
 
-        await SettlementGate.RunExclusively(invoice.UserId, async () =>
-        {
-            try
-            {
-                if (invoice.Kind == InvoiceKind.Plan)
-                {
-                    await RunRenewalAfterReceipt(invoice, credit);
-                }
-            }
-            finally
-            {
-                await WalletThresholdSrv.Value.Evaluate(invoice.UserId);
-            }
-        });
+        // Docs/52 §3 rule 1: a submitted receipt is evidence awaiting review —
+        // zero money effect (the Verifying credit never counts) and the
+        // purchase is never run at submission; approval settles it. No money
+        // changed, so there is no threshold evaluation here either.
 
         await HistoryRepo.Value.Save(JobContext.Value.Username, new HistoryEntity
         {
@@ -387,37 +375,6 @@ class BillingApplication(
         });
 
         return ApiResult.Success("فاکتور از کیف پول تسویه شد.");
-    }
-
-    private async Task RunRenewalAfterReceipt(InvoiceEntity invoice, WalletEntity credit)
-    {
-        if (credit.Id > 0 && await RenewalRepo.Value.GetByWalletCredit(credit.Id) != null)
-        {
-            Log.Information("Skip already executed renewal after receipt: code={0}, wallet-id={1}",
-                invoice.Code, credit.Id);
-
-            return;
-        }
-
-        try
-        {
-            var renewal_result = await PlanApp.Value.SettlePurchase(invoice.UserId, credit.Id, invoice.Action!, invoice.Code);
-
-            if (renewal_result.Code / 100 != 2)
-            {
-                throw new UserException("فعال‌سازی پلن پس از ثبت رسید ناموفق بود.",
-                    $"Renewal after receipt was unsuccessful: code={invoice.Code}, result-code={renewal_result.Code}");
-            }
-        }
-        catch (Exception e)
-        {
-            Log.Error(e, "Renewal after receipt registration failed: user-id={0}, code={1}, wallet-id={2}",
-                invoice.UserId, invoice.Code, credit.Id);
-
-            throw new UserException(
-                "رسید شما ثبت شد، اما فعال‌سازی پلن با خطا مواجه شد. اعتبار شما در کیف پول حفظ شده است؛ با صدور فاکتور جدید یا تماس با پشتیبانی ادامه دهید.",
-                $"Renewal failed after receipt: code={invoice.Code}");
-        }
     }
 
     private async Task RevertToPending(int code)

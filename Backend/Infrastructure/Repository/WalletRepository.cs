@@ -9,20 +9,17 @@ namespace PhotonBypass.Infra.Repository;
 class WalletRepository(LocalDbContext context) : EditableRepository<WalletEntity>(context), IWalletRepository
 {
     /// <summary>
-    /// Counted-row rule (Docs/15 review phase, note 4): Completed and Rejected
-    /// rows always count — rejecting a purchase does not return money (D1) —
-    /// and a Verifying row counts only while its user has no rejected
-    /// purchase: once one exists, every unreviewed receipt waits for the
-    /// admin (D7).
+    /// Counted-row rule (Docs/52 §0): only <see cref="BalanceStatus.Completed"/>
+    /// and <see cref="BalanceStatus.Rejected"/> rows count — rejecting a
+    /// purchase does not return money (Docs/15 D1) — and a
+    /// <see cref="BalanceStatus.Verifying"/> receipt never counts: submitting
+    /// evidence has zero financial effect until the admin approves it. The
+    /// strict balance of the old rule is now the only balance (S == B).
     /// </summary>
     private const string RowAlias = "w";
 
     private static readonly string CountedRowSql = $"""
-                                                   ({RowAlias}.{nameof(WalletEntity.Status)} in ({(sbyte)BalanceStatus.Completed}, {(sbyte)BalanceStatus.Rejected})
-                                                    or ({RowAlias}.{nameof(WalletEntity.Status)} = {(sbyte)BalanceStatus.Verifying} and @include_verifying = 1
-                                                        and not exists (select 1 from {TableName} r
-                                                                        where r.{nameof(WalletEntity.UserId)} = {RowAlias}.{nameof(WalletEntity.UserId)}
-                                                                          and r.{nameof(WalletEntity.Status)} = {(sbyte)BalanceStatus.Rejected})))
+                                                   ({RowAlias}.{nameof(WalletEntity.Status)} in ({(sbyte)BalanceStatus.Completed}, {(sbyte)BalanceStatus.Rejected}))
                                                    """;
 
     public async Task<List<WalletEntity>> GetTransactions(int user_id)
@@ -100,27 +97,27 @@ class WalletRepository(LocalDbContext context) : EditableRepository<WalletEntity
         // flagged when their counted balance is below the group floor. Users
         // with no wallet rows count as balance 0.
         var sql = $"""
-                   select u.{nameof(PanelUserEntity.Id)} as {nameof(GroupSweepRow.UserId)}
-                        , cast(case when isnull(b.Balance, 0) < g.{nameof(UserGroupEntity.Threshold)} then 1 else 0 end as bit) as {nameof(GroupSweepRow.Below)}
-                   from {PanelUserRepository.TableName} u
-                   inner join {UserGroupRepository.TableName} g on g.{nameof(UserGroupEntity.Id)} = u.{nameof(PanelUserEntity.GroupId)}
-                   left join (
-                       select {RowAlias}.{nameof(WalletEntity.UserId)},
-                              sum({RowAlias}.{nameof(WalletEntity.Amount)} * {RowAlias}.{nameof(WalletEntity.Direction)}) as Balance
-                       from {TableName} {RowAlias}
-                       inner join {PanelUserRepository.TableName} pu on pu.{nameof(PanelUserEntity.Id)} = {RowAlias}.{nameof(WalletEntity.UserId)}
-                       inner join {UserGroupRepository.TableName} pg on pg.{nameof(UserGroupEntity.Id)} = pu.{nameof(PanelUserEntity.GroupId)}
-                       where {CountedRowSql}
-                       group by {RowAlias}.{nameof(WalletEntity.UserId)}
-                   ) b on b.{nameof(WalletEntity.UserId)} = u.{nameof(PanelUserEntity.Id)}
-                   """;
+                    select u.{nameof(PanelUserEntity.Id)} as {nameof(GroupSweepRow.UserId)}
+                         , cast(case when isnull(b.Balance, 0) < g.{nameof(UserGroupEntity.Threshold)} then 1 else 0 end as bit) as {nameof(GroupSweepRow.Below)}
+                    from {PanelUserRepository.TableName} u
+                    inner join {UserGroupRepository.TableName} g on g.{nameof(UserGroupEntity.Id)} = u.{nameof(PanelUserEntity.GroupId)}
+                    left join (
+                        select {RowAlias}.{nameof(WalletEntity.UserId)},
+                               sum({RowAlias}.{nameof(WalletEntity.Amount)} * {RowAlias}.{nameof(WalletEntity.Direction)}) as Balance
+                        from {TableName} {RowAlias}
+                        inner join {PanelUserRepository.TableName} pu on pu.{nameof(PanelUserEntity.Id)} = {RowAlias}.{nameof(WalletEntity.UserId)}
+                        inner join {UserGroupRepository.TableName} pg on pg.{nameof(UserGroupEntity.Id)} = pu.{nameof(PanelUserEntity.GroupId)}
+                        where {CountedRowSql}
+                        group by {RowAlias}.{nameof(WalletEntity.UserId)}
+                    ) b on b.{nameof(WalletEntity.UserId)} = u.{nameof(PanelUserEntity.Id)}
+                    """;
 
-        var rows = await QueryAsync<GroupSweepRow>(sql, new { include_verifying = 1 });
+        var rows = await QueryAsync<GroupSweepRow>(sql);
 
         return [.. rows];
     }
 
-    public Task<int> GetBalance(int user_id, bool include_verifying = true)
+    public Task<int> GetBalance(int user_id)
     {
         var sql = $"""
                    select isnull(sum({RowAlias}.{nameof(WalletEntity.Amount)} * {RowAlias}.{nameof(WalletEntity.Direction)}), 0) as Balance
@@ -129,7 +126,7 @@ class WalletRepository(LocalDbContext context) : EditableRepository<WalletEntity
                      and {CountedRowSql}
                    """;
 
-        return ExecuteScalarAsync<int>(sql, new { user_id, include_verifying = include_verifying ? 1 : 0 });
+        return ExecuteScalarAsync<int>(sql, new { user_id });
     }
 
     public async Task<Dictionary<int, int>> GetBalances(IEnumerable<int> user_ids)
@@ -142,14 +139,14 @@ class WalletRepository(LocalDbContext context) : EditableRepository<WalletEntity
         }
 
         var sql = $"""
-                   select {RowAlias}.{nameof(WalletEntity.UserId)}, sum({RowAlias}.{nameof(WalletEntity.Amount)} * {RowAlias}.{nameof(WalletEntity.Direction)}) as Balance
-                   from {TableName} {RowAlias}
-                   where {RowAlias}.{nameof(WalletEntity.UserId)} in @user_ids
-                     and {CountedRowSql}
-                   group by {RowAlias}.{nameof(WalletEntity.UserId)}
-                   """;
+                    select {RowAlias}.{nameof(WalletEntity.UserId)}, sum({RowAlias}.{nameof(WalletEntity.Amount)} * {RowAlias}.{nameof(WalletEntity.Direction)}) as Balance
+                    from {TableName} {RowAlias}
+                    where {RowAlias}.{nameof(WalletEntity.UserId)} in @user_ids
+                      and {CountedRowSql}
+                    group by {RowAlias}.{nameof(WalletEntity.UserId)}
+                    """;
 
-        var result = await QueryAsync(sql, new { user_ids = id_list, include_verifying = 1 });
+        var result = await QueryAsync(sql, new { user_ids = id_list });
 
         return result.ToDictionary(k => (int)k.UserId, v => (int)v.Balance);
     }

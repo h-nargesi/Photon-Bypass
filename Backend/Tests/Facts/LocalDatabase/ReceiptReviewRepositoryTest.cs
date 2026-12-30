@@ -97,34 +97,35 @@ public class ReceiptReviewRepositoryTest : OutSourceLevelServiceInitializer
 
         // no receipt, no rejection: every Completed row counts, nothing else
         Assert.Equal(-1_000, await wallet_repo.GetBalance(seed.UserId));
-        Assert.Equal(-1_000, await wallet_repo.GetBalance(seed.UserId, include_verifying: false));
 
-        // a Verifying receipt counts while the user has no rejected purchase
+        // a Verifying receipt never counts (Docs/52 §0): submitting evidence
+        // has zero financial effect until the admin approves it
         await AddCreditAsync(provider, seed.UserId, 700, BalanceStatus.Verifying);
 
-        Assert.Equal(-300, await wallet_repo.GetBalance(seed.UserId));
-        Assert.Equal(-1_000, await wallet_repo.GetBalance(seed.UserId, include_verifying: false));
+        Assert.Equal(-1_000, await wallet_repo.GetBalance(seed.UserId));
 
-        // note 4: the newest purchase rejected → the Verifying 700 stops
-        // counting; the rejected debit itself stays counted (D1)
+        // note 4 of the old rule is gone: even with no rejected purchase the
+        // Verifying 700 stays outside the counted set; a rejected debit row
+        // itself stays counted (D1)
         var revoked = await wallet_repo.SetRowsStatus([seed.DebitB.Id], BalanceStatus.Completed, BalanceStatus.Rejected);
 
         Assert.Equal(1, revoked);
         Assert.Equal(-1_000, await wallet_repo.GetBalance(seed.UserId));
-        Assert.Equal(-1_000, await wallet_repo.GetBalance(seed.UserId, include_verifying: false));
 
         // the CAS never touches a row outside its from-status
         Assert.Equal(0, await wallet_repo.SetRowsStatus([seed.DebitB.Id], BalanceStatus.Completed, BalanceStatus.Rejected));
         Assert.Equal(1, await wallet_repo.SetRowsStatus([seed.DebitA1.Id, seed.DebitB.Id], BalanceStatus.Rejected, BalanceStatus.Completed));
         Assert.Equal(BalanceStatus.Completed, (await wallet_repo.GetTransactions(seed.UserId)).Single(w => w.Id == seed.DebitB.Id).Status);
         Assert.Equal(BalanceStatus.Completed, (await wallet_repo.GetTransactions(seed.UserId)).Single(w => w.Id == seed.DebitA1.Id).Status);
-        Assert.Equal(-300, await wallet_repo.GetBalance(seed.UserId));
+        Assert.Equal(-1_000, await wallet_repo.GetBalance(seed.UserId));
 
         // the per-invoice move is bound to the credit direction and its from-status
         var verifying_invoice = await InsertReceiptInvoiceAsync(provider, seed.UserId, 200);
         var verifying_row = await AddCreditAsync(provider, seed.UserId, 200, BalanceStatus.Verifying);
         verifying_row.InvoiceCode = verifying_invoice.Code;
         await wallet_repo.Save(verifying_row);
+
+        Assert.Equal(-1_000, await wallet_repo.GetBalance(seed.UserId));
 
         Assert.Equal(1, await wallet_repo.SetInvoiceRowsStatus(verifying_invoice.Code, BalanceDirection.Credit,
             BalanceStatus.Verifying, BalanceStatus.Completed));
@@ -135,8 +136,9 @@ public class ReceiptReviewRepositoryTest : OutSourceLevelServiceInitializer
         Assert.Equal(BalanceStatus.Completed, (await wallet_repo.GetTransactions(seed.UserId)).Single(w => w.Id == verifying_row.Id).Status);
         Assert.Equal(BalanceStatus.Completed, (await wallet_repo.GetTransactions(seed.UserId)).Single(w => w.Id == seed.DebitA1.Id).Status);
 
-        // −1000 spent + 700 + 200: no rejected purchase is left, both credits count
-        Assert.Equal(-100, await wallet_repo.GetBalance(seed.UserId));
+        // −1000 spent + 700 (still Verifying) + 200 (now Completed): only the
+        // approved 200 entered the counted set
+        Assert.Equal(-800, await wallet_repo.GetBalance(seed.UserId));
     }
 
     [Fact]
@@ -153,18 +155,19 @@ public class ReceiptReviewRepositoryTest : OutSourceLevelServiceInitializer
         var admin_id = await provider.GetRequiredService<IPanelUserRepository>().GetActiveUserId("admin");
         Assert.NotNull(admin_id);
 
-        // admin: one Verifying credit, nothing else → it counts
+        // admin: one Verifying credit, nothing else → it never counts, so the
+        // admin stays absent from the counted-balance map
         await AddCreditAsync(provider, admin_id!.Value, 400, BalanceStatus.Verifying);
 
-        // payer: one Verifying credit and one rejected purchase → the credit stops counting
+        // payer: one Verifying credit and one rejected purchase → the credit
+        // never counted, the rejected debit row stays counted (D1)
         await AddCreditAsync(provider, seed.UserId, 700, BalanceStatus.Verifying);
         await wallet_repo.SetRowsStatus([seed.DebitB.Id], BalanceStatus.Completed, BalanceStatus.Rejected);
 
         var balances = await wallet_repo.GetBalances([seed.UserId, admin_id.Value, 999_999]);
 
-        Assert.Equal(2, balances.Count);
+        Assert.Single(balances);
         Assert.Equal(-1_000, balances[seed.UserId]);
-        Assert.Equal(400, balances[admin_id.Value]);
 
         // threshold −1000: a manual debit takes the payer to −1500 (below), the admin (400) is not
         await wallet_repo.Save(new WalletEntity

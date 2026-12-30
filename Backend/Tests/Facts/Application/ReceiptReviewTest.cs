@@ -300,7 +300,6 @@ public class ReceiptReviewTest : UnitLevelServiceInitializer
 
         // the rejection returns nothing (D1): 1000 spent, 300 paid, 700 never arrived
         Assert.Equal(-700, await wallet_repo.GetBalance(PayerId));
-        Assert.Equal(-700, await wallet_repo.GetBalance(PayerId, include_verifying: false));
 
         Assert.Equal(InvoiceStatus.Failed, (await invoice_repo.GetByCode(code))!.Status);
         Assert.Equal(EventType.Warning, Assert.Single(history_moq.Data, h => h.Description == "رسید رد شد.").Type);
@@ -378,9 +377,8 @@ public class ReceiptReviewTest : UnitLevelServiceInitializer
         Assert.Equal(InvoiceStatus.Verifying, (await invoice_repo.GetByCode(other_code))!.Status);
         Assert.Equal(BalanceStatus.Verifying, ReceiptCreditRow(provider, other_code).Status);
 
-        // note 4: the other Verifying receipt stops counting while a rejected purchase exists
+        // Docs/52 §0: the other Verifying receipt never counts
         Assert.Equal(-500, await wallet_repo.GetBalance(PayerId));
-        Assert.Equal(-500, await wallet_repo.GetBalance(PayerId, include_verifying: false));
     }
 
     [Fact]
@@ -606,12 +604,11 @@ public class ReceiptReviewTest : UnitLevelServiceInitializer
 
         await review.Approve(approved_code);
 
-        // the approved 500 restores the purchase (strict −300 + 500 ≥ 0) and,
-        // with the last rejected purchase gone, the Verifying 200 counts again
+        // the approved 500 restores the purchase (strict −300 + 500 ≥ 0); the
+        // other Verifying 200 stays outside the counted set (Docs/52 §0)
         Assert.Equal(BalanceStatus.Completed, WalletRow(provider, 9001).Status);
         Assert.Equal(VpnAccountStatus.Active, AccountStatus(provider, PayerId));
-        Assert.Equal(200, await wallet_repo.GetBalance(PayerId, include_verifying: false));
-        Assert.Equal(400, await wallet_repo.GetBalance(PayerId));
+        Assert.Equal(200, await wallet_repo.GetBalance(PayerId));
         Assert.Equal(BalanceStatus.Verifying, ReceiptCreditRow(provider, other_code).Status);
     }
 
@@ -989,8 +986,8 @@ public class ReceiptReviewTest : UnitLevelServiceInitializer
         {
             Assert.Equal(InvoiceStatus.Verifying, row.Status);
             Assert.Equal("User10", row.Username);
-            // the two unreviewed receipts count: no rejected purchase exists
-            Assert.Equal(1_100, row.Balance);
+            // the unreviewed receipts never count (Docs/52 §0)
+            Assert.Equal(0, row.Balance);
         });
 
         var with_image = verifying.Items[0];
@@ -1025,7 +1022,7 @@ public class ReceiptReviewTest : UnitLevelServiceInitializer
 
         // the rejection returns nothing: the 700 never counted
         Assert.Null(await invoice_repo.GetReceiptImage(text_code));
-        Assert.Equal(1_100, await wallet_repo.GetBalance(PayerId));
+        Assert.Equal(0, await wallet_repo.GetBalance(PayerId));
     }
 
     [Fact]

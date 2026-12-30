@@ -70,8 +70,8 @@ public class UserManagementApplicationTest : UnitLevelServiceInitializer
 
         account_moq.Data["User99"].Type = PanelUserType.Admin;
 
-        // User6: a completed credit and an unreviewed one both count while the
-        // user has no rejected purchase (Docs/15 note 4)
+        // User6: the completed credit counts, the unreviewed one never does
+        // (Docs/52 §0)
         wallet_moq.Data[6] =
         [
             new WalletEntity { Id = 8, UserId = 6, Amount = 800, Direction = BalanceDirection.Credit, Status = BalanceStatus.Completed, Description = "test" },
@@ -82,10 +82,10 @@ public class UserManagementApplicationTest : UnitLevelServiceInitializer
 
         var admin_row = (await application.GetList(null, 1)).Data!.Items.Single(row => row.Username == "User6");
 
-        admin_row.Balance.Should().Be(WalletRepositoryMoq.CountedBalance(wallet_moq.Data[6], true));
-        admin_row.Balance.Should().Be(2400);
+        admin_row.Balance.Should().Be(WalletRepositoryMoq.CountedBalance(wallet_moq.Data[6]));
+        admin_row.Balance.Should().Be(800);
 
-        // a rejected purchase (still counted) drops the unreviewed credit out
+        // a rejected purchase stays counted; the unreviewed credit still never does
         wallet_moq.Data[6].Add(new WalletEntity
         {
             Id = 11, UserId = 6, Amount = 100, Direction = BalanceDirection.Debit, Status = BalanceStatus.Rejected, Description = "test",
@@ -93,7 +93,7 @@ public class UserManagementApplicationTest : UnitLevelServiceInitializer
 
         var after_rejection = (await application.GetList(null, 1)).Data!.Items.Single(row => row.Username == "User6");
 
-        after_rejection.Balance.Should().Be(WalletRepositoryMoq.CountedBalance(wallet_moq.Data[6], true));
+        after_rejection.Balance.Should().Be(WalletRepositoryMoq.CountedBalance(wallet_moq.Data[6]));
         after_rejection.Balance.Should().Be(700);
 
         // a manager never gets a balance — the grouped read is not even issued

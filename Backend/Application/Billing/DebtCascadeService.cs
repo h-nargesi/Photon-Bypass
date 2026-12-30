@@ -189,15 +189,17 @@ class DebtCascadeService(
     }
 
     /// <summary>
-    /// A = max(0, T − strict balance) of the payer (Docs/15 note 2). T is the
-    /// floor of the payer's own group whatever their panel status: reading it
-    /// through the active-user lookup made a deactivated debtor over-rejected.
+    /// A = max(0, T − counted balance) of the payer (Docs/15 note 2, amended
+    /// Docs/52 §0). T is the effective floor of the payer whatever their
+    /// panel status: reading it through the active-user lookup made a
+    /// deactivated debtor over-rejected. A Verifying receipt never counted,
+    /// so rejecting unreviewed evidence cannot move the shortfall.
     /// </summary>
     private async Task<int> Shortfall(int user_id)
     {
         var floor = await GroupThreshold.PurchaseFloor(user_id);
 
-        return Math.Max(0, floor - await WalletRepo.GetBalance(user_id, include_verifying: false));
+        return Math.Max(0, floor - await WalletRepo.GetBalance(user_id));
     }
 
     private async Task MoveAccounts(List<PurchaseDebitRow> purchases, VpnAccountStatus from, VpnAccountStatus to)

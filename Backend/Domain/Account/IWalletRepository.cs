@@ -26,15 +26,14 @@ public interface IWalletRepository : IEditableRepository<WalletEntity>
     Task<List<GroupSweepRow>> GetUserGroupSweep();
 
     /// <summary>
-    /// Counted balance of one user (Docs/15 review phase, note 4): Completed
-    /// and Rejected rows always count; Verifying rows count while
-    /// <paramref name="include_verifying"/> is set and the user has no
-    /// rejected purchase. The strict balance (<c>false</c>) is what the debt
-    /// cascade computes its shortfall on.
+    /// The counted balance of one user (Docs/52 §0): Completed and Rejected
+    /// rows count, a Verifying receipt never does — evidence has zero
+    /// financial effect until approval. The old strict balance is now the
+    /// only balance (S == B).
     /// </summary>
-    Task<int> GetBalance(int user_id, bool include_verifying = true);
+    Task<int> GetBalance(int user_id);
 
-    /// <summary>Counted balance per user (the <c>include_verifying</c> rule); users without rows are absent.</summary>
+    /// <summary>Counted balance per user (the same rule); users without rows are absent.</summary>
     Task<Dictionary<int, int>> GetBalances(IEnumerable<int> user_ids);
 
     /// <summary>CAS: moves every wallet row of one invoice in a direction from one status to another; returns the affected count.</summary>

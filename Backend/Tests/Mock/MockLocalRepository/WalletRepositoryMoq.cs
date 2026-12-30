@@ -94,23 +94,23 @@ internal class WalletRepositoryMoq : Mock<IWalletRepository>, IUnitLevelService
                         var threshold = thresholds[user.GroupId!.Value];
                         var rows = Data.TryGetValue(user.Id, out var found) ? found : [];
 
-                        return new GroupSweepRow { UserId = user.Id, Below = CountedBalance(rows, true) < threshold };
+                        return new GroupSweepRow { UserId = user.Id, Below = CountedBalance(rows) < threshold };
                     })
                     .ToList();
 
                 return Task.FromResult(result);
             });
 
-        Setup(x => x.GetBalance(It.IsAny<int>(), It.IsAny<bool>()))
-            .Returns<int, bool>((user_id, include_verifying) =>
-                Task.FromResult(Data.TryGetValue(user_id, out var list) ? CountedBalance(list, include_verifying) : 0));
+        Setup(x => x.GetBalance(It.IsAny<int>()))
+            .Returns<int>(user_id =>
+                Task.FromResult(Data.TryGetValue(user_id, out var list) ? CountedBalance(list) : 0));
 
         Setup(x => x.GetBalances(It.IsAny<IEnumerable<int>>()))
             .Returns<IEnumerable<int>>(user_ids =>
             {
                 var result = user_ids.Distinct()
                     .Where(Data.ContainsKey)
-                    .ToDictionary(user_id => user_id, user_id => CountedBalance(Data[user_id], true));
+                    .ToDictionary(user_id => user_id, user_id => CountedBalance(Data[user_id]));
 
                 return Task.FromResult(result);
             });
@@ -161,13 +161,10 @@ internal class WalletRepositoryMoq : Mock<IWalletRepository>, IUnitLevelService
         Setup(x => x.DbContext).Returns(db_context);
     }
 
-    /// <summary>Mirror of <c>WalletRepository.CountedRowSql</c> (Docs/15 note 4).</summary>
-    public static int CountedBalance(List<WalletEntity> rows, bool include_verifying)
+    /// <summary>Mirror of <c>WalletRepository.CountedRowSql</c> (Docs/52 §0): a Verifying receipt never counts.</summary>
+    public static int CountedBalance(List<WalletEntity> rows)
     {
-        var has_rejected = rows.Any(w => w.Status == BalanceStatus.Rejected);
-
-        return rows.Where(w => w.Status is BalanceStatus.Completed or BalanceStatus.Rejected
-                                      || (w.Status == BalanceStatus.Verifying && include_verifying && !has_rejected))
+        return rows.Where(w => w.Status is BalanceStatus.Completed or BalanceStatus.Rejected)
             .Sum(w => w.Amount * (int)w.Direction);
     }
 

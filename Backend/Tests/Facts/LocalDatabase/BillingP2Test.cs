@@ -91,7 +91,7 @@ public class BillingP2Test : OutSourceLevelServiceInitializer
     }
 
     [Fact]
-    public async Task GetBalance_IncludesVerifying()
+    public async Task GetBalance_NeverCountsVerifying()
     {
         using var scope = App.Services.CreateScope();
         await scope.Register<LocalDatabaseInitializer>(TestPackage, this);
@@ -99,11 +99,18 @@ public class BillingP2Test : OutSourceLevelServiceInitializer
         var wallet_repo = scope.ServiceProvider.GetRequiredService<IWalletRepository>();
         var account_ids = await GetTestAccountIds(scope.ServiceProvider);
 
+        // Docs/52 §0: a Verifying receipt has zero effect on the balance —
+        // the seed's unreviewed 500 credit stays outside the counted set
         var alpha_balance = await wallet_repo.GetBalance(account_ids["Alpha"]);
         var beta_balance = await wallet_repo.GetBalance(account_ids["Beta"]);
 
-        Assert.Equal(1500, alpha_balance);
+        Assert.Equal(1000, alpha_balance);
         Assert.Equal(-300, beta_balance);
+
+        // approving the credit is what moves the counted balance
+        Assert.Equal(1, await wallet_repo.SetInvoiceRowsStatus(6102, BalanceDirection.Credit, BalanceStatus.Verifying, BalanceStatus.Completed));
+
+        Assert.Equal(1500, await wallet_repo.GetBalance(account_ids["Alpha"]));
     }
 
     [Fact]

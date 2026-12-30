@@ -264,14 +264,16 @@ public class BillingApplicationTest : UnitLevelServiceInitializer
         Assert.Equal(BalanceStatus.Verifying, credit.Status);
         Assert.Equal(500, credit.Amount);
 
-        Assert.Equal(balance_before + 500, await wallet_repo.GetBalance(99));
+        // Docs/52 §0: a Verifying receipt never counts — the balance is
+        // unchanged until the admin approves it
+        Assert.Equal(balance_before, await wallet_repo.GetBalance(99));
 
         await Assert.ThrowsAsync<UserException>(() =>
             billing_app.RegisterReceipt(code, null, null, null, "second receipt"));
     }
 
     [Fact]
-    public async Task RegisterReceipt_Plan_InsufficientBalance_RenewalOnce()
+    public async Task RegisterReceipt_Plan_NeverRunsThePurchase()
     {
         using var scope = App.Services.CreateScope();
         var job_context = scope.ServiceProvider.GetRequiredService<IJobContext>();
@@ -282,6 +284,8 @@ public class BillingApplicationTest : UnitLevelServiceInitializer
 
         job_context.InjectJobContext(99, "User99", "User99");
 
+        var balance_before = await wallet_repo.GetBalance(99);
+
         var code = (await billing_app.IssuePlanInvoice(180, "User99t|2u|120d|50g", "پلن تست")).Data!.Value;
 
         var result = await billing_app.RegisterReceipt(code, null, null, null, "receipt text");
@@ -290,17 +294,13 @@ public class BillingApplicationTest : UnitLevelServiceInitializer
 
         var credit = (await wallet_repo.GetTransactions(99)).Single(w => w.InvoiceCode == code && w.Direction == BalanceDirection.Credit);
 
-        Assert.NotNull(await renewal_repo.GetByWalletCredit(credit.Id));
+        // Docs/52 §3 rule 1: submission is evidence awaiting review — no
+        // purchase, no debit, no balance change, the invoice goes Verifying
+        Assert.Null(await renewal_repo.GetByWalletCredit(credit.Id));
 
-        var transactions = await wallet_repo.GetTransactions(99);
-        var debits = transactions.Where(w => w.Direction == BalanceDirection.Debit).ToList();
+        Assert.Empty((await wallet_repo.GetTransactions(99)).Where(w => w.Direction == BalanceDirection.Debit && w.InvoiceCode == code));
 
-        Assert.Single(debits);
-        Assert.Equal(BalanceStatus.Completed, debits[0].Status);
-        Assert.Equal(180, debits[0].Amount);
-        Assert.Equal(code, debits[0].InvoiceCode);
-
-        Assert.Equal(0, await wallet_repo.GetBalance(99));
+        Assert.Equal(balance_before, await wallet_repo.GetBalance(99));
 
         Assert.Equal(InvoiceStatus.Verifying, invoice_moq.Data.Single(i => i.Code == code).Status);
     }
@@ -574,7 +574,7 @@ public class BillingApplicationTest : UnitLevelServiceInitializer
     }
 
     [Fact]
-    public async Task RegisterReceipt_PlanRenewalFailure_CreditKept()
+    public async Task RegisterReceipt_NeverRunsThePurchase_EvenWhenTheRenewalWouldRefuse()
     {
         using var scope = App.Services.CreateScope();
         var job_context = scope.ServiceProvider.GetRequiredService<IJobContext>();
@@ -584,16 +584,16 @@ public class BillingApplicationTest : UnitLevelServiceInitializer
 
         job_context.InjectJobContext(99, "User99", "User99");
 
-        // the settlement charges the invoice's own total (Docs/29), so the
-        // failure has to come from the renewal itself: a suspended account
-        // refuses to renew → the receipt credit must stay Verifying
+        // a suspended account would refuse a renewal: submission must not
+        // care — the evidence registers and the purchase runs at approval
         scope.ServiceProvider.GetRequiredService<VpnAccountRepositoryMoq>()
             .Data.Single(account => account.Username == "User99").Status = VpnAccountStatus.Suspended;
 
         var code = (await billing_app.IssuePlanInvoice(100, "User99t|2u|120d|50g", "پلن تست")).Data!.Value;
 
-        await Assert.ThrowsAsync<UserException>(() =>
-            billing_app.RegisterReceipt(code, null, null, null, "receipt text"));
+        var result = await billing_app.RegisterReceipt(code, null, null, null, "receipt text");
+
+        Assert.Equal(2, result.Code / 100);
 
         var invoice = invoice_moq.Data.Single(i => i.Code == code);
         Assert.Equal(InvoiceStatus.Verifying, invoice.Status);
@@ -602,13 +602,14 @@ public class BillingApplicationTest : UnitLevelServiceInitializer
         Assert.Equal(BalanceStatus.Verifying, credit.Status);
         Assert.Equal(100, credit.Amount);
 
-        Assert.Equal(100, await wallet_repo.GetBalance(99));
+        // the Verifying credit never counts (Docs/52 §0)
+        Assert.Equal(0, await wallet_repo.GetBalance(99));
 
         Assert.Empty((await wallet_repo.GetTransactions(99)).Where(w => w.Direction == BalanceDirection.Debit));
     }
 
     [Fact]
-    public async Task RegisterReceipt_EvaluatesThePayer_ForBothInvoiceKinds()
+    public async Task RegisterReceipt_DoesNotEvaluateThePayer()
     {
         using var scope = App.Services.CreateScope();
         var job_context = scope.ServiceProvider.GetRequiredService<IJobContext>();
@@ -624,29 +625,9 @@ public class BillingApplicationTest : UnitLevelServiceInitializer
 
         (await billing_app.RegisterReceipt(top_up_code, null, null, null, "receipt text")).Code.Should().Be(200);
 
-        _walletThresholdMoq.Verify(srv => srv.Evaluate(99), Times.Exactly(2));
+        // submission moves no counted money: there is nothing to re-evaluate
+        _walletThresholdMoq.Verify(srv => srv.Evaluate(99), Times.Never);
         _walletThresholdMoq.Verify(srv => srv.CheckAndApply(), Times.Never);
-    }
-
-    [Fact]
-    public async Task RegisterReceipt_PlanRenewalFailure_StillEvaluatesThePayer()
-    {
-        using var scope = App.Services.CreateScope();
-        var job_context = scope.ServiceProvider.GetRequiredService<IJobContext>();
-        var billing_app = scope.ServiceProvider.GetRequiredService<IBillingApplication>();
-
-        job_context.InjectJobContext(99, "User99", "User99");
-
-        // the renewal fails on a suspended account (see the CreditKept test)
-        scope.ServiceProvider.GetRequiredService<VpnAccountRepositoryMoq>()
-            .Data.Single(account => account.Username == "User99").Status = VpnAccountStatus.Suspended;
-
-        var code = (await billing_app.IssuePlanInvoice(100, "User99t|2u|120d|50g", "پلن تست")).Data!.Value;
-
-        Func<Task> act = () => billing_app.RegisterReceipt(code, null, null, null, "receipt text");
-
-        await act.Should().ThrowAsync<UserException>();
-        _walletThresholdMoq.Verify(srv => srv.Evaluate(99), Times.Once);
     }
 
     [Fact]
