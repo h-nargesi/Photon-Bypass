@@ -74,9 +74,10 @@ on 2026-12-29 for the wallet money-flow catalogue.
 | 51 | [51-renewal-payment-scenarios.md](51-renewal-payment-scenarios.md) | Threshold renewals, open bills, purchase rejection, invoice recovery and financial blocking. | Product rules agreed. Implementation pending. |
 | 52 | [52-renewal-payment-technical-design.md](52-renewal-payment-technical-design.md) | Invoice and purchase status, estimate, settlement, threshold sweep and transactional outbox recovery. | Technical design agreed. Implementation pending. |
 | 53 | [53-wallet-money-flows.md](53-wallet-money-flows.md) | Every path that increases or decreases counted wallet money: actor, stages, approval and rejection. | Catalogue of the Docs/51–52 target model; written 2026-12-29; implementation is pending. |
-| 54 | [54-renewal-payment-implementation-plan.md](54-renewal-payment-implementation-plan.md) | Implementation sequence, dependencies, completion criteria and release boundaries for Docs/50–53. | Phases planned. |
+| 54 | [54-renewal-payment-implementation-plan.md](54-renewal-payment-implementation-plan.md) | Implementation sequence, dependencies, completion criteria and release boundaries for Docs/50–53. | Phase tracker. |
 | 55 | [55-finance-migration-baseline.md](55-finance-migration-baseline.md) | Production baseline, Phase 0 cohort upgrade rules, cutover decisions and first-sweep preview. | Closed 2026-12-29 (V1–V5); fixture classes land with Phase 1+. |
 | 56 | [56-finance-phase1-foundation.md](56-finance-phase1-foundation.md) | Finance Phase 1: the `InvoiceStatus`/`PurchaseOutcome`/`ReceiptAmount` migrations, the mandatory group threshold, the personal threshold column, the Docs/55 D2 boundary block, and the transactional outbox with its worker. | Implemented 2026-12-29. |
+| 57 | [57-finance-phase2-receipts-and-blocking.md](57-finance-phase2-receipts-and-blocking.md) | Finance Phase 2 receipts, invoice-backed wallet credits and financial blocking. | See Docs/54 Phase 2. |
 
 ## Read this file when…
 

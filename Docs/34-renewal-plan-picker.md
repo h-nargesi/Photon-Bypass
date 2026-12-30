@@ -4,6 +4,8 @@
 
 تاریخ: ۱۴۰۵/۰۹/۱۳ (2026-12-04). پیاده‌سازی در همین release.
 
+Finance Phase 2 supersedes the earlier one-open-invoice and receipt-submission rules. A new issue cancels unpaid invoices, a receipt in review prevents a new issue, and submitted evidence leaves the balance and grant unchanged. See [Docs/57](57-finance-phase2-receipts-and-blocking.md).
+
 ## گشودن شکاف بخش ۲
 
 پیش از این سند (Docs/30 §«باقی‌ماندهٔ بخش ۲»): درخواست‌ها `PlanId?` اختیاری داشتند ولی endpoint فهرست پلن و picker فرم نبود — با دو پلن فعال در یک گروه خرید با «پلن خرید مشخص نشده است!» رد می‌شد و راه‌حل عملیاتی «هر گروه فقط یک پلن فعال» بود. این سند آن شکاف را می‌بندد؛ CRUD ادمین پلن هم به‌موازات همین کار روی develop پیاده شد (Docs/33 — پایین).

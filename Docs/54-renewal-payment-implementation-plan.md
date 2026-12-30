@@ -10,7 +10,7 @@ This plan sequences the agreed [product rules](51-renewal-payment-scenarios.md),
 |---|---|---|---|
 | 0 | Existing data and migration plan | Current schema and purchase flows | Closed 2026-12-29 — [Docs/55](55-finance-migration-baseline.md); fixture classes land with Phase 1+ |
 | 1 | Invoice, threshold and outbox foundation | Phase 0 migration plan | Implemented 2026-12-29 — [Docs/56](56-finance-phase1-foundation.md) |
-| 2 | Receipts, wallet and financial blocking | Phase 1 foundation | Planned |
+| 2 | Receipts, wallet and financial blocking | Phase 1 foundation | Implemented and verified locally 2026-12-30 — [Docs/57](57-finance-phase2-receipts-and-blocking.md) |
 | 3 | Purchase, renewal and invoices page | Phase 2 financial rules | Planned |
 | 4 | Delivered-purchase rejection and finance release | Phase 3 end-to-end flow | Planned |
 | 5 | D5 grant revoke with refund | Finance implementation and the outstanding refund decisions | Planned |
@@ -42,6 +42,12 @@ Land each phase in small commits grouped by responsibility. Record its commit re
 - Apply the agreed counted-balance rule with zero financial effect for `Verifying`. Implement cascade and restore, direct and inherited blocking causes, and fresh threshold reads for settlement with batched reads for the periodic sweep.
 
 **Complete when.** Real-database tests verify approval and reversal exactly once, zero balance effect before approval, and independent release of the threshold and cascade causes for affected accounts and dependents.
+
+**Implementation evidence.** The foundation for this phase landed in `80e20409`, `7542355e`, `da273319`, `f1c870ab`, `89b91f6a`, `7c1e6850` and `7a332c77`. Follow-up `79e5b34a` serializes receipt registration with issue, makes the financial audit transactional and extends real-database blocking coverage. Commit `595eb3e1` completes the receipt screens and aligns the group form with the default floor of zero. The invoice-page cancellation workflow and approved Plan settlement belong to Phase 3.
+
+**Backend verification 2026-12-30.** All 1,353 tests in `Prerequisite!=Vm` passed, including the SQL Server receipt lifecycle and independent financial-cause release tests. The full VM tier is part of the finance release verification in Phase 4.
+
+**Frontend verification 2026-12-30.** All 423 FirefoxHeadless tests passed, including the receipt screens and group-floor form. The production build and `check-theme` passed. The build reported an initial-bundle budget warning and skipped nine CSS selectors.
 
 ## Phase 3 — Purchase, renewal and invoices page
 

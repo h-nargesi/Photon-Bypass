@@ -711,7 +711,7 @@ Follow [Docs/54](54-renewal-payment-implementation-plan.md) for the remaining D5
 
 ## 8. References
 
-- [Docs/15](15-payment-p2.md) — receipt review and the debt cascade (Q9).
+- [Docs/57](57-finance-phase2-receipts-and-blocking.md) — receipt review and the implemented financial blocking rules (Q9).
 - [Docs/17](17-xui-traffic.md) — x-ui traffic model, D6 anchor, D14 decision columns, D16 stacking.
 - [Docs/22](22-panel-user-vpn-split.md) — D6 realm re-pick (amended by D10).
 - [Docs/29](29-pricing-plans.md) — plans, calculator and the invoice quote snapshot.

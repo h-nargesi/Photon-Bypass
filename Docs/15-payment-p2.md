@@ -4,6 +4,8 @@
 >
 > **فارسی**: طراحی نهایی و مشخصات اجرایی فاز P2 ممیزی. دامنه از «اصلاح قرارداد API پرداخت فرانتند» به طرح جدید صاحب محصول ارتقا یافت. مسیرهای پرداخت، مدل داده، قرارداد API، حسابداری هر مسیر، تست‌ها و دیپلوی اینجا ثبت شده است.
 
+The finance implementation in [Docs/57](57-finance-phase2-receipts-and-blocking.md) supersedes this record's counted-balance, receipt-review, direct-adjustment and financial-blocking rules.
+
 ## منابع
 
 | سند | نقش |

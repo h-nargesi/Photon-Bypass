@@ -2,6 +2,8 @@
 
 > **English summary**: Slice 1 of idea 1. A `UserGroup` has a stable `Code`, a title, and a threshold (`int?`, null or ≤ 0). Membership is `PanelUser.GroupId`. Website registration joins `website`. A manager-created user joins that manager's current group. An admin-created user with an owner joins the owner's group; with no owner the user joins `website` unless the admin sends another group. Later owner or manager-group changes do not move existing users. Only an admin `set-group` does. The admin's own `GroupId` stays null. The hourly wallet sweep and the purchase floor read the wallet owner's group: a null threshold turns the sweep off for that group's members and treats the purchase floor as 0. `UserTypes.OldUser` is no longer read. A normal purchase finishes only when the balance covers the price. The threshold is a separate floor.
 
+The effective floor now reads the personal override first, then the mandatory group threshold. The financial blocking evaluator uses that rule in its batched sweep. See [Docs/57](57-finance-phase2-receipts-and-blocking.md).
+
 ## تصمیم‌ها
 
 | # | تصمیم |
