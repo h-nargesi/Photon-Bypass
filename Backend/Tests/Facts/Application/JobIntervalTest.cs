@@ -1,6 +1,8 @@
 using FluentAssertions;
 using Microsoft.Extensions.Hosting;
 using Moq;
+using PhotonBypass.Application.Billing;
+using PhotonBypass.Application.Billing.Model;
 using PhotonBypass.Application.Management;
 using PhotonBypass.Domain.Account;
 using PhotonBypass.Domain.Management;
@@ -19,7 +21,7 @@ public class JobIntervalTest : UnitLevelServiceInitializer
     private readonly Mock<IServerManagementService> _serverManagementMoq = new();
     private readonly Mock<IAccountMonitoringService> _accountMonitoringMoq = new();
     private readonly Mock<IAccountRadiusSyncService> _accountRadiusMoq = new();
-    private readonly Mock<IWalletThresholdService> _walletThresholdMoq = new();
+    private readonly Mock<IFinancialBlockingService> _blockingMoq = new();
     private readonly Mock<IPlanStateRepository> _planStateRepoMoq = new();
 
     protected override void AddClassTestServices(IHostApplicationBuilder builder)
@@ -27,22 +29,22 @@ public class JobIntervalTest : UnitLevelServiceInitializer
         builder.Services.AddTransient(_ => _serverManagementMoq.Object);
         builder.Services.AddTransient(_ => _accountMonitoringMoq.Object);
         builder.Services.AddTransient(_ => _accountRadiusMoq.Object);
-        builder.Services.AddTransient(_ => _walletThresholdMoq.Object);
+        builder.Services.AddTransient(_ => _blockingMoq.Object);
         builder.Services.AddTransient(_ => _planStateRepoMoq.Object);
     }
 
     [Fact]
-    public async Task Execute_WithoutPlanStates_RunsOnlyTrafficUpdateAndWalletRule()
+    public async Task Execute_WithoutPlanStates_RunsOnlyTrafficUpdateAndBlockingSweep()
     {
         _planStateRepoMoq.Setup(repo => repo.GetAll()).ReturnsAsync([]);
         _serverManagementMoq.Setup(srv => srv.UpdateTrafficData()).Returns(Task.CompletedTask);
-        _walletThresholdMoq.Setup(srv => srv.CheckAndApply()).Returns(Task.CompletedTask);
+        _blockingMoq.Setup(srv => srv.Sweep()).ReturnsAsync(new FinancialBlockingResult());
 
         var job = new JobInterval(App.Services);
         await job.Execute(Moq.Mock.Of<IJobExecutionContext>());
 
         _serverManagementMoq.Verify(srv => srv.UpdateTrafficData(), Times.Once);
-        _walletThresholdMoq.Verify(srv => srv.CheckAndApply(), Times.Once);
+        _blockingMoq.Verify(srv => srv.Sweep(), Times.Once);
 
         // the parallel branch must never be entered with an empty plan-state list
         _accountMonitoringMoq.Verify(srv => srv.NotifSendServices(It.IsAny<IEnumerable<PlanStateEntity>>()), Times.Never);
@@ -52,7 +54,7 @@ public class JobIntervalTest : UnitLevelServiceInitializer
     }
 
     [Fact]
-    public async Task Execute_WithPlanStates_UpdatesTraffic_ThenRunsAllParallelJobs_ThenWalletRule()
+    public async Task Execute_WithPlanStates_UpdatesTraffic_ThenRunsAllParallelJobs_ThenBlockingSweep()
     {
         var plan_states = new List<PlanStateEntity> { new() };
         _planStateRepoMoq.Setup(repo => repo.GetAll()).ReturnsAsync(plan_states);
@@ -77,9 +79,9 @@ public class JobIntervalTest : UnitLevelServiceInitializer
             .Callback(() => order.Enqueue("balance"))
             .Returns(parallel_gate.Task);
 
-        _walletThresholdMoq.Setup(srv => srv.CheckAndApply())
-            .Callback(() => order.Enqueue("wallet"))
-            .Returns(Task.CompletedTask);
+        _blockingMoq.Setup(srv => srv.Sweep())
+            .Callback(() => order.Enqueue("blocking"))
+            .ReturnsAsync(new FinancialBlockingResult());
 
         var job = new JobInterval(App.Services);
         var job_task = job.Execute(Moq.Mock.Of<IJobExecutionContext>());
@@ -95,21 +97,21 @@ public class JobIntervalTest : UnitLevelServiceInitializer
         order.Should().StartWith(["update-traffic"]);
         order.Should().Contain(["notif", "deactivate", "inactive", "balance"]);
 
-        // the wallet rule must wait for the parallel block to complete
-        _walletThresholdMoq.Verify(srv => srv.CheckAndApply(), Times.Never);
+        // the blocking sweep must wait for the parallel block to complete
+        _blockingMoq.Verify(srv => srv.Sweep(), Times.Never);
 
         parallel_gate.SetResult();
         await job_task.WaitAsync(TimeSpan.FromSeconds(5));
 
         order.Should().HaveCount(6);
-        order.Should().EndWith(["wallet"]);
+        order.Should().EndWith(["blocking"]);
 
         _serverManagementMoq.Verify(srv => srv.UpdateTrafficData(), Times.Once);
         _serverManagementMoq.Verify(srv => srv.CheckUserServerBalance(), Times.Once);
         _accountMonitoringMoq.Verify(srv => srv.NotifSendServices(plan_states), Times.Once);
         _accountMonitoringMoq.Verify(srv => srv.InactiveAbandonedUsers(plan_states), Times.Once);
         _accountRadiusMoq.Verify(srv => srv.DeactivateInvalidRadiusUsers(plan_states), Times.Once);
-        _walletThresholdMoq.Verify(srv => srv.CheckAndApply(), Times.Once);
+        _blockingMoq.Verify(srv => srv.Sweep(), Times.Once);
     }
 
     [Fact]
@@ -128,7 +130,7 @@ public class JobIntervalTest : UnitLevelServiceInitializer
             .Returns(Task.CompletedTask);
         _serverManagementMoq.Setup(srv => srv.CheckUserServerBalance())
             .Returns(Task.CompletedTask);
-        _walletThresholdMoq.Setup(srv => srv.CheckAndApply()).Returns(Task.CompletedTask);
+        _blockingMoq.Setup(srv => srv.Sweep()).ReturnsAsync(new FinancialBlockingResult());
 
         var job = new JobInterval(App.Services);
         var act = async () => await job.Execute(Moq.Mock.Of<IJobExecutionContext>());
@@ -140,11 +142,11 @@ public class JobIntervalTest : UnitLevelServiceInitializer
         _accountMonitoringMoq.Verify(srv => srv.InactiveAbandonedUsers(It.IsAny<IEnumerable<PlanStateEntity>>()), Times.Once);
         _accountRadiusMoq.Verify(srv => srv.DeactivateInvalidRadiusUsers(It.IsAny<IEnumerable<PlanStateEntity>>()), Times.Once);
         _serverManagementMoq.Verify(srv => srv.CheckUserServerBalance(), Times.Once);
-        _walletThresholdMoq.Verify(srv => srv.CheckAndApply(), Times.Once);
+        _blockingMoq.Verify(srv => srv.Sweep(), Times.Once);
     }
 
     [Fact]
-    public async Task Execute_WhenAParallelBranchThrows_StillRunsTheWalletRule()
+    public async Task Execute_WhenAParallelBranchThrows_StillRunsTheBlockingSweep()
     {
         var plan_states = new List<PlanStateEntity> { new() };
         _planStateRepoMoq.Setup(repo => repo.GetAll()).ReturnsAsync(plan_states);
@@ -157,7 +159,7 @@ public class JobIntervalTest : UnitLevelServiceInitializer
             .Returns(Task.CompletedTask);
         _accountMonitoringMoq.Setup(srv => srv.NotifSendServices(It.IsAny<IEnumerable<PlanStateEntity>>()))
             .ThrowsAsync(new InvalidOperationException("mailer down"));
-        _walletThresholdMoq.Setup(srv => srv.CheckAndApply()).Returns(Task.CompletedTask);
+        _blockingMoq.Setup(srv => srv.Sweep()).ReturnsAsync(new FinancialBlockingResult());
 
         var job = new JobInterval(App.Services);
         var act = async () => await job.Execute(Moq.Mock.Of<IJobExecutionContext>());
@@ -168,7 +170,7 @@ public class JobIntervalTest : UnitLevelServiceInitializer
         _accountRadiusMoq.Verify(srv => srv.DeactivateInvalidRadiusUsers(It.IsAny<IEnumerable<PlanStateEntity>>()), Times.Once);
         _accountMonitoringMoq.Verify(srv => srv.InactiveAbandonedUsers(It.IsAny<IEnumerable<PlanStateEntity>>()), Times.Once);
         _serverManagementMoq.Verify(srv => srv.CheckUserServerBalance(), Times.Once);
-        _walletThresholdMoq.Verify(srv => srv.CheckAndApply(), Times.Once);
+        _blockingMoq.Verify(srv => srv.Sweep(), Times.Once);
     }
 
     [Fact]

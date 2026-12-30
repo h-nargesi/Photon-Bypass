@@ -4,6 +4,8 @@ using PhotonBypass.Domain;
 using PhotonBypass.Domain.Account;
 using PhotonBypass.Domain.Account.Entity;
 using PhotonBypass.Domain.Account.Model;
+using PhotonBypass.Domain.Servers;
+using PhotonBypass.Domain.Servers.Entity;
 using PhotonBypass.ErrorHandler;
 using PhotonBypass.Test.Initializer;
 using PhotonBypass.Test.Initializer.OutSourceManager;
@@ -149,17 +151,34 @@ public class BillingP2Test : OutSourceLevelServiceInitializer
         Assert.Equal(-300, await groups.GetThresholdOfUser(account_ids["Alpha"]));
 
         // a user with no group answers NULL (the groupless admin semantics)
+        var beta = await users.GetUser("Beta");
+        beta!.GroupId = null;
+        await users.Save(beta);
+
         Assert.Null(await groups.GetThresholdOfUser(account_ids["Beta"]));
     }
 
     [Fact]
-    public async Task GetUserGroupSweep()
+    public async Task GetFinancialBlockingScope_FollowsTheThresholdAndCauses()
     {
         using var scope = App.Services.CreateScope();
         await scope.Register<LocalDatabaseInitializer>(TestPackage, this);
 
         var wallet_repo = scope.ServiceProvider.GetRequiredService<IWalletRepository>();
         var account_ids = await GetTestAccountIds(scope.ServiceProvider);
+
+        // the scope is account-centric: give both users their account (the
+        // BillingP2 catalog seeds no realm, so the test creates its own)
+        var realm = new RealmEntity { Name = "T2R" + Guid.NewGuid().ToString("N")[..6], Title = "T2 scope" };
+        var vpn_repo = scope.ServiceProvider.GetRequiredService<IVpnAccountRepository>();
+
+        await scope.ServiceProvider.GetRequiredService<IRealmRepository>().Save(realm);
+
+        await vpn_repo.Save(
+        [
+            new VpnAccountEntity { UserId = account_ids["Alpha"], RealmId = realm.Id, Username = "Alpha", VpnPassword = "vpn" },
+            new VpnAccountEntity { UserId = account_ids["Beta"], RealmId = realm.Id, Username = "Beta", VpnPassword = "vpn" },
+        ]);
 
         var groups = scope.ServiceProvider.GetRequiredService<IUserGroupRepository>();
         var users = scope.ServiceProvider.GetRequiredService<IPanelUserRepository>();
@@ -174,21 +193,26 @@ public class BillingP2Test : OutSourceLevelServiceInitializer
             await users.Save(user);
         }
 
-        // threshold 0: only the users of a ruled group are listed, flagged by their balance
-        var sweep_zero = await wallet_repo.GetUserGroupSweep();
+        // threshold 0: Beta (−300) is below the floor, Alpha (1000) is not —
+        // the Verifying 500 of the seed never counts (Docs/52 §0)
+        var sweep_zero = await wallet_repo.GetFinancialBlockingScope(null);
 
-        Assert.Equal([account_ids["Alpha"], account_ids["Beta"]], sweep_zero.Select(row => row.UserId).Order().ToList());
-        Assert.Contains(sweep_zero, row => row.UserId == account_ids["Beta"] && row.Below);
-        Assert.Contains(sweep_zero, row => row.UserId == account_ids["Alpha"] && !row.Below);
+        Assert.Contains(sweep_zero, row => row.OwnerUserId == account_ids["Beta"] && row.BelowFloor && row.Blocked);
+        Assert.Contains(sweep_zero, row => row.OwnerUserId == account_ids["Alpha"] && !row.BelowFloor && !row.Blocked);
 
         website.Threshold = -1000;
         await groups.Save(website);
 
         // threshold −1000: nobody is below, everybody stays ruled
-        var sweep_deep = await wallet_repo.GetUserGroupSweep();
+        var sweep_deep = await wallet_repo.GetFinancialBlockingScope(null);
 
-        Assert.DoesNotContain(sweep_deep, row => row.Below);
-        Assert.Equal(2, sweep_deep.Count);
+        Assert.DoesNotContain(sweep_deep, row => row.BelowFloor);
+        Assert.Equal(2, sweep_deep.Select(row => row.OwnerUserId).Distinct().Count());
+
+        // the scoped read rules one payer and its dependents in (Docs/52 §6)
+        var alpha_scope = await wallet_repo.GetFinancialBlockingScope([account_ids["Alpha"]]);
+
+        Assert.DoesNotContain(alpha_scope, row => row.OwnerUserId == account_ids["Beta"]);
     }
 
     [Fact]

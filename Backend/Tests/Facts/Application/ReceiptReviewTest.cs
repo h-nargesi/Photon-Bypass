@@ -28,18 +28,16 @@ using MikrotikUserModel = PhotonBypass.Mikrotik.Radius.Model.UserModel;
 namespace PhotonBypass.Test.Facts.Application;
 
 /// <summary>
-/// Admin receipt review and the debt cascade (Docs/15 review phase, D1–D13):
-/// approve finalizes the credit, reject removes it and revokes the newest
-/// purchases until the strict-balance shortfall is covered, blocking their
-/// accounts; real money restores the revoked purchases oldest-first.
+/// Admin receipt review and the debt cascade (Docs/15 review phase, amended
+/// Docs/51 §3/§4): approve finalizes the credit and re-evaluates the
+/// financial causes; reject refuses the evidence with zero money effect —
+/// the cascade only runs when approved credit leaves. Real money restores
+/// the revoked purchases oldest-first.
 /// </summary>
 public class ReceiptReviewTest : UnitLevelServiceInitializer
 {
-    private readonly Mock<IWalletThresholdService> _walletThresholdMoq = new();
-
     protected override void AddClassTestServices(IHostApplicationBuilder builder)
     {
-        builder.Services.AddTransient(_ => _walletThresholdMoq.Object);
     }
 
     private const int PayerId = 10;
@@ -53,7 +51,7 @@ public class ReceiptReviewTest : UnitLevelServiceInitializer
 
     private const string DebtBlockedDescription = "اکانت به علت بدهی کیف پول مسدود شد.";
 
-    private const string DebtSettledDescription = "بدهی تسویه شد؛ اکانت فعال شد.";
+    private const string UnblockDescription = "علت مالی مسدودی برطرف شد؛ اکانت فعال شد.";
 
     private sealed record Purchase(int DebitId, int Amount, int AccountId, BalanceStatus Status = BalanceStatus.Completed);
 
@@ -266,7 +264,7 @@ public class ReceiptReviewTest : UnitLevelServiceInitializer
     }
 
     [Fact]
-    public async Task Reject_RevokesNewestPurchasesUntilTheShortfallIsCovered()
+    public async Task Reject_BeforeApproval_NeverRunsTheCascade()
     {
         using var scope = App.Services.CreateScope();
         var provider = scope.ServiceProvider;
@@ -280,8 +278,7 @@ public class ReceiptReviewTest : UnitLevelServiceInitializer
             new Purchase(9002, 200, PayerId),
             new Purchase(9003, 500, SecondAccountId));
 
-        // 300 of real money against 1000 spent: rejecting the 700 receipt
-        // leaves a strict balance of −700 — the shortfall to cover
+        // 300 of real money against 1000 spent
         AddMoney(provider, 300);
 
         var code = await RegisterReceiptAsync(provider, 700);
@@ -290,41 +287,61 @@ public class ReceiptReviewTest : UnitLevelServiceInitializer
 
         var result = await provider.GetRequiredService<IReceiptReviewApplication>().Reject(code);
 
-        // shortfall 700: newest 500, then 200 → 700 covered; the oldest stays
-        Assert.Equal("رسید رد شد. 2 خرید باطل شد. 2 اکانت مسدود شد.", result.Message);
+        // Docs/51 §3: rejecting unreviewed evidence only refuses the payment —
+        // no credit was ever counted, so nothing is revoked and no account moves
+        Assert.Equal(2, result.Code / 100);
+        Assert.Equal("رسید رد شد.", result.Message);
+
+        Assert.Equal(InvoiceStatus.Failed, (await invoice_repo.GetByCode(code))!.Status);
+        Assert.Equal(BalanceStatus.Failed, ReceiptCreditRow(provider, code).Status);
+
         Assert.Equal(BalanceStatus.Completed, WalletRow(provider, 9001).Status);
-        Assert.Equal(BalanceStatus.Rejected, WalletRow(provider, 9002).Status);
-        Assert.Equal(BalanceStatus.Rejected, WalletRow(provider, 9003).Status);
-        Assert.Equal(VpnAccountStatus.Blocked, AccountStatus(provider, PayerId));
-        Assert.Equal(VpnAccountStatus.Blocked, AccountStatus(provider, SecondAccountId));
+        Assert.Equal(BalanceStatus.Completed, WalletRow(provider, 9002).Status);
+        Assert.Equal(BalanceStatus.Completed, WalletRow(provider, 9003).Status);
+        Assert.Equal(VpnAccountStatus.Active, AccountStatus(provider, PayerId));
+        Assert.Equal(VpnAccountStatus.Active, AccountStatus(provider, SecondAccountId));
 
         // the rejection returns nothing (D1): 1000 spent, 300 paid, 700 never arrived
         Assert.Equal(-700, await wallet_repo.GetBalance(PayerId));
 
-        Assert.Equal(InvoiceStatus.Failed, (await invoice_repo.GetByCode(code))!.Status);
         Assert.Equal(EventType.Warning, Assert.Single(history_moq.Data, h => h.Description == "رسید رد شد.").Type);
-        var summary = Assert.Single(history_moq.Data, h => h.Description == "2 خرید به علت بدهی باطل شد.");
-        Assert.Equal(PayerId, summary.Target);
-
-        // History explains the block per account, on the account owner
-        var blocked = DebtHistory(provider);
-        Assert.Equal(2, blocked.Count);
-        Assert.All(blocked, history =>
-        {
-            Assert.Equal(EventCategory.Security, history.Category);
-            Assert.Equal(EventType.Warning, history.Type);
-            Assert.Equal(DebtBlockedDescription, history.Description);
-        });
-        Assert.Equal([PayerId, SecondAccountId], blocked.Select(h => h.VpnAccountId!.Value).Order().ToArray());
+        Assert.DoesNotContain(history_moq.Data, h => h.Description.Contains("باطل"));
+        Assert.Empty(DebtHistory(provider));
     }
 
     [Fact]
-    public async Task Reject_CrossingPurchaseIsRevokedWhole()
+    public async Task Cascade_RevokesNewestPurchasesUntilTheShortfallIsCovered()
     {
         using var scope = App.Services.CreateScope();
         var provider = scope.ServiceProvider;
+        var cascade = provider.GetRequiredService<IDebtCascadeService>();
 
-        // 400 of real money against 1000 spent: the rejected 600 leaves −600
+        // oldest → newest: 300 (account A), 200 (account A), 500 (account B)
+        SeedPurchases(provider,
+            new Purchase(9001, 300, PayerId),
+            new Purchase(9002, 200, PayerId),
+            new Purchase(9003, 500, SecondAccountId));
+
+        // 300 of real money against 1000 spent: a shortfall of 700 to cover
+        AddMoney(provider, 300);
+
+        var result = await cascade.BlockForDebt(PayerId);
+
+        // shortfall 700: newest 500, then 200 → 700 covered; the oldest stays
+        Assert.Equal([9002, 9003], result.RevokedPurchases.Select(p => p.DebitId).Order().ToArray());
+        Assert.Equal(BalanceStatus.Completed, WalletRow(provider, 9001).Status);
+        Assert.Equal(BalanceStatus.Rejected, WalletRow(provider, 9002).Status);
+        Assert.Equal(BalanceStatus.Rejected, WalletRow(provider, 9003).Status);
+    }
+
+    [Fact]
+    public async Task Cascade_CrossingPurchaseIsRevokedWhole()
+    {
+        using var scope = App.Services.CreateScope();
+        var provider = scope.ServiceProvider;
+        var cascade = provider.GetRequiredService<IDebtCascadeService>();
+
+        // 400 of real money against 1000 spent: the shortfall is 600
         SeedPurchases(provider,
             new Purchase(9001, 300, PayerId),
             new Purchase(9002, 200, PayerId),
@@ -332,53 +349,42 @@ public class ReceiptReviewTest : UnitLevelServiceInitializer
 
         AddMoney(provider, 400);
 
-        var code = await RegisterReceiptAsync(provider, 600);
-
-        LoginAdmin(provider);
-
-        await provider.GetRequiredService<IReceiptReviewApplication>().Reject(code);
+        var result = await cascade.BlockForDebt(PayerId);
 
         // shortfall 600: 500 alone is not enough, 500 + 200 = 700 crosses — the
         // 200 purchase is revoked whole (D2), the 300 one stays
+        Assert.Equal([9002, 9003], result.RevokedPurchases.Select(p => p.DebitId).Order().ToArray());
         Assert.Equal(BalanceStatus.Completed, WalletRow(provider, 9001).Status);
         Assert.Equal(BalanceStatus.Rejected, WalletRow(provider, 9002).Status);
         Assert.Equal(BalanceStatus.Rejected, WalletRow(provider, 9003).Status);
     }
 
     [Fact]
-    public async Task Reject_ShortfallIsComputedOnTheStrictBalance()
+    public async Task Cascade_ShortfallIgnoresVerifyingReceipts()
     {
         using var scope = App.Services.CreateScope();
         var provider = scope.ServiceProvider;
-        var wallet_repo = provider.GetRequiredService<IWalletRepository>();
+        var cascade = provider.GetRequiredService<IDebtCascadeService>();
         var invoice_repo = provider.GetRequiredService<IInvoiceRepository>();
-        var billing_app = provider.GetRequiredService<IBillingApplication>();
 
         SeedPurchases(provider, new Purchase(9001, 300, PayerId), new Purchase(9002, 200, PayerId));
 
-        // a second unreviewed receipt (D7): it is never auto-rejected, and the
-        // 1000 it claims must not shrink the shortfall of this rejection
+        // a second unreviewed receipt: the 1000 it claims must not shrink the
+        // shortfall (Docs/52 §0 — a Verifying row never counts)
         var other_code = await IssueTopUpAsync(provider, 1_000);
-        await billing_app.RegisterReceipt(other_code, null, null, null, "other receipt");
+        await provider.GetRequiredService<IBillingApplication>().RegisterReceipt(other_code, null, null, null, "other receipt");
 
-        var code = await RegisterReceiptAsync(provider, 600);
+        var result = await cascade.BlockForDebt(PayerId);
 
-        LoginAdmin(provider);
-
-        await provider.GetRequiredService<IReceiptReviewApplication>().Reject(code);
-
-        // strict balance −500 → shortfall 500 = everything there is; with the
+        // balance −500 → shortfall 500 = everything there is; with the
         // Verifying 1000 counted the shortfall would be 100 and the 300
         // purchase would wrongly stay Completed
+        Assert.Equal([9001, 9002], result.RevokedPurchases.Select(p => p.DebitId).Order().ToArray());
         Assert.Equal(BalanceStatus.Rejected, WalletRow(provider, 9001).Status);
         Assert.Equal(BalanceStatus.Rejected, WalletRow(provider, 9002).Status);
-        Assert.Equal(VpnAccountStatus.Blocked, AccountStatus(provider, PayerId));
 
         Assert.Equal(InvoiceStatus.Verifying, (await invoice_repo.GetByCode(other_code))!.Status);
         Assert.Equal(BalanceStatus.Verifying, ReceiptCreditRow(provider, other_code).Status);
-
-        // Docs/52 §0: the other Verifying receipt never counts
-        Assert.Equal(-500, await wallet_repo.GetBalance(PayerId));
     }
 
     [Fact]
@@ -495,10 +501,9 @@ public class ReceiptReviewTest : UnitLevelServiceInitializer
 
         var result = await cascade.BlockForDebt(PayerId);
 
-        // every purchase is revoked, Blocked replaces only the Active account (D4)
+        // every purchase is revoked — the status transitions (Blocked
+        // replaces only Active, D4) are the financial-blocking evaluation's
         Assert.Equal(3, result.RevokedPurchases.Count);
-        Assert.Equal([PayerId], result.BlockedAccounts.Select(a => a.VpnAccountId).ToArray());
-        Assert.Equal(VpnAccountStatus.Blocked, AccountStatus(provider, PayerId));
         Assert.Equal(VpnAccountStatus.Suspended, AccountStatus(provider, 102));
         Assert.Equal(VpnAccountStatus.Deactivated, AccountStatus(provider, 103));
     }
@@ -516,7 +521,6 @@ public class ReceiptReviewTest : UnitLevelServiceInitializer
         var result = await cascade.BlockForDebt(PayerId);
 
         Assert.Empty(result.RevokedPurchases);
-        Assert.Empty(result.BlockedAccounts);
         Assert.Equal(VpnAccountStatus.Active, AccountStatus(provider, PayerId));
     }
 
@@ -538,7 +542,6 @@ public class ReceiptReviewTest : UnitLevelServiceInitializer
         Assert.Equal(2, result.RevokedPurchases.Count);
         Assert.Equal(BalanceStatus.Rejected, WalletRow(provider, 9001).Status);
         Assert.Equal(BalanceStatus.Rejected, WalletRow(provider, 9002).Status);
-        Assert.Equal(VpnAccountStatus.Blocked, AccountStatus(provider, PayerId));
     }
 
     [Fact]
@@ -564,21 +567,16 @@ public class ReceiptReviewTest : UnitLevelServiceInitializer
         Assert.Equal(BalanceStatus.Rejected, WalletRow(provider, 9003).Status);
 
         // account A still owns the rejected 9002: it stays blocked although
-        // its older purchase came back (D5)
-        Assert.Empty(result.UnblockedAccounts);
+        // its older purchase came back (the financial-blocking evaluation, D5)
         Assert.Equal(VpnAccountStatus.Blocked, AccountStatus(provider, PayerId));
         Assert.Equal(VpnAccountStatus.Blocked, AccountStatus(provider, SecondAccountId));
 
-        // enough money for everything: A′ = 0, the remainder comes back and
-        // both accounts leave Blocked
+        // enough money for everything: the remainder comes back
         AddMoney(provider, 600);
 
         result = await cascade.RestoreForCredit(PayerId);
 
         Assert.Equal([9002, 9003], result.RestoredPurchases.Select(p => p.DebitId).Order().ToArray());
-        Assert.Equal([PayerId, SecondAccountId], result.UnblockedAccounts.Select(a => a.VpnAccountId).Order().ToArray());
-        Assert.Equal(VpnAccountStatus.Active, AccountStatus(provider, PayerId));
-        Assert.Equal(VpnAccountStatus.Active, AccountStatus(provider, SecondAccountId));
 
         // nothing left to restore
         Assert.Empty((await cascade.RestoreForCredit(PayerId)).RestoredPurchases);
@@ -613,7 +611,7 @@ public class ReceiptReviewTest : UnitLevelServiceInitializer
     }
 
     [Fact]
-    public async Task Reject_NotifiesByEmail_WithAmountsAndBlockedAccounts()
+    public async Task Reject_NotifiesByEmail_WithAmounts()
     {
         using var scope = App.Services.CreateScope();
         var provider = scope.ServiceProvider;
@@ -631,18 +629,19 @@ public class ReceiptReviewTest : UnitLevelServiceInitializer
 
         await provider.GetRequiredService<IReceiptReviewApplication>().Reject(code);
 
-        // email path: the payer has a validated email and no chat
+        // email path: the payer has a validated email and no chat. Rejecting
+        // unreviewed evidence blocks nothing, so the notice carries no
+        // blocked-account line
         sent.Should().NotBeNull();
         sent!.ToAddress.Should().Be("user10@gmail.com");
         sent.Subject.Should().Contain("رد رسید");
         sent.HtmlBody.Should().Contain("1,500 تومان");
         sent.HtmlBody.Should().Contain(code.ToString());
-        sent.HtmlBody.Should().Contain("اکانت‌های مسدودشده:");
-        sent.HtmlBody.Should().Contain("</span> User10");
+        sent.HtmlBody.Should().NotContain("اکانت‌های مسدودشده:");
         sent.HtmlBody.Should().NotContain("{amount}");
         sent.HtmlBody.Should().NotContain("<!--if:");
         sent.PlainTextBody.Should().Contain("1,500 تومان");
-        sent.PlainTextBody.Should().Contain("اکانت‌های مسدودشده: User10");
+        sent.PlainTextBody.Should().NotContain("اکانت‌های مسدودشده:");
     }
 
     [Fact]
@@ -710,12 +709,13 @@ public class ReceiptReviewTest : UnitLevelServiceInitializer
 
         await provider.GetRequiredService<IReceiptReviewApplication>().Reject(code);
 
-        // social-first: the chat carries the notice, no email goes out
+        // social-first: the chat carries the notice, no email goes out.
+        // Rejecting unreviewed evidence blocks nothing (Docs/51 §3)
         notice.Should().NotBeNull();
         notice!.Amount.Should().Be(1_500);
         notice.InvoiceCode.Should().Be(code);
         notice.Balance.Should().Be(-300);
-        notice.BlockedUsernames.Should().Equal("User10");
+        notice.BlockedUsernames.Should().BeEmpty();
         emails.Should().Be(0);
 
         // a dead chat falls back to the email (Docs/21 D5)
@@ -748,10 +748,11 @@ public class ReceiptReviewTest : UnitLevelServiceInitializer
 
         var result = await provider.GetRequiredService<IReceiptReviewApplication>().Reject(code);
 
-        // the rows are committed; the hourly sweep reconciles the dataplane
+        // the rows are committed; a reject touches no server at all — the
+        // dataplane is only synced when a cause actually moved an account
         Assert.Equal(2, result.Code / 100);
-        Assert.Equal(VpnAccountStatus.Blocked, AccountStatus(provider, PayerId));
-        Assert.Single(DebtHistory(provider).Where(h => h.Description == DebtBlockedDescription));
+        Assert.Equal(VpnAccountStatus.Active, AccountStatus(provider, PayerId));
+        Assert.Empty(DebtHistory(provider));
     }
 
     [Fact]
@@ -761,6 +762,7 @@ public class ReceiptReviewTest : UnitLevelServiceInitializer
         var provider = scope.ServiceProvider;
         var tik4_net_moq = provider.GetRequiredService<Tik4NetHandlerMoq>();
         var cascade = provider.GetRequiredService<IDebtCascadeService>();
+        var blocking = provider.GetRequiredService<IFinancialBlockingService>();
 
         // User3's purchase (debit 3 → account 3) exists on the User-Manager mock
         var user_ids = tik4_net_moq.GetData<MikrotikUserModel>().ToDictionary(user => user.Id ?? string.Empty, user => user.Name);
@@ -778,15 +780,22 @@ public class ReceiptReviewTest : UnitLevelServiceInitializer
             }
         };
 
-        var result = await cascade.BlockForDebt(3);
+        // the repository steps of both services run inside the caller's
+        // transaction; the radius sync is the post-commit half
+        var revoked = await cascade.BlockForDebt(3);
 
-        Assert.Single(result.RevokedPurchases);
-        Assert.Equal("User3", result.BlockedAccounts.Single().Username);
-        Assert.Equal(VpnAccountStatus.Blocked,
+        Assert.Single(revoked.RevokedPurchases);
+        Assert.Equal(VpnAccountStatus.Active,
             provider.GetRequiredService<VpnAccountRepositoryMoq>().Data.Single(a => a.Username == "User3").Status);
         Assert.False(disabled, "the two-phase contract: nothing reaches the servers before the commit");
 
-        await cascade.ApplyAfterCommit(result, "User99");
+        var blocked = await blocking.Evaluate([3]);
+
+        Assert.Equal(["User3"], blocked.BlockedAccounts.Select(account => account.Username).ToArray());
+        Assert.Equal(VpnAccountStatus.Blocked,
+            provider.GetRequiredService<VpnAccountRepositoryMoq>().Data.Single(a => a.Username == "User3").Status);
+
+        await blocking.ApplyAfterCommit(blocked, "User99");
 
         Assert.True(disabled, "the block must reach the radius adapter right after the commit");
     }
@@ -800,16 +809,10 @@ public class ReceiptReviewTest : UnitLevelServiceInitializer
         var review = provider.GetRequiredService<IReceiptReviewApplication>();
         var history_moq = provider.GetRequiredService<HistoryRepositoryMoq>();
 
-        SeedPurchases(provider, new Purchase(9001, 300, PayerId));
-        var rejected_code = await RegisterReceiptAsync(provider, 1_500);
-
-        LoginAdmin(provider);
-
-        await review.Reject(rejected_code);
-        Assert.Equal(VpnAccountStatus.Blocked, AccountStatus(provider, PayerId));
-
-        // note 4: the Verifying rows of the payer no longer count
+        // a cascade-rejected purchase: the account starts Blocked
+        SeedPurchases(provider, new Purchase(9001, 300, PayerId, BalanceStatus.Rejected));
         var verifying_code = await RegisterReceiptAsync(provider, 2_000);
+
         Assert.Equal(-300, await wallet_repo.GetBalance(PayerId));
 
         LoginAdmin(provider);
@@ -818,13 +821,13 @@ public class ReceiptReviewTest : UnitLevelServiceInitializer
 
         Assert.Equal(2, result.Code / 100);
 
-        // D6: the approved money restores the revoked purchase; D5: the
-        // account leaves Blocked once none of its purchases is rejected
+        // D6: the approved money restores the revoked purchase; the account
+        // leaves Blocked once every financial cause cleared (Q9)
         Assert.Equal(BalanceStatus.Completed, WalletRow(provider, 9001).Status);
         Assert.Equal(VpnAccountStatus.Active, AccountStatus(provider, PayerId));
         Assert.Equal(1_700, await wallet_repo.GetBalance(PayerId));
 
-        var unblocked = Assert.Single(history_moq.Data, h => h.Description == DebtSettledDescription);
+        var unblocked = Assert.Single(history_moq.Data, h => h.Description == UnblockDescription);
         Assert.Equal(PayerId, unblocked.Target);
         Assert.Equal(PayerId, unblocked.VpnAccountId);
         Assert.Equal(EventCategory.Security, unblocked.Category);
@@ -832,24 +835,27 @@ public class ReceiptReviewTest : UnitLevelServiceInitializer
     }
 
     [Fact]
-    public async Task Review_ApproveAndReject_EvaluateThePayer()
+    public async Task Review_ApproveEvaluatesThePayer_RejectDoesNot()
     {
         using var scope = App.Services.CreateScope();
         var provider = scope.ServiceProvider;
         var review = provider.GetRequiredService<IReceiptReviewApplication>();
+        var wallet_moq = provider.GetRequiredService<WalletRepositoryMoq>();
 
         var approved_code = await RegisterReceiptAsync(provider, 500);
         var rejected_code = await RegisterReceiptAsync(provider, 700);
 
         LoginAdmin(provider);
 
-        _walletThresholdMoq.Invocations.Clear();
+        wallet_moq.Invocations.Clear();
 
         (await review.Approve(approved_code)).Code.Should().Be(200);
         (await review.Reject(rejected_code)).Code.Should().Be(200);
 
-        _walletThresholdMoq.Verify(srv => srv.Evaluate(PayerId), Times.Exactly(2));
-        _walletThresholdMoq.Verify(srv => srv.CheckAndApply(), Times.Never);
+        // approval moved counted money — the causes were re-evaluated for the
+        // payer; a rejection before approval moved none
+        wallet_moq.Verify(repo => repo.GetFinancialBlockingScope(
+            It.Is<IReadOnlyCollection<int>?>(ids => ids!.Count == 1 && ids.Contains(PayerId))), Times.Once);
     }
 
     [Fact]
@@ -858,17 +864,16 @@ public class ReceiptReviewTest : UnitLevelServiceInitializer
         using var scope = App.Services.CreateScope();
         var provider = scope.ServiceProvider;
         var wallet_repo = provider.GetRequiredService<IWalletRepository>();
-        var review = provider.GetRequiredService<IReceiptReviewApplication>();
         var wallet_app = provider.GetRequiredService<IWalletApplication>();
 
-        SeedPurchases(provider, new Purchase(9001, 300, PayerId), new Purchase(9002, 200, PayerId));
-        var rejected_code = await RegisterReceiptAsync(provider, 1_500);
+        // two cascade-rejected purchases (the account starts Blocked), the
+        // balance −500 against a zero floor
+        SeedPurchases(provider,
+            new Purchase(9001, 300, PayerId, BalanceStatus.Rejected),
+            new Purchase(9002, 200, PayerId, BalanceStatus.Rejected));
 
-        LoginAdmin(provider);
         provider.GetRequiredService<IJobContext>().InjectJobContext(AdminId, "User99", "User10");
 
-        await review.Reject(rejected_code);
-        Assert.Equal(VpnAccountStatus.Blocked, AccountStatus(provider, PayerId));
         Assert.Equal(-500, await wallet_repo.GetBalance(PayerId));
 
         // a partial credit brings back the oldest purchase only
@@ -886,7 +891,7 @@ public class ReceiptReviewTest : UnitLevelServiceInitializer
         (await wallet_app.Adjust(BalanceDirection.Credit, 300, "پرداخت حضوری")).Code.Should().Be(200);
         Assert.Equal(BalanceStatus.Completed, WalletRow(provider, 9002).Status);
         Assert.Equal(VpnAccountStatus.Active, AccountStatus(provider, PayerId));
-        Assert.Contains(provider.GetRequiredService<HistoryRepositoryMoq>().Data, h => h.Description == DebtSettledDescription);
+        Assert.Contains(provider.GetRequiredService<HistoryRepositoryMoq>().Data, h => h.Description == UnblockDescription);
         Assert.Equal(0, await wallet_repo.GetBalance(PayerId));
     }
 

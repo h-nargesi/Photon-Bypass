@@ -21,7 +21,7 @@ class BillingApplication(
     IInvoiceRepository invoice_repo,
     Lazy<IHistoryRepository> history_repo,
     Lazy<IPlanApplication> plan_app,
-    Lazy<IWalletThresholdService> wallet_threshold_srv,
+    IFinancialBlockingService financial_blocking,
     IAccountSettlementGate settlement_gate,
     IOptions<ManagementOptions> options,
     Lazy<ISelfServiceGuard> self_service_guard,
@@ -41,7 +41,7 @@ class BillingApplication(
     private IInvoiceRepository InvoiceRepo { get; } = invoice_repo;
     private Lazy<IHistoryRepository> HistoryRepo { get; } = history_repo;
     private Lazy<IPlanApplication> PlanApp { get; } = plan_app;
-    private Lazy<IWalletThresholdService> WalletThresholdSrv { get; } = wallet_threshold_srv;
+    private IFinancialBlockingService FinancialBlocking { get; } = financial_blocking;
     private IAccountSettlementGate SettlementGate { get; } = settlement_gate;
     private IOptions<ManagementOptions> Options { get; } = options;
     private Lazy<ISelfServiceGuard> SelfServiceGuard { get; } = self_service_guard;
@@ -362,7 +362,11 @@ class BillingApplication(
             Log.Error(status_error, "Marking the wallet-settled invoice completed failed: code={0}", invoice.Code);
         }
 
-        await WalletThresholdSrv.Value.Evaluate(invoice.UserId);
+        // the debit may take the payer below their floor: re-evaluate the
+        // financial causes and sync the servers
+        var blocking = await FinancialBlocking.Evaluate([invoice.UserId]);
+
+        await FinancialBlocking.ApplyAfterCommit(blocking, JobContext.Value.Username);
 
         await HistoryRepo.Value.Save(JobContext.Value.Username, new HistoryEntity
         {

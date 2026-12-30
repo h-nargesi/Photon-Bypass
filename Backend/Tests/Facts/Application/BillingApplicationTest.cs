@@ -20,8 +20,6 @@ namespace PhotonBypass.Test.Facts.Application;
 
 public class BillingApplicationTest : UnitLevelServiceInitializer
 {
-    private readonly Mock<IWalletThresholdService> _walletThresholdMoq = new();
-
     // The settlement-failure trigger of the revert test: the renewal fails
     // inside the radius sync, after the wallet CAS. The old trigger — the
     // User Manager 25-multiple check — was removed with its bug (Docs/37).
@@ -29,8 +27,6 @@ public class BillingApplicationTest : UnitLevelServiceInitializer
 
     protected override void AddClassTestServices(IHostApplicationBuilder builder)
     {
-        builder.Services.AddTransient(_ => _walletThresholdMoq.Object);
-
         radius_moq
             .Setup(x => x.SyncUserAndActive(It.IsAny<VpnAccountEntity>(),
                 It.Is<RenewalEntity>(r => r.TrafficLimit == 30 * StaticValues.BytesInGigLong)))
@@ -626,8 +622,9 @@ public class BillingApplicationTest : UnitLevelServiceInitializer
         (await billing_app.RegisterReceipt(top_up_code, null, null, null, "receipt text")).Code.Should().Be(200);
 
         // submission moves no counted money: there is nothing to re-evaluate
-        _walletThresholdMoq.Verify(srv => srv.Evaluate(99), Times.Never);
-        _walletThresholdMoq.Verify(srv => srv.CheckAndApply(), Times.Never);
+        var wallet_moq = scope.ServiceProvider.GetRequiredService<WalletRepositoryMoq>();
+
+        wallet_moq.Verify(repo => repo.GetFinancialBlockingScope(It.IsAny<IReadOnlyCollection<int>?>()), Times.Never);
     }
 
     [Fact]
@@ -636,6 +633,7 @@ public class BillingApplicationTest : UnitLevelServiceInitializer
         using var scope = App.Services.CreateScope();
         var job_context = scope.ServiceProvider.GetRequiredService<IJobContext>();
         var billing_app = scope.ServiceProvider.GetRequiredService<IBillingApplication>();
+        var wallet_moq = scope.ServiceProvider.GetRequiredService<WalletRepositoryMoq>();
 
         job_context.InjectJobContext(2, "User2", "User2");
 
@@ -643,8 +641,9 @@ public class BillingApplicationTest : UnitLevelServiceInitializer
 
         (await billing_app.SettleWallet(code)).Code.Should().Be(200);
 
-        _walletThresholdMoq.Verify(srv => srv.Evaluate(2), Times.Once);
-        _walletThresholdMoq.Verify(srv => srv.CheckAndApply(), Times.Never);
+        // the debit re-evaluated the financial causes for exactly this payer
+        wallet_moq.Verify(repo => repo.GetFinancialBlockingScope(
+            It.Is<IReadOnlyCollection<int>?>(ids => ids!.Count == 1 && ids.Contains(2))), Times.Once);
     }
 
     [Fact]

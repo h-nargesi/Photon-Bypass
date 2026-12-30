@@ -1,5 +1,7 @@
 using Microsoft.Extensions.DependencyInjection;
+using PhotonBypass.Application.Billing;
 using PhotonBypass.Application.Plan;
+using PhotonBypass.Domain;
 using PhotonBypass.Domain.Account;
 using PhotonBypass.Domain.Account.Model;
 using PhotonBypass.Domain.Management;
@@ -89,7 +91,7 @@ public class JobInterval(IServiceProvider service_provider) : IJob
 
         if (plan_state_list.Count < 1)
         {
-            await RunWalletThresholdRule(scope_main);
+            await RunFinancialBlockingSweep(scope_main);
             return;
         }
 
@@ -125,15 +127,21 @@ public class JobInterval(IServiceProvider service_provider) : IJob
             Log.Error(error, "A parallel JobInterval branch failed; the rest of JobInterval continues.");
         }
 
-        await RunWalletThresholdRule(scope_main);
+        await RunFinancialBlockingSweep(scope_main);
     }
 
-    private static async Task RunWalletThresholdRule(IServiceScope scope_main)
+    private static async Task RunFinancialBlockingSweep(IServiceScope scope_main)
     {
-        var wallet_threshold_srv = scope_main.ServiceProvider
-            .GetRequiredService<IWalletThresholdService>();
+        // The periodic financial-blocking sweep (Docs/51 §4, Docs/52 §6): one
+        // batched read of every payer's balance, effective floor and
+        // outstanding rejections, then the Blocked/Active transitions. A
+        // threshold change applies here, never on edit.
+        var blocking_srv = scope_main.ServiceProvider
+            .GetRequiredService<IFinancialBlockingService>();
 
-        await wallet_threshold_srv.CheckAndApply();
+        var result = await blocking_srv.Sweep();
+
+        await blocking_srv.ApplyAfterCommit(result, scope_main.ServiceProvider.GetRequiredService<IJobContext>().Username);
     }
 
 }

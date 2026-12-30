@@ -188,10 +188,18 @@ public class ReceiptReviewRepositoryTest : OutSourceLevelServiceInitializer
         payer!.GroupId = website.Id;
         await provider.GetRequiredService<IPanelUserRepository>().Save(payer);
 
-        var sweep = await wallet_repo.GetUserGroupSweep();
+        // the blocking scope flags the below-floor payer's accounts with the
+        // cause union (Docs/52 §6): the rejected purchase marks account B,
+        // the below-floor balance marks both; the groupless admin is outside
+        var blocking_scope = (await wallet_repo.GetFinancialBlockingScope(null))
+            .Where(row => row.OwnerUserId == seed.UserId).ToList();
 
-        Assert.Contains(sweep, row => row.UserId == seed.UserId && row.Below);
-        Assert.DoesNotContain(sweep, row => row.UserId == admin_id.Value);
+        Assert.Equal(2, blocking_scope.Count);
+        Assert.All(blocking_scope, row => Assert.True(row.BelowFloor));
+        Assert.All(blocking_scope, row => Assert.True(row.Blocked));
+        Assert.True(blocking_scope.Single(row => row.VpnAccountId == seed.AccountB).DirectCascade);
+        Assert.False(blocking_scope.Single(row => row.VpnAccountId == seed.AccountA).DirectCascade);
+        Assert.DoesNotContain(blocking_scope, row => row.OwnerUserId == admin_id.Value);
         Assert.Empty(await wallet_repo.GetBalances([]));
     }
 

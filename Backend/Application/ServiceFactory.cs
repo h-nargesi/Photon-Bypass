@@ -60,7 +60,10 @@ public static class ServiceFactory
         // Docs/25 D9: the admin connection test
         builder.Services.AddLazyTransient<IServerConnectionTester, ServerConnectionTester>();
         builder.Services.AddLazyTransient<IAccountMonitoringService, AccountMonitoringService>();
-        builder.Services.AddLazyScoped<IWalletThresholdService, WalletThresholdService>();
+        // Docs/51 §4 / Docs/52 §6: the single financial-blocking evaluator
+        // (the retired wallet-threshold radius rule and the cascade's account
+        // moves both live here now)
+        builder.Services.AddLazyScoped<IFinancialBlockingService, FinancialBlockingService>();
         // Docs/56 D9: the outbox worker core — its effect handlers land with
         // the phases that dispatch real server work (Phase 3 settlement)
         builder.Services.AddLazyTransient<IOutboxService, OutboxService>();

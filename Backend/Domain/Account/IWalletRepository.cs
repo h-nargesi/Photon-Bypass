@@ -18,12 +18,8 @@ public interface IWalletRepository : IEditableRepository<WalletEntity>
 
     Task<Dictionary<int, int>> GetWalletsAmount(IEnumerable<int> ids);
 
-    /// <summary>
-    /// Every user whose group has a numeric threshold (Docs/28 D4), flagged
-    /// when their counted balance is below it. A null group or a null
-    /// threshold is the sweep being off, so those users are absent.
-    /// </summary>
-    Task<List<GroupSweepRow>> GetUserGroupSweep();
+    /// <inheritdoc cref="GetFinancialBlockingScope"/>
+    Task<List<FinancialBlockingRow>> GetFinancialBlockingScope(IReadOnlyCollection<int>? payer_ids);
 
     /// <summary>
     /// The counted balance of one user (Docs/52 §0): Completed and Rejected

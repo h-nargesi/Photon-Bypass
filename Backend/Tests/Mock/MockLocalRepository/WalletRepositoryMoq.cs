@@ -15,13 +15,14 @@ internal class WalletRepositoryMoq : Mock<IWalletRepository>, IUnitLevelService
     public readonly Dictionary<int, List<WalletEntity>> Data;
 
     public WalletRepositoryMoq(TransactionalMockDbContext db_context, PanelUserRepositoryMoq panel_user_moq,
-        UserGroupRepositoryMoq group_moq)
-        : this(db_context, panel_user_moq, group_moq, FilePath)
+        UserGroupRepositoryMoq group_moq, VpnAccountRepositoryMoq vpn_account_moq, IServiceProvider services)
+        : this(db_context, panel_user_moq, group_moq, vpn_account_moq, services, FilePath)
     {
     }
 
     protected WalletRepositoryMoq(TransactionalMockDbContext db_context, PanelUserRepositoryMoq panel_user_moq,
-        UserGroupRepositoryMoq group_moq, string file_path)
+        UserGroupRepositoryMoq group_moq, VpnAccountRepositoryMoq vpn_account_moq, IServiceProvider services,
+        string file_path)
     {
         var raw_text = File.ReadAllText(file_path)
             .PrepareAllDateTimes();
@@ -80,21 +81,50 @@ internal class WalletRepositoryMoq : Mock<IWalletRepository>, IUnitLevelService
                 return Task.FromResult(result);
             });
 
-        Setup(x => x.GetUserGroupSweep())
-            .Returns(() =>
+        // the scope query mirror (Docs/51 §4 / Docs/52 §6): causes per account
+        // resolved by payer — ownerless users pay for themselves, an Owner
+        // set is a dependent who cannot renew and resolves on the owner
+        Setup(x => x.GetFinancialBlockingScope(It.IsAny<IReadOnlyCollection<int>?>()))
+            .Returns<IReadOnlyCollection<int>?>(payer_ids =>
             {
-                var thresholds = group_moq.Data.ToDictionary(group => group.Id, group => group.Threshold);
+                // resolved lazily: the renewal moq depends on this moq, so a
+                // constructor dependency would be a cycle
+                var renewal_moq = services.GetRequiredService<RenewalRepositoryMoq>();
+                var users = panel_user_moq.Data.Values
+                    .Where(user => payer_ids is not { Count: > 0 }
+                        ? true
+                        : user.Owner is int scoped_owner && payer_ids.Contains(scoped_owner)
+                          || (user.Owner is null && payer_ids.Contains(user.Id)))
+                    .Select(user => (User: user, PayerId: user.Owner is int owner ? owner : user.Id));
 
-                var result = panel_user_moq.Data.Values
-                    .Where(user => user.GroupId is int group_id && thresholds.ContainsKey(group_id))
-                    .Select(user =>
+                var rejected_purchases = renewal_moq.Data
+                    .Where(r => Data.Values.SelectMany(x => x).Any(w => w.Id == r.WalletDebit && w.Status == BalanceStatus.Rejected))
+                    .Select(r => r.VpnAccountId)
+                    .ToHashSet();
+
+                var result = users.SelectMany(entry =>
                     {
-                        // the threshold is mandatory (Docs/56 D4): every
-                        // grouped user is ruled — only the groupless are out
-                        var threshold = thresholds[user.GroupId!.Value];
-                        var rows = Data.TryGetValue(user.Id, out var found) ? found : [];
+                        var payer = panel_user_moq.Data.Values.FirstOrDefault(p => p.Id == entry.PayerId);
+                        var payer_rows = Data.TryGetValue(entry.PayerId, out var found) ? found : [];
+                        var payer_wallet = CountedBalance(payer_rows);
+                        var payer_threshold = payer?.PersonalThreshold
+                            ?? (payer?.GroupId is int group_id ? group_moq.Data.FirstOrDefault(g => g.Id == group_id)?.Threshold : null);
+                        var payer_has_rejected = payer_rows.Any(w => w.Status == BalanceStatus.Rejected && w.Direction == BalanceDirection.Debit);
 
-                        return new GroupSweepRow { UserId = user.Id, Below = CountedBalance(rows) < threshold };
+                        return vpn_account_moq.Data
+                            .Where(account => account.UserId == entry.User.Id
+                                && account.Status is VpnAccountStatus.Active or VpnAccountStatus.Blocked)
+                            .Select(account => new FinancialBlockingRow
+                            {
+                                VpnAccountId = account.Id,
+                                Username = account.Username,
+                                OwnerUserId = entry.User.Id,
+                                PayerId = entry.PayerId,
+                                AccountStatus = account.Status,
+                                BelowFloor = payer_threshold is int threshold && payer_wallet < threshold,
+                                DirectCascade = rejected_purchases.Contains(account.Id),
+                                InheritedCascade = entry.User.Id != entry.PayerId && payer_has_rejected,
+                            });
                     })
                     .ToList();
 

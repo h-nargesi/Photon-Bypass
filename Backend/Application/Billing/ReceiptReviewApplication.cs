@@ -1,6 +1,5 @@
 using PhotonBypass.Application.Account;
 using PhotonBypass.Application.Billing.Model;
-using PhotonBypass.Application.Management;
 using PhotonBypass.Application.Model;
 using PhotonBypass.Domain;
 using PhotonBypass.Domain.Account;
@@ -16,10 +15,11 @@ using Serilog;
 namespace PhotonBypass.Application.Billing;
 
 /// <summary>
-/// Admin review of card-to-card receipts (Docs/15 review phase): the receipt
-/// queue with its image, approve (credit becomes final, rejected purchases
-/// are restored as real money arrived) and reject (credit removed, the debt
-/// cascade revokes the newest purchases). Admin only, in depth.
+/// Admin review of card-to-card receipts (Docs/15 review phase, amended
+/// Docs/51 §3/§4 and Docs/52 §3/§4.3): the receipt queue with its image,
+/// approve — the credit becomes counted, rejected purchases are restored and
+/// the financial causes are re-evaluated — and reject — the evidence is
+/// refused with no money effect. Admin only, in depth.
 /// </summary>
 public interface IReceiptReviewApplication
 {
@@ -38,8 +38,8 @@ class ReceiptReviewApplication(
     IWalletRepository wallet_repo,
     Lazy<IPanelUserRepository> panel_user_repo,
     IDebtCascadeService debt_cascade,
+    IFinancialBlockingService financial_blocking,
     Lazy<IHistoryRepository> history_repo,
-    Lazy<IWalletThresholdService> wallet_threshold_srv,
     Lazy<ISocialMediaService> social_srv,
     Lazy<IEmailService> email_srv,
     Lazy<ISelfServiceGuard> self_service_guard,
@@ -62,9 +62,9 @@ class ReceiptReviewApplication(
 
     private IDebtCascadeService DebtCascade { get; } = debt_cascade;
 
-    private Lazy<IHistoryRepository> HistoryRepo { get; } = history_repo;
+    private IFinancialBlockingService FinancialBlocking { get; } = financial_blocking;
 
-    private Lazy<IWalletThresholdService> WalletThresholdSrv { get; } = wallet_threshold_srv;
+    private Lazy<IHistoryRepository> HistoryRepo { get; } = history_repo;
 
     private Lazy<ISocialMediaService> SocialSrv { get; } = social_srv;
 
@@ -136,7 +136,7 @@ class ReceiptReviewApplication(
 
     private async Task<ApiResult> ApproveCore(InvoiceEntity invoice)
     {
-        DebtCascadeResult cascade;
+        FinancialBlockingResult blocking;
 
         await InvoiceRepo.DbContext.BeginTransactionAsync();
 
@@ -146,8 +146,11 @@ class ReceiptReviewApplication(
 
             await WalletRepo.SetInvoiceRowsStatus(invoice.Code, BalanceDirection.Credit, BalanceStatus.Verifying, BalanceStatus.Completed);
 
-            // D6: real money arrived — rejected purchases come back oldest-first
-            cascade = await DebtCascade.RestoreForCredit(invoice.UserId);
+            // real money arrived: rejected purchases come back oldest-first
+            // and the financial causes are recomputed in the same transaction
+            await DebtCascade.RestoreForCredit(invoice.UserId);
+
+            blocking = await FinancialBlocking.Evaluate([invoice.UserId]);
 
             await InvoiceRepo.DbContext.CommitAsync();
         }
@@ -157,7 +160,7 @@ class ReceiptReviewApplication(
             throw;
         }
 
-        await DebtCascade.ApplyAfterCommit(cascade, JobContext.Value.Username);
+        await FinancialBlocking.ApplyAfterCommit(blocking, JobContext.Value.Username);
 
         // D13: the approval is a History row only — no email, no social message
         await HistoryRepo.Value.Save(JobContext.Value.Username, new HistoryEntity
@@ -170,15 +173,11 @@ class ReceiptReviewApplication(
             Price = invoice.Payable,
         });
 
-        await WalletThresholdSrv.Value.Evaluate(invoice.UserId);
-
         return ApiResult.Success("رسید تایید شد.");
     }
 
     private async Task<ApiResult> RejectCore(InvoiceEntity invoice)
     {
-        DebtCascadeResult cascade;
-
         await InvoiceRepo.DbContext.BeginTransactionAsync();
 
         try
@@ -187,9 +186,9 @@ class ReceiptReviewApplication(
 
             await WalletRepo.SetInvoiceRowsStatus(invoice.Code, BalanceDirection.Credit, BalanceStatus.Verifying, BalanceStatus.Failed);
 
-            // D7: the cascade never touches another receipt — those stay
-            // Verifying in the queue and stop counting (note 4)
-            cascade = await DebtCascade.BlockForDebt(invoice.UserId);
+            // rejecting unreviewed evidence moves no counted money (Docs/51
+            // §3): no credit was recorded, so there is no cascade to run and
+            // no financial cause changes
 
             await InvoiceRepo.DbContext.CommitAsync();
         }
@@ -198,8 +197,6 @@ class ReceiptReviewApplication(
             await InvoiceRepo.DbContext.RollbackAsync();
             throw;
         }
-
-        await DebtCascade.ApplyAfterCommit(cascade, JobContext.Value.Username);
 
         await HistoryRepo.Value.Save(JobContext.Value.Username, new HistoryEntity
         {
@@ -211,23 +208,9 @@ class ReceiptReviewApplication(
             Price = -invoice.Payable,
         });
 
-        if (cascade.RevokedPurchases.Count > 0)
-        {
-            await HistoryRepo.Value.Save(JobContext.Value.Username, new HistoryEntity
-            {
-                Target = invoice.UserId,
-                Category = EventCategory.Transaction,
-                Type = EventType.Warning,
-                Title = FinanceHistoryTitle,
-                Description = $"{cascade.RevokedPurchases.Count} خرید به علت بدهی باطل شد.",
-            });
-        }
+        await NotifyRejection(invoice, []);
 
-        await NotifyRejection(invoice, cascade);
-
-        await WalletThresholdSrv.Value.Evaluate(invoice.UserId);
-
-        return ApiResult.Success(RejectionMessage(cascade));
+        return ApiResult.Success(RejectionMessage());
     }
 
     private async Task EnsureAdmin()
@@ -275,7 +258,7 @@ class ReceiptReviewApplication(
     /// account can be reached on, else the validated email; never fails the
     /// committed rejection.
     /// </summary>
-    private async Task NotifyRejection(InvoiceEntity invoice, DebtCascadeResult cascade)
+    private async Task NotifyRejection(InvoiceEntity invoice, List<BlockedAccount> blocked_accounts)
     {
         try
         {
@@ -287,7 +270,7 @@ class ReceiptReviewApplication(
                 Amount = invoice.Payable,
                 InvoiceCode = invoice.Code,
                 Balance = await WalletRepo.GetBalance(invoice.UserId),
-                BlockedUsernames = [.. cascade.BlockedAccounts.Select(account => account.Username)],
+                BlockedUsernames = [.. blocked_accounts.Select(account => account.Username)],
             };
 
             if (SocialSrv.Value.Supports(payer))
@@ -319,20 +302,8 @@ class ReceiptReviewApplication(
         }
     }
 
-    private static string RejectionMessage(DebtCascadeResult cascade)
+    private static string RejectionMessage()
     {
-        var message = "رسید رد شد.";
-
-        if (cascade.RevokedPurchases.Count > 0)
-        {
-            message += $" {cascade.RevokedPurchases.Count} خرید باطل شد.";
-        }
-
-        if (cascade.BlockedAccounts.Count > 0)
-        {
-            message += $" {cascade.BlockedAccounts.Count} اکانت مسدود شد.";
-        }
-
-        return message;
+        return "رسید رد شد.";
     }
 }

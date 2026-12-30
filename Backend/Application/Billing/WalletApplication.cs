@@ -42,7 +42,7 @@ class WalletApplication(
     Lazy<IPanelUserRepository> panel_user_repo,
     Lazy<IAccountApplication> account_app,
     Lazy<IHistoryRepository> history_repo,
-    Lazy<IWalletThresholdService> wallet_threshold_srv,
+    IFinancialBlockingService financial_blocking,
     Lazy<IDebtCascadeService> debt_cascade,
     IAccountSettlementGate settlement_gate,
     Lazy<ISelfServiceGuard> self_service_guard,
@@ -64,7 +64,7 @@ class WalletApplication(
 
     private Lazy<IHistoryRepository> HistoryRepo { get; } = history_repo;
 
-    private Lazy<IWalletThresholdService> WalletThresholdSrv { get; } = wallet_threshold_srv;
+    private IFinancialBlockingService FinancialBlocking { get; } = financial_blocking;
 
     private Lazy<IDebtCascadeService> DebtCascade { get; } = debt_cascade;
 
@@ -105,19 +105,17 @@ class WalletApplication(
         var target = await AccountApp.Value.GetActiveUser(JobContext.Value.Target);
 
         // serialized with the receipt review of the same payer: both pick the
-        // purchases to restore from the strict balance
+        // purchases to restore from the counted balance
+        FinancialBlockingResult? blocking = null;
+
         await SettlementGate.RunExclusively(target.Id, async () =>
         {
-            var cascade = await SaveAdjustment(target.Id, actor.Id, direction, amount, description);
+            blocking = await SaveAdjustment(target.Id, actor.Id, direction, amount, description);
 
-            if (cascade != null)
+            if (blocking != null)
             {
-                await DebtCascade.Value.ApplyAfterCommit(cascade, JobContext.Value.Username);
+                await FinancialBlocking.ApplyAfterCommit(blocking, JobContext.Value.Username);
             }
-
-            // A debit can push the account below the deactivation threshold (D5:
-            // negative balance is allowed — the threshold rule is the antidote).
-            await WalletThresholdSrv.Value.Evaluate(target.Id);
         });
 
         await HistoryRepo.Value.Save(JobContext.Value.Username, new HistoryEntity
@@ -136,10 +134,10 @@ class WalletApplication(
         return ApiResult.Success("تراکنش کیف پول ثبت شد.");
     }
 
-    /// <summary>The credit/debit row and — for a credit — the restore step, in one transaction.</summary>
-    private async Task<DebtCascadeResult?> SaveAdjustment(int target_id, int actor_id, BalanceDirection direction, int amount, string description)
+    /// <summary>The credit/debit row and — for a credit — the restore and cause re-evaluation, in one transaction.</summary>
+    private async Task<FinancialBlockingResult?> SaveAdjustment(int target_id, int actor_id, BalanceDirection direction, int amount, string description)
     {
-        DebtCascadeResult? cascade = null;
+        FinancialBlockingResult? blocking = null;
 
         await WalletRepo.DbContext.BeginTransactionAsync();
 
@@ -155,12 +153,15 @@ class WalletApplication(
                 ActorId = actor_id,
             });
 
-            // D6: an admin credit is real money — rejected purchases come
-            // back oldest-first in the same transaction as the credit row
+            // an admin credit is real money: rejected purchases come back
+            // oldest-first and the causes are recomputed in the same
+            // transaction as the credit row
             if (direction == BalanceDirection.Credit)
             {
-                cascade = await DebtCascade.Value.RestoreForCredit(target_id);
+                await DebtCascade.Value.RestoreForCredit(target_id);
             }
+
+            blocking = await FinancialBlocking.Evaluate([target_id]);
 
             await WalletRepo.DbContext.CommitAsync();
         }
@@ -170,7 +171,7 @@ class WalletApplication(
             throw;
         }
 
-        return cascade;
+        return blocking;
     }
 
     public async Task<ApiResult<PagedResult<WalletTransactionModel>>> GetHistory(int page)

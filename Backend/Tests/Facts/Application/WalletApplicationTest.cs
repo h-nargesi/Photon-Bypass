@@ -22,11 +22,8 @@ namespace PhotonBypass.Test.Facts.Application;
 /// </summary>
 public class WalletApplicationTest : UnitLevelServiceInitializer
 {
-    private readonly Mock<IWalletThresholdService> _walletThresholdMoq = new();
-
     protected override void AddClassTestServices(IHostApplicationBuilder builder)
     {
-        builder.Services.AddTransient(_ => _walletThresholdMoq.Object);
     }
 
     [Fact]
@@ -80,26 +77,24 @@ public class WalletApplicationTest : UnitLevelServiceInitializer
         var job_context = scope.ServiceProvider.GetRequiredService<IJobContext>();
         var account_moq = scope.ServiceProvider.GetRequiredService<PanelUserRepositoryMoq>();
         var wallet_repo = scope.ServiceProvider.GetRequiredService<IWalletRepository>();
+        var wallet_moq = scope.ServiceProvider.GetRequiredService<WalletRepositoryMoq>();
         var application = scope.ServiceProvider.GetRequiredService<IWalletApplication>();
 
         account_moq.Data["User99"].Type = PanelUserType.Admin;
         job_context.InjectJobContext(99, "User99", "User2");
 
         var before = await wallet_repo.GetBalance(2);
-        var balance_at_evaluate = int.MinValue;
-
-        _walletThresholdMoq.Setup(srv => srv.Evaluate(2))
-            .Returns(async () =>
-            {
-                balance_at_evaluate = await wallet_repo.GetBalance(2);
-            });
 
         var result = await application.Adjust(BalanceDirection.Debit, 100, "تصحیح حساب");
 
         Assert.Equal(2, result.Code / 100);
-        Assert.Equal(before - 100, balance_at_evaluate);
-        _walletThresholdMoq.Verify(srv => srv.Evaluate(2), Times.Once);
-        _walletThresholdMoq.Verify(srv => srv.CheckAndApply(), Times.Never);
+        Assert.Equal(before - 100, await wallet_repo.GetBalance(2));
+
+        // the financial causes were re-evaluated for exactly this payer,
+        // inside the adjustment's transaction — the real service reads the
+        // saved row through the scoped moq data
+        wallet_moq.Verify(repo => repo.GetFinancialBlockingScope(
+            It.Is<IReadOnlyCollection<int>?>(ids => ids!.Count == 1 && ids.Contains(2))), Times.Once);
     }
 
     [Fact]
