@@ -81,7 +81,7 @@ public class BillingApplicationTest : UnitLevelServiceInitializer
     }
 
     [Fact]
-    public async Task IssueTopUp_DoesNotCancelAPendingPlanInvoice()
+    public async Task IssueTopUp_CancelsOpenInvoices_AndAVerifyingReceiptRefuses()
     {
         using var scope = App.Services.CreateScope();
         var job_context = scope.ServiceProvider.GetRequiredService<IJobContext>();
@@ -91,13 +91,23 @@ public class BillingApplicationTest : UnitLevelServiceInitializer
         job_context.InjectJobContext(2, "User2", "User2");
 
         // the user is mid-payment of a renewal and charges the wallet from
-        // the header chip: the pending purchase must survive (Docs/34 D5)
+        // the header chip: the single-open-invoice rule cancels the purchase
+        // intent — the latest intent wins (Docs/52 D5)
         var plan_code = (await billing_app.IssuePlanInvoice(180, "User2t|2u|120d|50g", "پلن تست")).Data!.Value;
 
         var top_up_code = (await billing_app.IssueTopUp(500)).Data!.Value;
 
-        Assert.Equal(InvoiceStatus.Pending, invoice_moq.Data.Single(i => i.Code == plan_code).Status);
+        Assert.Equal(InvoiceStatus.Canceled, invoice_moq.Data.Single(i => i.Code == plan_code).Status);
         Assert.Equal(InvoiceStatus.Pending, invoice_moq.Data.Single(i => i.Code == top_up_code).Status);
+
+        // submitted evidence holds the payer's issues until the review lands
+        await billing_app.RegisterReceipt(top_up_code, 500, null, null, null, "receipt text");
+
+        await Assert.ThrowsAsync<UserException>(() => billing_app.IssueTopUp(300));
+        await Assert.ThrowsAsync<UserException>(() =>
+            billing_app.IssuePlanInvoice(300, "User2t|2u|120d|50g", "پلن تست"));
+
+        Assert.Single(invoice_moq.Data, i => i.UserId == 2 && i.Status == InvoiceStatus.Verifying);
     }
 
     [Fact]
@@ -195,10 +205,10 @@ public class BillingApplicationTest : UnitLevelServiceInitializer
         var image = new byte[] { 1, 2, 3 };
 
         await Assert.ThrowsAsync<UserException>(() =>
-            billing_app.RegisterReceipt(code, image, "receipt.jpg", "image/jpeg", "some text"));
+            billing_app.RegisterReceipt(code, 500, image, "receipt.jpg", "image/jpeg", "some text"));
 
         await Assert.ThrowsAsync<UserException>(() =>
-            billing_app.RegisterReceipt(code, null, null, null, null));
+            billing_app.RegisterReceipt(code, 500, null, null, null, null));
     }
 
     [Fact]
@@ -214,20 +224,20 @@ public class BillingApplicationTest : UnitLevelServiceInitializer
         var image = new byte[] { 1, 2, 3 };
 
         await Assert.ThrowsAsync<UserException>(() =>
-            billing_app.RegisterReceipt(code, image, "receipt.gif", "image/gif", null));
+            billing_app.RegisterReceipt(code, 500, image, "receipt.gif", "image/gif", null));
 
         await Assert.ThrowsAsync<UserException>(() =>
-            billing_app.RegisterReceipt(code, image, "receipt.jpg", "text/html", null));
+            billing_app.RegisterReceipt(code, 500, image, "receipt.jpg", "text/html", null));
 
         var long_text = new string('x', 1001);
 
         await Assert.ThrowsAsync<UserException>(() =>
-            billing_app.RegisterReceipt(code, null, null, null, long_text));
+            billing_app.RegisterReceipt(code, 500, null, null, null, long_text));
 
         var big_image = new byte[2_097_153];
 
         await Assert.ThrowsAsync<UserException>(() =>
-            billing_app.RegisterReceipt(code, big_image, "receipt.jpg", "image/jpeg", null));
+            billing_app.RegisterReceipt(code, 500, big_image, "receipt.jpg", "image/jpeg", null));
     }
 
     [Fact]
@@ -245,13 +255,14 @@ public class BillingApplicationTest : UnitLevelServiceInitializer
 
         var code = (await billing_app.IssueTopUp(500)).Data!.Value;
 
-        var result = await billing_app.RegisterReceipt(code, null, null, null, "receipt text");
+        var result = await billing_app.RegisterReceipt(code, 500, null, null, null, "receipt text");
 
         Assert.Equal(2, result.Code / 100);
 
         var invoice = invoice_moq.Data.Single(i => i.Code == code);
         Assert.Equal(InvoiceStatus.Verifying, invoice.Status);
         Assert.Equal("receipt text", invoice.ReceiptText);
+        Assert.Equal(500, invoice.ReceiptAmount);
         Assert.NotNull(invoice.ReceiptAt);
         Assert.True(invoice.HasReceipt);
 
@@ -265,7 +276,7 @@ public class BillingApplicationTest : UnitLevelServiceInitializer
         Assert.Equal(balance_before, await wallet_repo.GetBalance(99));
 
         await Assert.ThrowsAsync<UserException>(() =>
-            billing_app.RegisterReceipt(code, null, null, null, "second receipt"));
+            billing_app.RegisterReceipt(code, 500, null, null, null, "second receipt"));
     }
 
     [Fact]
@@ -284,7 +295,12 @@ public class BillingApplicationTest : UnitLevelServiceInitializer
 
         var code = (await billing_app.IssuePlanInvoice(180, "User99t|2u|120d|50g", "پلن تست")).Data!.Value;
 
-        var result = await billing_app.RegisterReceipt(code, null, null, null, "receipt text");
+        // a declared amount that differs from the invoice is refused: to pay
+        // a different amount the payer cancels and issues a new invoice
+        await Assert.ThrowsAsync<UserException>(() =>
+            billing_app.RegisterReceipt(code, 179, null, null, null, "receipt text"));
+
+        var result = await billing_app.RegisterReceipt(code, 180, null, null, null, "receipt text");
 
         Assert.Equal(2, result.Code / 100);
 
@@ -519,7 +535,7 @@ public class BillingApplicationTest : UnitLevelServiceInitializer
         job_context.InjectJobContext(3, "User3", "User3");
 
         await Assert.ThrowsAsync<UserException>(() =>
-            billing_app.RegisterReceipt(code, null, null, null, "stolen receipt"));
+            billing_app.RegisterReceipt(code, 500, null, null, null, "stolen receipt"));
 
         Assert.Empty((await wallet_repo.GetTransactions(3)).Where(w => w.InvoiceCode == code));
         Assert.Empty((await wallet_repo.GetTransactions(2)).Where(w => w.InvoiceCode == code));
@@ -539,7 +555,7 @@ public class BillingApplicationTest : UnitLevelServiceInitializer
         var covered_code = (await billing_app.IssuePlanInvoice(180, "User2t|2u|120d|50g", "پلن تست")).Data!.Value;
 
         await Assert.ThrowsAsync<UserException>(() =>
-            billing_app.RegisterReceipt(covered_code, null, null, null, "receipt"));
+            billing_app.RegisterReceipt(covered_code, 0, null, null, null, "receipt"));
 
         // Already-settled (Canceled) invoice must not take a receipt either.
         var topup_code = (await billing_app.IssueTopUp(500)).Data!.Value;
@@ -547,7 +563,7 @@ public class BillingApplicationTest : UnitLevelServiceInitializer
         await invoice_repo.TransitionStatus(topup_code, InvoiceStatus.Pending, InvoiceStatus.Canceled);
 
         await Assert.ThrowsAsync<UserException>(() =>
-            billing_app.RegisterReceipt(topup_code, null, null, null, "receipt"));
+            billing_app.RegisterReceipt(topup_code, 500, null, null, null, "receipt"));
     }
 
     [Fact]
@@ -562,7 +578,7 @@ public class BillingApplicationTest : UnitLevelServiceInitializer
 
         var code = (await billing_app.IssueTopUp(500)).Data!.Value;
 
-        var result = await billing_app.RegisterReceipt(code, null, null, null, new string('x', 1000));
+        var result = await billing_app.RegisterReceipt(code, 500, null, null, null, new string('x', 1000));
 
         Assert.Equal(2, result.Code / 100);
 
@@ -587,7 +603,7 @@ public class BillingApplicationTest : UnitLevelServiceInitializer
 
         var code = (await billing_app.IssuePlanInvoice(100, "User99t|2u|120d|50g", "پلن تست")).Data!.Value;
 
-        var result = await billing_app.RegisterReceipt(code, null, null, null, "receipt text");
+        var result = await billing_app.RegisterReceipt(code, 100, null, null, null, "receipt text");
 
         Assert.Equal(2, result.Code / 100);
 
@@ -615,11 +631,15 @@ public class BillingApplicationTest : UnitLevelServiceInitializer
 
         var plan_code = (await billing_app.IssuePlanInvoice(180, "User99t|2u|120d|50g", "پلن تست")).Data!.Value;
 
-        (await billing_app.RegisterReceipt(plan_code, null, null, null, "receipt text")).Code.Should().Be(200);
+        (await billing_app.RegisterReceipt(plan_code, 180, null, null, null, "receipt text")).Code.Should().Be(200);
+
+        // the verifying receipt of one payer holds that payer's issues only:
+        // another payer's top-up flows untouched
+        job_context.InjectJobContext(2, "User2", "User2");
 
         var top_up_code = (await billing_app.IssueTopUp(500)).Data!.Value;
 
-        (await billing_app.RegisterReceipt(top_up_code, null, null, null, "receipt text")).Code.Should().Be(200);
+        (await billing_app.RegisterReceipt(top_up_code, 500, null, null, null, "receipt text")).Code.Should().Be(200);
 
         // submission moves no counted money: there is nothing to re-evaluate
         var wallet_moq = scope.ServiceProvider.GetRequiredService<WalletRepositoryMoq>();
@@ -677,7 +697,7 @@ public class BillingApplicationTest : UnitLevelServiceInitializer
         Func<Task> top_up = () => billing_app.IssueTopUp(500);
         Func<Task> get_invoice = () => billing_app.GetInvoice(100001);
         Func<Task> settle = () => billing_app.SettleWallet(100001);
-        Func<Task> receipt = () => billing_app.RegisterReceipt(100001, null, null, null, "receipt");
+        Func<Task> receipt = () => billing_app.RegisterReceipt(100001, 500, null, null, null, "receipt");
 
         (await top_up.Should().ThrowAsync<UserException>()).Which.HttpCode.Should().Be(403);
         (await get_invoice.Should().ThrowAsync<UserException>()).Which.HttpCode.Should().Be(403);

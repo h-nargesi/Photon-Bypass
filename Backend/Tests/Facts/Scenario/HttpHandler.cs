@@ -231,6 +231,7 @@ public partial class HttpHandler(ProgramLevelInitializer.Factory factory) : Prog
 
     protected async Task<ApiResult> RegisterReceipt(
         int code,
+        int amount,
         byte[]? file = null,
         string? file_name = null,
         string? content_type = null,
@@ -241,6 +242,7 @@ public partial class HttpHandler(ProgramLevelInitializer.Factory factory) : Prog
         using var form = new MultipartFormDataContent();
 
         form.Add(new StringContent(code.ToString()), "code");
+        form.Add(new StringContent(amount.ToString()), "amount");
 
         if (target != null) form.Add(new StringContent(target), "target");
         if (text != null) form.Add(new StringContent(text), "text");
@@ -299,9 +301,15 @@ public partial class HttpHandler(ProgramLevelInitializer.Factory factory) : Prog
         return (await CheckResponse<object>(response, status_code))!;
     }
 
-    protected async Task<ApiResult> RejectReceipt(int code, int status_code = 2)
+    protected async Task<ApiResult> RejectReceipt(int code, string reason = "مغایرت مبلغ با واریز بانکی", int status_code = 2)
     {
-        var response = await Client.PostAsJsonAsync("/api/billing/reject-receipt", new { code });
+        var response = await Client.PostAsJsonAsync("/api/billing/reject-receipt", new { code, reason });
+        return (await CheckResponse<object>(response, status_code))!;
+    }
+
+    protected async Task<ApiResult> RejectApproved(int code, string reason = "مغایرت مبلغ با واریز بانکی", int status_code = 2)
+    {
+        var response = await Client.PostAsJsonAsync("/api/billing/reject-approved", new { code, reason });
         return (await CheckResponse<object>(response, status_code))!;
     }
 

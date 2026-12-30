@@ -50,7 +50,7 @@ public class PayerSeparationTest(ProgramLevelInitializer.Factory factory) : Http
         await Estimate(account_id, 1, 120, 50, status: 403);
         await Pay(50_000, status: 403);
         await GetInvoice(999_999, status: 403);
-        await RegisterReceipt(999_999, text: "receipt", status: 403);
+        await RegisterReceipt(999_999, 0, text: "receipt", status: 403);
         await SettleWallet(999_999, status: 403);
     }
 

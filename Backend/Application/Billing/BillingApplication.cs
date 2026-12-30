@@ -58,15 +58,21 @@ class BillingApplication(
 
         var user_id = (await SelfServiceGuard.Value.ResolvePayingActor()).Id;
 
+        // Docs/51 D1 / Docs/52 D5: one open invoice per payer — a Verifying
+        // receipt refuses the issue, otherwise every open invoice cancels
+        if (await InvoiceRepo.HasVerifyingInvoice(user_id))
+        {
+            throw new UserException("رسید پرداخت شما در انتظار بررسی است؛ تا تعیین تکلیف آن فاکتور جدیدی صادر نمی‌شود.",
+                $"A verifying receipt holds the issue: user-id={user_id}");
+        }
+
         var code = await InvoiceRepo.GenerateNewInvoiceCode();
 
         await InvoiceRepo.DbContext.BeginTransactionAsync();
 
         try
         {
-            // a top-up cancels only pending top-ups: charging the wallet must
-            // not kill a pending purchase (Docs/34 D5)
-            await InvoiceRepo.CancelPreviousPending(user_id, InvoiceKind.TopUp);
+            await InvoiceRepo.CancelOpenInvoices(user_id);
 
             await InvoiceRepo.Insert(new InvoiceEntity
             {
@@ -100,6 +106,14 @@ class BillingApplication(
         var user_id = RequireUserId();
         var balance = await WalletRepo.GetBalance(user_id);
 
+        // Docs/51 D1 / Docs/52 D5: the same single-open-invoice lock — a
+        // Verifying receipt means the renewal does not proceed
+        if (await InvoiceRepo.HasVerifyingInvoice(user_id))
+        {
+            throw new UserException("رسید پرداخت شما در انتظار بررسی است؛ تا تعیین تکلیف آن تمدید انجام نمی‌شود.",
+                $"A verifying receipt holds the purchase: user-id={user_id}");
+        }
+
         var wallet_deduction = Math.Max(Math.Min(balance, estimate), 0);
         var payable = estimate - balance;
 
@@ -109,7 +123,7 @@ class BillingApplication(
 
         try
         {
-            await InvoiceRepo.CancelPreviousPending(user_id);
+            await InvoiceRepo.CancelOpenInvoices(user_id);
 
             await InvoiceRepo.Insert(new InvoiceEntity
             {
@@ -202,7 +216,7 @@ class BillingApplication(
         return ApiResult<InvoiceModel?>.Success(result);
     }
 
-    public async Task<ApiResult> RegisterReceipt(int code, byte[]? image, string? file_name, string? content_type, string? text)
+    public async Task<ApiResult> RegisterReceipt(int code, int amount, byte[]? image, string? file_name, string? content_type, string? text)
     {
         await SelfServiceGuard.Value.EnsureCanRenew();
 
@@ -228,10 +242,24 @@ class BillingApplication(
             ValidateReceiptImage(image!, file_name, content_type);
         }
 
-        if (invoice.Status != InvoiceStatus.Pending || invoice.Payable <= 0)
+        if (invoice.Status is not (InvoiceStatus.Pending or InvoiceStatus.Delivered))
         {
             throw new UserException("این فاکتور در انتظار ثبت رسید نیست!",
-                $"Invoice is not awaiting a receipt: code={code}, status={invoice.Status}, payable={invoice.Payable}");
+                $"Invoice is not awaiting a receipt: code={code}, status={invoice.Status}");
+        }
+
+        if (invoice.Payable <= 0)
+        {
+            throw new UserException("این فاکتور مبلغ قابل پرداخت ندارد!", $"Invoice carries no payable: code={code}");
+        }
+
+        // the declared numeric amount must equal the invoice amount: to pay a
+        // different amount the payer cancels and issues a new invoice
+        // (Docs/51 §1.1)
+        if (amount != invoice.Payable)
+        {
+            throw new UserException("مبلغ رسید باید با مبلغ فاکتور یکسان باشد!",
+                $"Receipt amount differs from the invoice: code={code}, amount={amount}, payable={invoice.Payable}");
         }
 
         var credit = new WalletEntity
@@ -248,7 +276,7 @@ class BillingApplication(
 
         try
         {
-            var updated = await InvoiceRepo.RegisterReceipt(invoice.Code, has_image ? image : null, has_text ? text : null);
+            var updated = await InvoiceRepo.RegisterReceipt(invoice.Code, amount, has_image ? image : null, has_text ? text : null);
 
             if (updated < 1)
             {
@@ -267,12 +295,13 @@ class BillingApplication(
         }
 
         Log.Information("Receipt registered: user-id={0}, code={1}, has-image={2}, amount={3}",
-            invoice.UserId, invoice.Code, has_image, invoice.Payable);
+            invoice.UserId, invoice.Code, has_image, amount);
 
         // Docs/52 §3 rule 1: a submitted receipt is evidence awaiting review —
         // zero money effect (the Verifying credit never counts) and the
-        // purchase is never run at submission; approval settles it. No money
-        // changed, so there is no threshold evaluation here either.
+        // purchase is never run at submission; approval settles it. A
+        // delivered bill keeps its purchase: the credit is what arrives late.
+        // No money changed, so there is no threshold evaluation here either.
 
         await HistoryRepo.Value.Save(JobContext.Value.Username, new HistoryEntity
         {
@@ -391,6 +420,54 @@ class BillingApplication(
         {
             Log.Error(e, "Reverting invoice status to pending failed: code={0}", code);
         }
+    }
+
+    public async Task<ApiResult> EditReceipt(int code, byte[]? image, string? file_name, string? content_type, string? text)
+    {
+        await SelfServiceGuard.Value.EnsureCanRenew();
+
+        var invoice = await InvoiceRepo.GetByCodeOwner(JobContext.Value.Target, code)
+                      ?? throw new UserException("فاکتور مورد نظر پیدا نشد!", $"Invoice not found: code={code}");
+
+        var has_image = image is { Length: > 0 };
+        var has_text = !string.IsNullOrEmpty(text);
+
+        if (has_image == has_text)
+        {
+            throw new UserException("برای ویرایش رسید باید تصویر یا متن (فقط یکی) ارسال شود!",
+                $"Invalid receipt payload: code={code}, has-image={has_image}, has-text={has_text}");
+        }
+
+        if (has_text && text!.Length > 1000)
+        {
+            throw new UserException("متن رسید بیش از حد طولانی است!", $"Receipt text too long: {text.Length}");
+        }
+
+        if (has_image)
+        {
+            ValidateReceiptImage(image!, file_name, content_type);
+        }
+
+        if (invoice.Status != InvoiceStatus.Verifying || invoice.ReceiptAt == null)
+        {
+            throw new UserException("این فاکتور در انتظار بررسی است و رسید آن قابل ویرایش نیست!",
+                $"Receipt is not editable: code={code}, status={invoice.Status}");
+        }
+
+        // the replacement runs in place, without a History row: the evidence
+        // only matters to the review that has not happened yet (Docs/51 §1.1)
+        var updated = await InvoiceRepo.EditReceipt(invoice.Code, has_image ? image : null, has_text ? text : null);
+
+        if (updated < 1)
+        {
+            throw new UserException("رسید این فاکتور قبلاً بررسی شده و قابل ویرایش نیست!",
+                $"Receipt edit race lost: code={code}");
+        }
+
+        Log.Information("Receipt edited: user-id={0}, code={1}, has-image={2}",
+            invoice.UserId, invoice.Code, has_image);
+
+        return ApiResult.Success("رسید جایگزین شد و همچنان در انتظار تایید است.");
     }
 
     private async Task SaveIssueHistory(int user_id, int price)

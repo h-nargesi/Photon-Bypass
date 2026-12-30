@@ -17,7 +17,20 @@ public interface IBillingApplication
 
     Task<ApiResult<InvoiceModel?>> GetInvoice(int code);
 
-    Task<ApiResult> RegisterReceipt(int code, byte[]? image, string? file_name, string? content_type, string? text);
+    /// <summary>
+    /// Submits receipt evidence (Docs/51 §1.1): the declared numeric
+    /// <paramref name="amount"/> must equal the invoice's Payable; the image
+    /// XOR text travels with it. A Pending invoice or a delivered bill moves
+    /// to Verifying with zero money effect.
+    /// </summary>
+    Task<ApiResult> RegisterReceipt(int code, int amount, byte[]? image, string? file_name, string? content_type, string? text);
+
+    /// <summary>
+    /// Replaces the evidence of the user's Verifying receipt in place
+    /// (Docs/51 §1.1): the amount stays, the previous image or text is not
+    /// kept, and no History row is written. Refused once reviewed.
+    /// </summary>
+    Task<ApiResult> EditReceipt(int code, byte[]? image, string? file_name, string? content_type, string? text);
 
     Task<ApiResult> SettleWallet(int code);
 }

@@ -18,8 +18,10 @@ namespace PhotonBypass.Application.Billing;
 /// Admin review of card-to-card receipts (Docs/15 review phase, amended
 /// Docs/51 §3/§4 and Docs/52 §3/§4.3): the receipt queue with its image,
 /// approve — the credit becomes counted, rejected purchases are restored and
-/// the financial causes are re-evaluated — and reject — the evidence is
-/// refused with no money effect. Admin only, in depth.
+/// the financial causes are re-evaluated — reject — the evidence is refused
+/// with a mandatory reason and zero money effect — and the rejection of a
+/// previously approved credit — the credit leaves the counted balance, the
+/// debt cascade and the financial causes follow. Admin only, in depth.
 /// </summary>
 public interface IReceiptReviewApplication
 {
@@ -30,7 +32,17 @@ public interface IReceiptReviewApplication
 
     Task<ApiResult> Approve(int code);
 
-    Task<ApiResult> Reject(int code);
+    /// <summary>Rejects a receipt awaiting review: no credit was recorded, nothing is taken (Docs/51 §3).</summary>
+    Task<ApiResult> Reject(int code, string reason);
+
+    /// <summary>
+    /// Rejects a previously approved credit (Docs/51 §1.5): the invoice goes
+    /// Completed → Failed, the credit leaves the counted balance, and the
+    /// debt cascade and the financial causes are re-evaluated. Works for an
+    /// approved receipt and for a Gift invoice; an ordinary settled purchase
+    /// without a credit row is refused.
+    /// </summary>
+    Task<ApiResult> RejectApproved(int code, string reason);
 }
 
 class ReceiptReviewApplication(
@@ -53,6 +65,15 @@ class ReceiptReviewApplication(
     private const string ApproveHistoryDescription = "رسید تایید شد.";
 
     private const string RejectHistoryDescription = "رسید رد شد.";
+
+    private const string ApprovedRejectionDescription = "اعتبار تاییدشده رد شد.";
+
+    /// <summary>The History column is NVARCHAR(127): the reason is capped so the row always fits.</summary>
+    private const int MaxRejectionReasonLength = 100;
+
+    private const string ReasonPrefix = "دلیل: ";
+
+    private const string EmptyRejectionReasonError = "دلیل رد رسید الزامی است!";
 
     private IInvoiceRepository InvoiceRepo { get; } = invoice_repo;
 
@@ -125,13 +146,45 @@ class ReceiptReviewApplication(
         return await SettlementGate.RunExclusively(invoice.UserId, () => ApproveCore(invoice));
     }
 
-    public async Task<ApiResult> Reject(int code)
+    public async Task<ApiResult> Reject(int code, string reason)
     {
         await EnsureAdmin();
 
         var invoice = await GetVerifyingReceipt(code);
+        var trimmed = RequireRejectionReason(reason);
 
-        return await SettlementGate.RunExclusively(invoice.UserId, () => RejectCore(invoice));
+        return await SettlementGate.RunExclusively(invoice.UserId, () => RejectCore(invoice, trimmed));
+    }
+
+    public async Task<ApiResult> RejectApproved(int code, string reason)
+    {
+        await EnsureAdmin();
+
+        var invoice = await InvoiceRepo.GetByCode(code)
+                      ?? throw new UserException("فاکتور مورد نظر پیدا نشد!", $"Invoice not found: code={code}");
+
+        var trimmed = RequireRejectionReason(reason);
+
+        if (invoice.Status != InvoiceStatus.Completed)
+        {
+            throw new UserException("این فاکتور در وضعیت قابل ردی نیست!",
+                $"Only a completed invoice's credit can be rejected: code={code}, status={invoice.Status}");
+        }
+
+        // the rejection removes an approved credit: an invoice settled purely
+        // from the wallet (a debit row only) carries none and is refused
+        var has_credit = (await WalletRepo.GetTransactions(invoice.UserId))
+            .Any(row => row.InvoiceCode == code
+                && row.Direction == BalanceDirection.Credit
+                && row.Status == BalanceStatus.Completed);
+
+        if (!has_credit)
+        {
+            throw new UserException("این فاکتور اعتبار قابل ردی ندارد!",
+                $"The invoice carries no approved credit to reject: code={code}");
+        }
+
+        return await SettlementGate.RunExclusively(invoice.UserId, () => RejectApprovedCore(invoice, trimmed));
     }
 
     private async Task<ApiResult> ApproveCore(InvoiceEntity invoice)
@@ -176,7 +229,7 @@ class ReceiptReviewApplication(
         return ApiResult.Success("رسید تایید شد.");
     }
 
-    private async Task<ApiResult> RejectCore(InvoiceEntity invoice)
+    private async Task<ApiResult> RejectCore(InvoiceEntity invoice, string reason)
     {
         await InvoiceRepo.DbContext.BeginTransactionAsync();
 
@@ -198,19 +251,94 @@ class ReceiptReviewApplication(
             throw;
         }
 
+        // the mandatory reason stays in the History row (Docs/51 §6)
         await HistoryRepo.Value.Save(JobContext.Value.Username, new HistoryEntity
         {
             Target = invoice.UserId,
             Category = EventCategory.Transaction,
             Type = EventType.Warning,
             Title = FinanceHistoryTitle,
-            Description = RejectHistoryDescription,
+            Description = $"{RejectHistoryDescription} {ReasonPrefix}{reason}",
             Price = -invoice.Payable,
         });
 
         await NotifyRejection(invoice, []);
 
         return ApiResult.Success(RejectionMessage());
+    }
+
+    /// <summary>
+    /// The credit leaves the counted balance, so the shortfall it covered
+    /// opens again: the cascade revokes purchases and the financial causes
+    /// are re-evaluated in the same transaction (Docs/51 §1.5/§4). The
+    /// invoice CAS (Completed → Failed) and the credit-row CAS make a
+    /// repeated rejection refuse without removing anything twice.
+    /// </summary>
+    private async Task<ApiResult> RejectApprovedCore(InvoiceEntity invoice, string reason)
+    {
+        FinancialBlockingResult blocking;
+        DebtCascadeResult cascade;
+
+        await InvoiceRepo.DbContext.BeginTransactionAsync();
+
+        try
+        {
+            var updated = await InvoiceRepo.TransitionStatus(invoice.Code, InvoiceStatus.Completed, InvoiceStatus.Failed);
+
+            if (updated < 1)
+            {
+                throw new UserException("این فاکتور قبلاً رد شده است!",
+                    $"Approved-credit rejection race lost: code={invoice.Code}");
+            }
+
+            // the approved credit leaves the counted set: the status flips
+            // only the completed credit rows of this invoice
+            await WalletRepo.SetInvoiceRowsStatus(invoice.Code, BalanceDirection.Credit, BalanceStatus.Completed, BalanceStatus.Failed);
+
+            cascade = await DebtCascade.BlockForDebt(invoice.UserId);
+
+            blocking = await FinancialBlocking.Evaluate([invoice.UserId]);
+
+            await InvoiceRepo.DbContext.CommitAsync();
+        }
+        catch
+        {
+            await InvoiceRepo.DbContext.RollbackAsync();
+            throw;
+        }
+
+        await FinancialBlocking.ApplyAfterCommit(blocking, JobContext.Value.Username);
+
+        // the revocation summary row, exactly like the pre-approval rejection
+        // path of the old cascade (Docs/15 D4)
+        var revoked = cascade.RevokedPurchases;
+
+        if (revoked.Count > 0)
+        {
+            await HistoryRepo.Value.Save(JobContext.Value.Username, new HistoryEntity
+            {
+                Target = invoice.UserId,
+                Category = EventCategory.Transaction,
+                Type = EventType.Warning,
+                Title = FinanceHistoryTitle,
+                Description = $"{revoked.Count} خرید به علت بدهی باطل شد.",
+                Price = -revoked.Sum(purchase => purchase.Amount),
+            });
+        }
+
+        await HistoryRepo.Value.Save(JobContext.Value.Username, new HistoryEntity
+        {
+            Target = invoice.UserId,
+            Category = EventCategory.Transaction,
+            Type = EventType.Warning,
+            Title = FinanceHistoryTitle,
+            Description = $"{ApprovedRejectionDescription} {ReasonPrefix}{reason}",
+            Price = -invoice.Payable,
+        });
+
+        await NotifyRejection(invoice, [.. blocking.BlockedAccounts]);
+
+        return ApiResult.Success(ApprovedRejectionMessage(revoked.Count, blocking.BlockedAccounts.Count));
     }
 
     private async Task EnsureAdmin()
@@ -302,8 +430,32 @@ class ReceiptReviewApplication(
         }
     }
 
+    /// <summary>A rejection reason is mandatory and kept in History (Docs/51 §1.5/§6).</summary>
+    private static string RequireRejectionReason(string reason)
+    {
+        var trimmed = (reason ?? string.Empty).Trim();
+
+        if (trimmed.Length < 1)
+        {
+            throw new UserException(EmptyRejectionReasonError, "The rejection reason is mandatory (Docs/51 1.5).");
+        }
+
+        if (trimmed.Length > MaxRejectionReasonLength)
+        {
+            throw new UserException("دلیل رد بیش از حد طولانی است!",
+                $"Rejection reason too long: {trimmed.Length} > {MaxRejectionReasonLength}");
+        }
+
+        return trimmed;
+    }
+
     private static string RejectionMessage()
     {
         return "رسید رد شد.";
+    }
+
+    private static string ApprovedRejectionMessage(int revoked_purchases, int blocked_accounts)
+    {
+        return $"اعتبار تاییدشده رد شد. {revoked_purchases} خرید باطل شد. {blocked_accounts} اکانت مسدود شد.";
     }
 }

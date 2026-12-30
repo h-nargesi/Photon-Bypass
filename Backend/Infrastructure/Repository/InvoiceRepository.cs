@@ -21,17 +21,21 @@ class InvoiceRepository(LocalDbContext context) : DapperRepository<InvoiceEntity
     public Task<int> Insert(InvoiceEntity invoice)
     {
         // the quote snapshot (Docs/29) is written here once and never recomputed;
-        // the first-auth twin rides it too (Docs/39 D3)
+        // the first-auth twin rides it too (Docs/39 D3). The receipt columns
+        // ride for the admin-issued credits that start completed with their
+        // evidence attached (Docs/51 §1.2/§1.4, Docs/53 §2.4/§2.5)
         var sql = $"""
                    insert into {TableName} ({nameof(InvoiceEntity.Code)}, {nameof(InvoiceEntity.UserId)}, {nameof(InvoiceEntity.VpnAccountId)}, {nameof(InvoiceEntity.Kind)},
                                               {nameof(InvoiceEntity.Title)}, {nameof(InvoiceEntity.TotalPrice)}, {nameof(InvoiceEntity.WalletDeduction)},
                                               {nameof(InvoiceEntity.Payable)}, {nameof(InvoiceEntity.Action)}, {nameof(InvoiceEntity.Status)},
                                               {nameof(InvoiceEntity.PlanId)}, {nameof(InvoiceEntity.QuoteUsers)}, {nameof(InvoiceEntity.QuoteDays)},
                                               {nameof(InvoiceEntity.QuoteTraffic)}, {nameof(InvoiceEntity.QuoteBandwidth)}, {nameof(InvoiceEntity.QuoteBandwidthBurst)},
-                                              {nameof(InvoiceEntity.QuoteStartsOnFirstAuth)}, {nameof(InvoiceEntity.QuoteActivationDeadlineDays)}, {nameof(InvoiceEntity.ActorId)})
+                                              {nameof(InvoiceEntity.QuoteStartsOnFirstAuth)}, {nameof(InvoiceEntity.QuoteActivationDeadlineDays)}, {nameof(InvoiceEntity.ActorId)},
+                                              {nameof(InvoiceEntity.ReceiptAmount)}, {nameof(InvoiceEntity.ReceiptAt)}, {nameof(InvoiceEntity.ReceiptImage)}, {nameof(InvoiceEntity.ReceiptText)})
                    values (@code, @user_id, @vpn_account_id, @kind, @title, @total_price, @wallet_deduction, @payable, @action, @status,
                            @plan_id, @quote_users, @quote_days, @quote_traffic, @quote_bandwidth, @quote_bandwidth_burst,
-                           @quote_starts_on_first_auth, @quote_activation_deadline_days, @actor_id)
+                           @quote_starts_on_first_auth, @quote_activation_deadline_days, @actor_id,
+                           @receipt_amount, @receipt_at, @receipt_image, @receipt_text)
                    """;
 
         return ExecuteAsync(sql, new
@@ -55,6 +59,10 @@ class InvoiceRepository(LocalDbContext context) : DapperRepository<InvoiceEntity
             quote_starts_on_first_auth = invoice.QuoteStartsOnFirstAuth,
             quote_activation_deadline_days = invoice.QuoteActivationDeadlineDays,
             actor_id = invoice.ActorId,
+            receipt_amount = invoice.ReceiptAmount,
+            receipt_at = invoice.ReceiptAt,
+            receipt_image = invoice.ReceiptImage,
+            receipt_text = invoice.ReceiptText,
         });
     }
 
@@ -132,26 +140,50 @@ class InvoiceRepository(LocalDbContext context) : DapperRepository<InvoiceEntity
         return [.. result];
     }
 
-    public Task<int> CancelPreviousPending(int user_id, InvoiceKind? kind = null)
+    /// <summary>
+    /// The single-open-invoice rule (Docs/51 D1, Docs/52 D5): issuing a new
+    /// invoice automatically marks that payer's every unpaid open invoice —
+    /// <see cref="InvoiceStatus.Pending"/> or a delivered bill
+    /// (<see cref="InvoiceStatus.Delivered"/>) — <see cref="InvoiceStatus.Canceled"/>.
+    /// A <see cref="InvoiceStatus.Verifying"/> invoice is not open in this
+    /// sense: it holds submitted evidence and refuses the issue instead.
+    /// Cross-kind by design: one open invoice per payer, not per kind.
+    /// </summary>
+    public Task<int> CancelOpenInvoices(int user_id)
     {
-        // Only invoice rows are touched: wallet rows never carry Pending
-        // (credits are Verifying, debits Completed), so the old wallet sweep
-        // here was dead code (Docs/34 D5).
+        // Only invoice rows are touched: wallet rows never carry Pending or
+        // Delivered (credits are Verifying, debits Completed), so no wallet
+        // sweep belongs here (Docs/34 D5).
         var sql = $"""
-                   update {TableName}
-                   set {nameof(InvoiceEntity.Status)} = @canceled
-                   where {nameof(InvoiceEntity.UserId)} = @user_id
-                      and {nameof(InvoiceEntity.Status)} = @pending
-                      and (@kind is null or {nameof(InvoiceEntity.Kind)} = @kind);
-                   """;
+                    update {TableName}
+                    set {nameof(InvoiceEntity.Status)} = @canceled
+                    where {nameof(InvoiceEntity.UserId)} = @user_id
+                      and {nameof(InvoiceEntity.Status)} in (@pending, @delivered);
+                    """;
 
         return ExecuteAsync(sql, new
         {
             user_id,
             pending = (byte)InvoiceStatus.Pending,
+            delivered = (byte)InvoiceStatus.Delivered,
             canceled = (byte)InvoiceStatus.Canceled,
-            kind = (byte?)kind,
         });
+    }
+
+    /// <summary>
+    /// A payer holding submitted, unreviewed evidence (Docs/52 §4.1): the
+    /// review outcome must arrive before any new invoice is issued.
+    /// </summary>
+    public Task<bool> HasVerifyingInvoice(int user_id)
+    {
+        var sql = $"""
+                    select top 1 1
+                    from {TableName}
+                    where {nameof(InvoiceEntity.UserId)} = @user_id
+                      and {nameof(InvoiceEntity.Status)} = @verifying
+                    """;
+
+        return ExecuteScalarAsync<bool>(sql, new { user_id, verifying = (byte)InvoiceStatus.Verifying });
     }
 
     public Task<int> TransitionStatus(int code, InvoiceStatus from, InvoiceStatus to)
@@ -166,20 +198,58 @@ class InvoiceRepository(LocalDbContext context) : DapperRepository<InvoiceEntity
         return ExecuteAsync(sql, new { code, from, to });
     }
 
-    public Task<int> RegisterReceipt(int code, byte[]? image, string? text)
+    /// <summary>
+    /// Submits receipt evidence (Docs/51 §1.1): the invoice moves to
+    /// <see cref="InvoiceStatus.Verifying"/> with the declared numeric
+    /// <paramref name="amount"/> — equal to the invoice's Payable, enforced
+    /// by the CK constraint — and the image XOR text. A delivered bill may
+    /// receive its receipt here too: the credit awaits review and the
+    /// purchase is never run again (Docs/52 §3 rule 1).
+    /// </summary>
+    public Task<int> RegisterReceipt(int code, int amount, byte[]? image, string? text)
     {
         var sql = $"""
-                   update {TableName}
-                   set {nameof(InvoiceEntity.Status)} = @verifying,
-                       {nameof(InvoiceEntity.ReceiptImage)} = @image,
-                       {nameof(InvoiceEntity.ReceiptText)} = @text,
-                       {nameof(InvoiceEntity.ReceiptAt)} = GETDATE()
-                   where {nameof(InvoiceEntity.Code)} = @code
-                     and {nameof(InvoiceEntity.Status)} = @pending
-                     and {nameof(InvoiceEntity.ReceiptAt)} is null
-                   """;
+                    update {TableName}
+                    set {nameof(InvoiceEntity.Status)} = @verifying,
+                        {nameof(InvoiceEntity.ReceiptAmount)} = @amount,
+                        {nameof(InvoiceEntity.ReceiptImage)} = @image,
+                        {nameof(InvoiceEntity.ReceiptText)} = @text,
+                        {nameof(InvoiceEntity.ReceiptAt)} = GETDATE()
+                    where {nameof(InvoiceEntity.Code)} = @code
+                      and {nameof(InvoiceEntity.Status)} in (@pending, @delivered)
+                      and {nameof(InvoiceEntity.ReceiptAt)} is null
+                    """;
 
-        return ExecuteAsync(sql, new { code, image, text, verifying = InvoiceStatus.Verifying, pending = InvoiceStatus.Pending });
+        return ExecuteAsync(sql, new
+        {
+            code,
+            amount,
+            image,
+            text,
+            pending = (byte)InvoiceStatus.Pending,
+            delivered = (byte)InvoiceStatus.Delivered,
+            verifying = (byte)InvoiceStatus.Verifying,
+        });
+    }
+
+    /// <summary>
+    /// Replaces the evidence of a Verifying receipt in place (Docs/51 §1.1,
+    /// Docs/52 §4.3): no previous image or text is kept, the amount stays
+    /// (it is already stamped and constrained to the invoice's Payable).
+    /// After the review — approve or reject — no edit is possible.
+    /// </summary>
+    public Task<int> EditReceipt(int code, byte[]? image, string? text)
+    {
+        var sql = $"""
+                    update {TableName}
+                    set {nameof(InvoiceEntity.ReceiptImage)} = @image,
+                        {nameof(InvoiceEntity.ReceiptText)} = @text
+                    where {nameof(InvoiceEntity.Code)} = @code
+                      and {nameof(InvoiceEntity.Status)} = @verifying
+                      and {nameof(InvoiceEntity.ReceiptAt)} is not null
+                    """;
+
+        return ExecuteAsync(sql, new { code, image, text, verifying = (byte)InvoiceStatus.Verifying });
     }
 
     public async Task<(List<ReceiptRowModel> Rows, int TotalCount)> Search(ReceiptSearchFilter filter, int page, int page_size)
@@ -196,7 +266,13 @@ class InvoiceRepository(LocalDbContext context) : DapperRepository<InvoiceEntity
             parameters.Add("status", (byte)status);
         }
 
-        var receipt_filter = $"i.{nameof(InvoiceEntity.ReceiptAt)} is not null";
+        // the queue is every money document with evidence, plus the
+        // Gift invoices that carry none (Docs/51 §1.4 — the admin rejects
+        // them from the same page); parenthesized so the optional status
+        // filter stays a real conjunction
+        var receipt_filter = $"(i.{nameof(InvoiceEntity.ReceiptAt)} is not null or i.{nameof(InvoiceEntity.Kind)} = @gift)";
+
+        parameters.Add("gift", (byte)InvoiceKind.Gift);
 
         var total = await ExecuteScalarAsync<int>($"select count(*) from {TableName} i where {receipt_filter} {status_filter}", parameters);
 

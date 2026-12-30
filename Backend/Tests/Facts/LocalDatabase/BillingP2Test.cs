@@ -70,8 +70,8 @@ public class BillingP2Test : OutSourceLevelServiceInitializer
         var account_ids = await GetTestAccountIds(scope_a.ServiceProvider);
         var invoice = await InsertInvoice(repo_a, account_ids["Alpha"]);
 
-        var first = repo_a.RegisterReceipt(invoice.Code, null, "first receipt");
-        var second = repo_b.RegisterReceipt(invoice.Code, null, "second receipt");
+        var first = repo_a.RegisterReceipt(invoice.Code, invoice.Payable, null, "first receipt");
+        var second = repo_b.RegisterReceipt(invoice.Code, invoice.Payable, null, "second receipt");
 
         await Task.WhenAll(first, second);
 
@@ -90,6 +90,10 @@ public class BillingP2Test : OutSourceLevelServiceInitializer
 
         var row = Assert.Single(rows, r => r.Code == invoice.Code);
         Assert.Contains(row.ReceiptText, new[] { "first receipt", "second receipt" });
+
+        // the class catalog is shared: end the review so this payer's later
+        // issues are not held by the leftover Verifying invoice (Docs/52 D5)
+        await repo_a.TransitionStatus(invoice.Code, InvoiceStatus.Verifying, InvoiceStatus.Failed);
     }
 
     [Fact]
@@ -113,6 +117,12 @@ public class BillingP2Test : OutSourceLevelServiceInitializer
         Assert.Equal(1, await wallet_repo.SetInvoiceRowsStatus(6102, BalanceDirection.Credit, BalanceStatus.Verifying, BalanceStatus.Completed));
 
         Assert.Equal(1500, await wallet_repo.GetBalance(account_ids["Alpha"]));
+
+        // the class catalog is shared: the review of the seed receipt lands
+        // with the wallet flip, so this payer's later issues are not held by
+        // the leftover Verifying invoice (Docs/52 D5)
+        var invoice_repo = scope.ServiceProvider.GetRequiredService<IInvoiceRepository>();
+        await invoice_repo.TransitionStatus(6102, InvoiceStatus.Verifying, InvoiceStatus.Completed);
     }
 
     [Fact]
@@ -377,7 +387,7 @@ public class BillingP2Test : OutSourceLevelServiceInitializer
 
         var image = new byte[] { 0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A, 1, 2, 3 };
 
-        var updated = await invoice_repo.RegisterReceipt(invoice.Code, image, null);
+        var updated = await invoice_repo.RegisterReceipt(invoice.Code, invoice.Payable, image, null);
 
         Assert.Equal(1, updated);
 
@@ -387,16 +397,21 @@ public class BillingP2Test : OutSourceLevelServiceInitializer
 
         Assert.NotNull(result);
         Assert.Equal(InvoiceStatus.Verifying, result.Status);
+        Assert.Equal(invoice.Payable, result.ReceiptAmount);
         Assert.True(result.HasReceipt);
         Assert.NotNull(result.ReceiptAt);
         Assert.Null(result.ReceiptImage);
         Assert.Null(result.ReceiptText);
 
         Assert.Equal(image, await invoice_repo.GetReceiptImage(invoice.Code));
+
+        // the class catalog is shared: a leftover Verifying invoice would
+        // hold every later issue of this payer (Docs/52 D5) — end the review
+        await invoice_repo.TransitionStatus(invoice.Code, InvoiceStatus.Verifying, InvoiceStatus.Failed);
     }
 
     [Fact]
-    public async Task CancelPreviousPending_LeavesOthers()
+    public async Task CancelOpenInvoices_CancelsEveryOpenInvoice_LeavesVerifying()
     {
         using var scope = App.Services.CreateScope();
         await scope.Register<LocalDatabaseInitializer>(TestPackage, this);
@@ -405,32 +420,44 @@ public class BillingP2Test : OutSourceLevelServiceInitializer
         var account_ids = await GetTestAccountIds(scope.ServiceProvider);
         var alpha_id = account_ids["Alpha"];
 
+        // the class catalog is shared: earlier tests may leave open invoices
+        // of the same payer — the delta is what this test added
+        var open_before = (await invoice_repo.GetPendingByUser(alpha_id)).Count;
+
         await InsertInvoice(invoice_repo, alpha_id);
-        await InsertInvoice(invoice_repo, alpha_id);
+        await InsertInvoice(invoice_repo, alpha_id, kind: InvoiceKind.Plan);
+
+        var bill = await InsertInvoice(invoice_repo, alpha_id, status: InvoiceStatus.Delivered);
         var verifying = await InsertInvoice(invoice_repo, alpha_id, status: InvoiceStatus.Verifying);
         var other = await InsertInvoice(invoice_repo, account_ids["Beta"], kind: InvoiceKind.Plan);
 
-        var pending_before = await invoice_repo.GetPendingByUser(alpha_id);
+        var canceled = await invoice_repo.CancelOpenInvoices(alpha_id);
 
-        var canceled = await invoice_repo.CancelPreviousPending(alpha_id);
-
-        Assert.Equal(pending_before.Count, canceled);
-
+        // the single-open-invoice rule (Docs/52 D5): every unpaid open
+        // invoice — Pending or a delivered bill, any kind — cancels
+        Assert.Equal(open_before + 3, canceled);
         Assert.Empty(await invoice_repo.GetPendingByUser(alpha_id));
+        Assert.Equal(InvoiceStatus.Canceled, (await invoice_repo.GetByCode(bill.Code))!.Status);
 
-        var other_invoice = await invoice_repo.GetByCode(other.Code);
-
-        Assert.NotNull(other_invoice);
-        Assert.Equal(InvoiceStatus.Pending, other_invoice.Status);
-
+        // a Verifying receipt holds its evidence: it is not silently canceled
         var verifying_invoice = await invoice_repo.GetByCode(verifying.Code);
 
         Assert.NotNull(verifying_invoice);
         Assert.Equal(InvoiceStatus.Verifying, verifying_invoice.Status);
+
+        // the class catalog is shared: end the review so this payer's later
+        // issues are not held by the leftover Verifying invoice (Docs/52 D5)
+        await invoice_repo.TransitionStatus(verifying.Code, InvoiceStatus.Verifying, InvoiceStatus.Failed);
+
+        // another payer's invoice is out of scope
+        var other_invoice = await invoice_repo.GetByCode(other.Code);
+
+        Assert.NotNull(other_invoice);
+        Assert.Equal(InvoiceStatus.Pending, other_invoice.Status);
     }
 
     [Fact]
-    public async Task IssueTopUp_CancelsPreviousPendingAppLevel()
+    public async Task IssueTopUp_CancelsEveryOpenInvoice_AppLevel()
     {
         using var scope = App.Services.CreateScope();
         await scope.Register<LocalDatabaseInitializer>(TestPackage, this);
@@ -442,7 +469,9 @@ public class BillingP2Test : OutSourceLevelServiceInitializer
 
         var alpha_id = account_ids["Alpha"];
 
+        // an open plan invoice and an open top-up: the new issue cancels both
         await InsertInvoice(invoice_repo, alpha_id);
+        await InsertInvoice(invoice_repo, alpha_id, kind: InvoiceKind.Plan);
 
         job_context.InjectJobContext(alpha_id, "Alpha", "Alpha");
 
@@ -451,15 +480,14 @@ public class BillingP2Test : OutSourceLevelServiceInitializer
         Assert.Equal(2, code.Code / 100);
         Assert.NotNull(code.Data);
 
-        // Docs/34 D5: charging the wallet must not kill a pending purchase —
-        // the plan invoice stays pending next to the new top-up
+        // the single-open-invoice rule (Docs/52 D5): one open invoice per
+        // payer, any kind — the latest intent wins
         var pending = await invoice_repo.GetPendingByUser(alpha_id);
 
-        Assert.Equal(2, pending.Count);
-        Assert.Contains(pending, i => i.Code == code.Data!.Value && i.Kind == InvoiceKind.TopUp);
-        Assert.Contains(pending, i => i.Kind == InvoiceKind.Plan);
+        var top_up = Assert.Single(pending);
 
-        var top_up = pending.Single(i => i.Code == code.Data.Value);
+        Assert.Equal(code.Data!.Value, top_up.Code);
+        Assert.Equal(InvoiceKind.TopUp, top_up.Kind);
         Assert.Equal(500, top_up.TotalPrice);
         Assert.Equal(500, top_up.Payable);
     }

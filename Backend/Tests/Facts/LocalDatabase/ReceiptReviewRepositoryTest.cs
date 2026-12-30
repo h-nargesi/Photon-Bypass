@@ -283,13 +283,13 @@ public class ReceiptReviewRepositoryTest : OutSourceLevelServiceInitializer
 
         // three receipts on the payer + one pending invoice without a receipt
         var first = await InsertReceiptInvoiceAsync(provider, seed.UserId, 500);
-        await invoice_repo.RegisterReceipt(first.Code, jpeg, null);
+        await invoice_repo.RegisterReceipt(first.Code, 500, jpeg, null);
 
         var second = await InsertReceiptInvoiceAsync(provider, seed.UserId, 600);
-        await invoice_repo.RegisterReceipt(second.Code, null, "second text");
+        await invoice_repo.RegisterReceipt(second.Code, 600, null, "second text");
 
         var third = await InsertReceiptInvoiceAsync(provider, seed.UserId, 700);
-        await invoice_repo.RegisterReceipt(third.Code, null, "third text");
+        await invoice_repo.RegisterReceipt(third.Code, 700, null, "third text");
         await invoice_repo.TransitionStatus(third.Code, InvoiceStatus.Verifying, InvoiceStatus.Failed);
 
         var pending = await InsertReceiptInvoiceAsync(provider, seed.UserId, 800);
@@ -309,7 +309,7 @@ public class ReceiptReviewRepositoryTest : OutSourceLevelServiceInitializer
         };
 
         Assert.Equal(1, await invoice_repo.Insert(plan_receipt));
-        await invoice_repo.RegisterReceipt(plan_code, null, "plan text");
+        await invoice_repo.RegisterReceipt(plan_code, 300, null, "plan text");
 
         // the delivered twin: its credit row pays the renewal of account A
         var delivered_code = await invoice_repo.GenerateNewInvoiceCode();
@@ -326,7 +326,7 @@ public class ReceiptReviewRepositoryTest : OutSourceLevelServiceInitializer
             Status = InvoiceStatus.Pending,
         }));
 
-        await invoice_repo.RegisterReceipt(delivered_code, null, "delivered text");
+        await invoice_repo.RegisterReceipt(delivered_code, 300, null, "delivered text");
 
         var delivered_credit = await AddCreditAsync(provider, seed.UserId, 300, BalanceStatus.Verifying);
 

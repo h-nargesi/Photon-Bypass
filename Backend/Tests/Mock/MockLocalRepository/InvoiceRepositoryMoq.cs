@@ -57,24 +57,31 @@ internal class InvoiceRepositoryMoq : Mock<IInvoiceRepository>, IUnitLevelServic
                 .Where(i => i.UserId == user_id && i.Status == InvoiceStatus.Pending)
                 .ToList()));
 
-        Setup(x => x.CancelPreviousPending(It.IsAny<int>(), It.IsAny<InvoiceKind?>()))
-            .Returns<int, InvoiceKind?>((user_id, kind) =>
+        Setup(x => x.CancelOpenInvoices(It.IsAny<int>()))
+            .Returns<int>(user_id =>
             {
                 var updated = 0;
 
-                var pending = Data.Where(i => i.UserId == user_id
-                                               && i.Status == InvoiceStatus.Pending
-                                               && (kind == null || i.Kind == kind)).ToList();
+                // the single-open-invoice rule (Docs/52 D5): every unpaid
+                // open invoice of the payer, any kind
+                var open = Data.Where(i => i.UserId == user_id
+                                           && i.Status is InvoiceStatus.Pending or InvoiceStatus.Delivered).ToList();
 
-                foreach (var invoice in pending)
+                foreach (var invoice in open)
                 {
+                    var previous_status = invoice.Status;
+
                     invoice.Status = InvoiceStatus.Canceled;
-                    db_context.RegisterUndo(() => invoice.Status = InvoiceStatus.Pending);
+                    db_context.RegisterUndo(() => invoice.Status = previous_status);
                     updated++;
                 }
 
                 return Task.FromResult(updated);
             });
+
+        Setup(x => x.HasVerifyingInvoice(It.IsAny<int>()))
+            .Returns<int>(user_id => Task.FromResult(
+                Data.Any(i => i.UserId == user_id && i.Status == InvoiceStatus.Verifying)));
 
         Setup(x => x.TransitionStatus(It.IsAny<int>(), It.IsAny<InvoiceStatus>(), It.IsAny<InvoiceStatus>()))
             .Returns<int, InvoiceStatus, InvoiceStatus>((code, from, to) =>
@@ -92,11 +99,13 @@ internal class InvoiceRepositoryMoq : Mock<IInvoiceRepository>, IUnitLevelServic
                 return Task.FromResult(1);
             });
 
-        Setup(x => x.RegisterReceipt(It.IsAny<int>(), It.IsAny<byte[]?>(), It.IsAny<string?>()))
-            .Returns<int, byte[]?, string?>((code, image, text) =>
+        Setup(x => x.RegisterReceipt(It.IsAny<int>(), It.IsAny<int>(), It.IsAny<byte[]?>(), It.IsAny<string?>()))
+            .Returns<int, int, byte[]?, string?>((code, amount, image, text) =>
             {
                 var invoice = Data.FirstOrDefault(i =>
-                    i.Code == code && i.Status == InvoiceStatus.Pending && i.ReceiptAt == null);
+                    i.Code == code
+                    && i.Status is InvoiceStatus.Pending or InvoiceStatus.Delivered
+                    && i.ReceiptAt == null);
 
                 if (invoice == null)
                 {
@@ -106,8 +115,10 @@ internal class InvoiceRepositoryMoq : Mock<IInvoiceRepository>, IUnitLevelServic
                 var previous_status = invoice.Status;
                 var previous_image = invoice.ReceiptImage;
                 var previous_text = invoice.ReceiptText;
+                var previous_amount = invoice.ReceiptAmount;
 
                 invoice.Status = InvoiceStatus.Verifying;
+                invoice.ReceiptAmount = amount;
                 invoice.ReceiptImage = image;
                 invoice.ReceiptText = text;
                 invoice.ReceiptAt = DateTime.Now;
@@ -115,6 +126,7 @@ internal class InvoiceRepositoryMoq : Mock<IInvoiceRepository>, IUnitLevelServic
                 db_context.RegisterUndo(() =>
                 {
                     invoice.Status = previous_status;
+                    invoice.ReceiptAmount = previous_amount;
                     invoice.ReceiptImage = previous_image;
                     invoice.ReceiptText = previous_text;
                     invoice.ReceiptAt = null;
@@ -123,10 +135,38 @@ internal class InvoiceRepositoryMoq : Mock<IInvoiceRepository>, IUnitLevelServic
                 return Task.FromResult(1);
             });
 
+        Setup(x => x.EditReceipt(It.IsAny<int>(), It.IsAny<byte[]?>(), It.IsAny<string?>()))
+            .Returns<int, byte[]?, string?>((code, image, text) =>
+            {
+                var invoice = Data.FirstOrDefault(i =>
+                    i.Code == code && i.Status == InvoiceStatus.Verifying && i.ReceiptAt != null);
+
+                if (invoice == null)
+                {
+                    return Task.FromResult(0);
+                }
+
+                var previous_image = invoice.ReceiptImage;
+                var previous_text = invoice.ReceiptText;
+
+                invoice.ReceiptImage = image;
+                invoice.ReceiptText = text;
+
+                db_context.RegisterUndo(() =>
+                {
+                    invoice.ReceiptImage = previous_image;
+                    invoice.ReceiptText = previous_text;
+                });
+
+                return Task.FromResult(1);
+            });
+
         Setup(x => x.Search(It.IsAny<ReceiptSearchFilter>(), It.IsAny<int>(), It.IsAny<int>()))
             .Returns<ReceiptSearchFilter, int, int>((filter, page, page_size) =>
             {
-                IEnumerable<InvoiceEntity> query = Data.Where(i => i.ReceiptAt != null);
+                // the queue is every money document with evidence plus the
+                // Gift rows (Docs/51 §1.4)
+                IEnumerable<InvoiceEntity> query = Data.Where(i => i.ReceiptAt != null || i.Kind == InvoiceKind.Gift);
 
                 if (filter.Status is { } status)
                 {

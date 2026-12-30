@@ -13,10 +13,11 @@ namespace PhotonBypass.Test.Facts.Scenario;
 
 /// <summary>
 /// Admin receipt review over HTTP against the scenario host (Docs/15 review
-/// phase): the queue, the image, approve, and reject with the full debt
-/// cascade — the purchase revoked, the VPN account blocked and disabled on
-/// the User-Manager test router, renewal refused, and everything restored by
-/// an admin credit.
+/// phase, amended Docs/51 §3/§1.5): the queue, the image, approve, the
+/// evidence rejection, and the rejection of an approved credit with the full
+/// debt cascade — the purchase revoked, the VPN account blocked and disabled
+/// on the User-Manager test router, renewal refused, and everything restored
+/// by another approved receipt.
 /// </summary>
 public class ReceiptReviewScenarioTest(ProgramLevelInitializer.Factory factory) : HttpHandler(factory)
 {
@@ -42,25 +43,30 @@ public class ReceiptReviewScenarioTest(ProgramLevelInitializer.Factory factory) 
 
         var code = (await Pay(amount))!.Value;
 
-        await RegisterReceipt(code, image, image != null ? "receipt.jpg" : null, image != null ? "image/jpeg" : null,
+        await RegisterReceipt(code, amount, image, image != null ? "receipt.jpg" : null, image != null ? "image/jpeg" : null,
             text: image == null ? "card-to-card 1234" : null);
 
         return code;
     }
 
     /// <summary>
-    /// A fresh user whose unreviewed 200000 receipt already counts (note 4) and
-    /// pays a first plan through the wallet settlement — the purchase the
-    /// rejection will revoke. The amount covers the Toman-era website price of
-    /// the 50G purchase with a buffer (Docs/35) so the wallet settlement passes.
+    /// A fresh user pays cash first, the admin approves the receipt, and the
+    /// counted credit buys a first plan through the wallet settlement — the
+    /// purchase whose backing the later rejection of the approved credit
+    /// revokes. The amount covers the Toman-era website price of the 50G
+    /// purchase with a buffer (Docs/35) so the wallet settlement passes.
     /// </summary>
-    private async Task<(string Username, int AccountId, int Price, int ReceiptCode)> BuyWithUnverifiedMoney(string username, string phone)
+    private async Task<(string Username, int AccountId, int Price, int ReceiptCode)> BuyWithMoneyThatWillBeRejected(string username, string phone)
     {
         await Register(username, phone);
         await Login(username, "Passw0rd1");
 
         var receipt = (await Pay(200_000))!.Value;
-        await RegisterReceipt(receipt, text: "card-to-card 5678");
+        await RegisterReceipt(receipt, 200_000, text: "card-to-card 5678");
+
+        await Login("admin", "admin");
+        await ApproveReceipt(receipt);
+        await Login(username, "Passw0rd1");
 
         var realm_id = int.Parse((await Realms()).Single(realm => realm["isSelectable"] == "True")["id"]!);
         var purchase = await NewAccount(null, realm_id, 1, 120, 50);
@@ -111,12 +117,13 @@ public class ReceiptReviewScenarioTest(ProgramLevelInitializer.Factory factory) 
 
         await Login("admin", "admin");
 
-        // the default queue lists the unreviewed receipt with the payer's balance
+        // the default queue lists the unreviewed receipt with the payer's
+        // counted balance — the Verifying 5000 is not in it (Docs/52 §0)
         var row = await ReceiptRow(code);
         Assert.Equal("rcv_user01", row["username"]);
         Assert.Equal("4", row["status"]);
         Assert.Equal("5000", row["payable"]);
-        Assert.Equal("5000", row["balance"]);
+        Assert.Equal("0", row["balance"]);
         Assert.Equal("False", row["hasImage"]);
         Assert.Equal("card-to-card 1234", row["receiptText"]);
         Assert.Equal("False", row["planNotDelivered"]);
@@ -136,24 +143,26 @@ public class ReceiptReviewScenarioTest(ProgramLevelInitializer.Factory factory) 
 
         // reviewed once: every further review is refused, and the default queue moved on
         await ApproveReceipt(code, 4);
-        await RejectReceipt(code, 4);
+        await RejectReceipt(code, status_code: 4);
         Assert.DoesNotContain(Rows(await Receipts()), r => r["code"] == code.ToString());
         Assert.Equal("1", (await ReceiptRow(code, "all"))["status"]);
     }
 
     [Fact]
-    public async Task Review_Reject_RunsTheCascade_AndAnAdminCreditUndoesIt()
+    public async Task Review_RejectApproved_RunsTheCascade_AndACreditUndoesIt()
     {
-        var (username, account_id, price, receipt) = await BuyWithUnverifiedMoney("rcv_user02", "62");
+        var (username, account_id, price, receipt) = await BuyWithMoneyThatWillBeRejected("rcv_user02", "62");
 
         Assert.Equal(VpnAccountStatus.Active, await AccountStatus(account_id));
         Assert.False(await UserDisabledOnRouter(username));
 
         await Login("admin", "admin");
 
-        var result = await RejectReceipt(receipt);
+        // the purchase is delivered and paid; rejecting its approved credit
+        // removes the money that backed it (Docs/51 §1.5)
+        var result = await RejectApproved(receipt);
 
-        Assert.Equal("رسید رد شد. 1 خرید باطل شد. 1 اکانت مسدود شد.", result.Message);
+        Assert.Equal("اعتبار تاییدشده رد شد. 1 خرید باطل شد. 1 اکانت مسدود شد.", result.Message);
 
         // D1/D3/D4: the purchase is revoked (still counted), the account is
         // blocked and disabled on the dataplane
@@ -180,8 +189,15 @@ public class ReceiptReviewScenarioTest(ProgramLevelInitializer.Factory factory) 
         Assert.Equal(VpnAccountStatus.Blocked, await AccountStatus(account_id));
 
         // D6: real money restores the purchase and opens the account — the
-        // credit covers the rejected purchase price (Toman era, Docs/35)
-        await WalletAdjust(username, 1, 200_000, "پرداخت حضوری");
+        // user pays again and the approved receipt covers the rejected
+        // purchase price (Toman era, Docs/35)
+        await Login(username, "Passw0rd1");
+
+        var repair = (await Pay(200_000))!.Value;
+        await RegisterReceipt(repair, 200_000, text: "card-to-card 9012");
+
+        await Login("admin", "admin");
+        await ApproveReceipt(repair);
 
         Assert.Equal(VpnAccountStatus.Active, await AccountStatus(account_id));
         Assert.False(await UserDisabledOnRouter(username));
@@ -207,14 +223,15 @@ public class ReceiptReviewScenarioTest(ProgramLevelInitializer.Factory factory) 
         // the payer
         await Receipts(status_code: 403);
         await ApproveReceipt(code, 403);
-        await RejectReceipt(code, 403);
+        await RejectReceipt(code, status_code: 403);
+        await RejectApproved(code, status_code: 403);
         await CheckResponse(await ReceiptImage(code), 403);
 
         // a manager
         await InsertAccount("rcv_manager", PanelUserType.Manager);
         await Login("rcv_manager", "Passw0rd1");
         await Receipts(status_code: 403);
-        await RejectReceipt(code, 403);
+        await RejectReceipt(code, status_code: 403);
 
         await Login("admin", "admin");
         var row = await ReceiptRow(code);

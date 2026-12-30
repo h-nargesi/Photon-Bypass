@@ -167,10 +167,13 @@ public class ReceiptReviewTest : UnitLevelServiceInitializer
     {
         var code = await IssueTopUpAsync(provider, amount);
 
-        await provider.GetRequiredService<IBillingApplication>().RegisterReceipt(code, null, null, null, "receipt text");
+        await provider.GetRequiredService<IBillingApplication>().RegisterReceipt(code, amount, null, null, null, "receipt text");
 
         return code;
     }
+
+    /// <summary>The mandatory rejection reason of every review test (Docs/51 §1.5).</summary>
+    private const string RejectionReason = "مغایرت مبلغ با واریز بانکی";
 
     private static void LoginAdmin(IServiceProvider provider)
     {
@@ -242,7 +245,7 @@ public class ReceiptReviewTest : UnitLevelServiceInitializer
 
         LoginAdmin(provider);
 
-        var result = await provider.GetRequiredService<IReceiptReviewApplication>().Reject(code);
+        var result = await provider.GetRequiredService<IReceiptReviewApplication>().Reject(code, RejectionReason);
 
         Assert.Equal(2, result.Code / 100);
         Assert.Equal("رسید رد شد.", result.Message);
@@ -255,7 +258,7 @@ public class ReceiptReviewTest : UnitLevelServiceInitializer
         Assert.Equal(BalanceStatus.Completed, WalletRow(provider, 9001).Status);
         Assert.Equal(VpnAccountStatus.Active, AccountStatus(provider, PayerId));
 
-        var rejection = Assert.Single(history_moq.Data, h => h.Description == "رسید رد شد.");
+        var rejection = Assert.Single(history_moq.Data, h => h.Description == $"رسید رد شد. دلیل: {RejectionReason}");
         Assert.Equal(PayerId, rejection.Target);
         Assert.Equal(EventType.Warning, rejection.Type);
         Assert.Equal(-700, rejection.Price);
@@ -285,7 +288,7 @@ public class ReceiptReviewTest : UnitLevelServiceInitializer
 
         LoginAdmin(provider);
 
-        var result = await provider.GetRequiredService<IReceiptReviewApplication>().Reject(code);
+        var result = await provider.GetRequiredService<IReceiptReviewApplication>().Reject(code, RejectionReason);
 
         // Docs/51 §3: rejecting unreviewed evidence only refuses the payment —
         // no credit was ever counted, so nothing is revoked and no account moves
@@ -304,7 +307,7 @@ public class ReceiptReviewTest : UnitLevelServiceInitializer
         // the rejection returns nothing (D1): 1000 spent, 300 paid, 700 never arrived
         Assert.Equal(-700, await wallet_repo.GetBalance(PayerId));
 
-        Assert.Equal(EventType.Warning, Assert.Single(history_moq.Data, h => h.Description == "رسید رد شد.").Type);
+        Assert.Equal(EventType.Warning, Assert.Single(history_moq.Data, h => h.Description == $"رسید رد شد. دلیل: {RejectionReason}").Type);
         Assert.DoesNotContain(history_moq.Data, h => h.Description.Contains("باطل"));
         Assert.Empty(DebtHistory(provider));
     }
@@ -372,7 +375,7 @@ public class ReceiptReviewTest : UnitLevelServiceInitializer
         // a second unreviewed receipt: the 1000 it claims must not shrink the
         // shortfall (Docs/52 §0 — a Verifying row never counts)
         var other_code = await IssueTopUpAsync(provider, 1_000);
-        await provider.GetRequiredService<IBillingApplication>().RegisterReceipt(other_code, null, null, null, "other receipt");
+        await provider.GetRequiredService<IBillingApplication>().RegisterReceipt(other_code, 1_000, null, null, null, "other receipt");
 
         var result = await cascade.BlockForDebt(PayerId);
 
@@ -583,31 +586,29 @@ public class ReceiptReviewTest : UnitLevelServiceInitializer
     }
 
     [Fact]
-    public async Task Restore_ReachingTheThresholdByAReceiptApproval_CountsVerifyingAgain()
+    public async Task Restore_ByAReceiptApproval_RestoresAndUnblocks()
     {
         using var scope = App.Services.CreateScope();
         var provider = scope.ServiceProvider;
         var wallet_repo = provider.GetRequiredService<IWalletRepository>();
         var review = provider.GetRequiredService<IReceiptReviewApplication>();
 
+        // a cascade-rejected purchase: the account starts Blocked
         SeedPurchases(provider, new Purchase(9001, 300, PayerId, BalanceStatus.Rejected));
-        var other_code = await RegisterReceiptAsync(provider, 200);
-
-        // note 4: while a rejected purchase exists the Verifying 200 does not count
-        Assert.Equal(-300, await wallet_repo.GetBalance(PayerId));
 
         var approved_code = await RegisterReceiptAsync(provider, 500);
+
+        Assert.Equal(-300, await wallet_repo.GetBalance(PayerId));
 
         LoginAdmin(provider);
 
         await review.Approve(approved_code);
 
-        // the approved 500 restores the purchase (strict −300 + 500 ≥ 0); the
-        // other Verifying 200 stays outside the counted set (Docs/52 §0)
+        // the approved 500 restores the purchase (−300 + 500 ≥ 0) and the
+        // account leaves Blocked once every cause cleared
         Assert.Equal(BalanceStatus.Completed, WalletRow(provider, 9001).Status);
         Assert.Equal(VpnAccountStatus.Active, AccountStatus(provider, PayerId));
         Assert.Equal(200, await wallet_repo.GetBalance(PayerId));
-        Assert.Equal(BalanceStatus.Verifying, ReceiptCreditRow(provider, other_code).Status);
     }
 
     [Fact]
@@ -627,7 +628,7 @@ public class ReceiptReviewTest : UnitLevelServiceInitializer
         EmailMessage? sent = null;
         email_handler.OnSend += mail => sent = mail;
 
-        await provider.GetRequiredService<IReceiptReviewApplication>().Reject(code);
+        await provider.GetRequiredService<IReceiptReviewApplication>().Reject(code, RejectionReason);
 
         // email path: the payer has a validated email and no chat. Rejecting
         // unreviewed evidence blocks nothing, so the notice carries no
@@ -664,7 +665,7 @@ public class ReceiptReviewTest : UnitLevelServiceInitializer
         ReceiptRejectedNotice? notice = null;
         social_moq.OnReceiptRejected += (_, n) => notice = n;
 
-        await provider.GetRequiredService<IReceiptReviewApplication>().Reject(code);
+        await provider.GetRequiredService<IReceiptReviewApplication>().Reject(code, RejectionReason);
 
         // no purchase to revoke: the rejected credit simply stops counting
         notice.Should().NotBeNull();
@@ -707,7 +708,7 @@ public class ReceiptReviewTest : UnitLevelServiceInitializer
         var emails = 0;
         email_handler.OnSend += _ => emails++;
 
-        await provider.GetRequiredService<IReceiptReviewApplication>().Reject(code);
+        await provider.GetRequiredService<IReceiptReviewApplication>().Reject(code, RejectionReason);
 
         // social-first: the chat carries the notice, no email goes out.
         // Rejecting unreviewed evidence blocks nothing (Docs/51 §3)
@@ -725,7 +726,7 @@ public class ReceiptReviewTest : UnitLevelServiceInitializer
 
         LoginAdmin(provider);
 
-        var result = await provider.GetRequiredService<IReceiptReviewApplication>().Reject(second_code);
+        var result = await provider.GetRequiredService<IReceiptReviewApplication>().Reject(second_code, RejectionReason);
 
         Assert.Equal(2, result.Code / 100);
         Assert.Equal(InvoiceStatus.Failed, (await provider.GetRequiredService<IInvoiceRepository>().GetByCode(second_code))!.Status);
@@ -746,7 +747,7 @@ public class ReceiptReviewTest : UnitLevelServiceInitializer
 
         LoginAdmin(provider);
 
-        var result = await provider.GetRequiredService<IReceiptReviewApplication>().Reject(code);
+        var result = await provider.GetRequiredService<IReceiptReviewApplication>().Reject(code, RejectionReason);
 
         // the rows are committed; a reject touches no server at all — the
         // dataplane is only synced when a cause actually moved an account
@@ -843,14 +844,20 @@ public class ReceiptReviewTest : UnitLevelServiceInitializer
         var wallet_moq = provider.GetRequiredService<WalletRepositoryMoq>();
 
         var approved_code = await RegisterReceiptAsync(provider, 500);
-        var rejected_code = await RegisterReceiptAsync(provider, 700);
 
         LoginAdmin(provider);
 
         wallet_moq.Invocations.Clear();
 
         (await review.Approve(approved_code)).Code.Should().Be(200);
-        (await review.Reject(rejected_code)).Code.Should().Be(200);
+
+        // the single-open-invoice rule sequences the second receipt behind
+        // the first one's review (Docs/52 D5)
+        var rejected_code = await RegisterReceiptAsync(provider, 700);
+
+        LoginAdmin(provider);
+
+        (await review.Reject(rejected_code, RejectionReason)).Code.Should().Be(200);
 
         // approval moved counted money — the causes were re-evaluated for the
         // payer; a rejection before approval moved none
@@ -909,13 +916,13 @@ public class ReceiptReviewTest : UnitLevelServiceInitializer
 
         await review.Approve(code);
         (await Assert.ThrowsAsync<UserException>(() => review.Approve(code))).UserMessage.Should().Contain("بررسی شده");
-        await Assert.ThrowsAsync<UserException>(() => review.Reject(code));
+        await Assert.ThrowsAsync<UserException>(() => review.Reject(code, RejectionReason));
 
         var second = await RegisterReceiptAsync(provider, 500);
 
         LoginAdmin(provider);
 
-        await review.Reject(second);
+        await review.Reject(second, RejectionReason);
         await Assert.ThrowsAsync<UserException>(() => review.Approve(second));
 
         // an invoice without a receipt is not reviewable at all
@@ -941,7 +948,7 @@ public class ReceiptReviewTest : UnitLevelServiceInitializer
         account_moq.Data["User5"].Type = PanelUserType.Manager;
         provider.GetRequiredService<IJobContext>().InjectJobContext(5, "User5", "User5");
 
-        (await Assert.ThrowsAsync<UserException>(() => review.Reject(code))).HttpCode.Should().Be(403);
+        (await Assert.ThrowsAsync<UserException>(() => review.Reject(code, RejectionReason))).HttpCode.Should().Be(403);
         (await Assert.ThrowsAsync<UserException>(() => review.Approve(code))).HttpCode.Should().Be(403);
         (await Assert.ThrowsAsync<UserException>(() => review.GetReceipts(new ReceiptSearchFilter(), 1))).HttpCode.Should().Be(403);
         (await Assert.ThrowsAsync<UserException>(() => review.GetReceiptImage(code))).HttpCode.Should().Be(403);
@@ -959,10 +966,22 @@ public class ReceiptReviewTest : UnitLevelServiceInitializer
         var invoice_repo = provider.GetRequiredService<IInvoiceRepository>();
         var wallet_repo = provider.GetRequiredService<IWalletRepository>();
 
-        var image_code = await IssueTopUpAsync(provider, 500);
-        await provider.GetRequiredService<IBillingApplication>().RegisterReceipt(image_code, [0xFF, 0xD8, 0xFF, 0xE0], "r.jpg", "image/jpeg", null);
-        var text_code = await RegisterReceiptAsync(provider, 600);
+        LoginAdmin(provider);
+
+        // the single-open-invoice rule (Docs/52 D5) sequences the receipts:
+        // each one is reviewed before the payer may issue the next
         var failed_code = await RegisterReceiptAsync(provider, 700);
+
+        LoginAdmin(provider);
+        await review.Reject(failed_code, RejectionReason);
+
+        var completed_code = await RegisterReceiptAsync(provider, 600);
+
+        LoginAdmin(provider);
+        await review.Approve(completed_code);
+
+        var image_code = await IssueTopUpAsync(provider, 500);
+        await provider.GetRequiredService<IBillingApplication>().RegisterReceipt(image_code, 500, [0xFF, 0xD8, 0xFF, 0xE0], "r.jpg", "image/jpeg", null);
 
         // a plan receipt whose renewal never ran (no renewal is paid by it)
         provider.GetRequiredService<InvoiceRepositoryMoq>().Data.Add(new InvoiceEntity
@@ -979,20 +998,19 @@ public class ReceiptReviewTest : UnitLevelServiceInitializer
 
         LoginAdmin(provider);
 
-        await review.Reject(failed_code);
-
         // default queue: the unreviewed receipts, oldest first
         var verifying = (await review.GetReceipts(new ReceiptSearchFilter { Status = InvoiceStatus.Verifying }, 1)).Data!;
 
-        Assert.Equal(3, verifying.TotalCount);
+        Assert.Equal(2, verifying.TotalCount);
         Assert.Equal(20, verifying.PageSize);
-        Assert.Equal([image_code, text_code, 777_000], verifying.Items.Select(r => r.Code).ToArray());
+        Assert.Equal([image_code, 777_000], verifying.Items.Select(r => r.Code).ToArray());
         Assert.All(verifying.Items, row =>
         {
             Assert.Equal(InvoiceStatus.Verifying, row.Status);
             Assert.Equal("User10", row.Username);
-            // the unreviewed receipts never count (Docs/52 §0)
-            Assert.Equal(0, row.Balance);
+            // the unreviewed 500 never counts (Docs/52 §0): only the
+            // approved 600 is in the payer's balance
+            Assert.Equal(600, row.Balance);
         });
 
         var with_image = verifying.Items[0];
@@ -1002,16 +1020,14 @@ public class ReceiptReviewTest : UnitLevelServiceInitializer
         Assert.Equal(500, with_image.Payable);
         Assert.False(with_image.PlanNotDelivered);
 
-        Assert.False(verifying.Items[1].HasImage);
-        Assert.Equal("receipt text", verifying.Items[1].ReceiptText);
-
-        Assert.Equal(InvoiceKind.Plan, verifying.Items[2].Kind);
-        Assert.True(verifying.Items[2].PlanNotDelivered);
+        Assert.Equal(InvoiceKind.Plan, verifying.Items[1].Kind);
+        Assert.True(verifying.Items[1].PlanNotDelivered);
 
         var failed = (await review.GetReceipts(new ReceiptSearchFilter { Status = InvoiceStatus.Failed }, 1)).Data!;
         Assert.Equal(failed_code, Assert.Single(failed.Items).Code);
 
-        Assert.Empty((await review.GetReceipts(new ReceiptSearchFilter { Status = InvoiceStatus.Completed }, 1)).Data!.Items);
+        var completed = (await review.GetReceipts(new ReceiptSearchFilter { Status = InvoiceStatus.Completed }, 1)).Data!;
+        Assert.Equal(completed_code, Assert.Single(completed.Items).Code);
 
         var all = (await review.GetReceipts(new ReceiptSearchFilter(), 1)).Data!;
         Assert.Equal(4, all.TotalCount);
@@ -1025,9 +1041,10 @@ public class ReceiptReviewTest : UnitLevelServiceInitializer
         Assert.Equal(new byte[] { 0xFF, 0xD8, 0xFF, 0xE0 }, bytes);
         Assert.Equal("image/jpeg", content_type);
 
-        // the rejection returns nothing: the 700 never counted
-        Assert.Null(await invoice_repo.GetReceiptImage(text_code));
-        Assert.Equal(0, await wallet_repo.GetBalance(PayerId));
+        // the rejection returned nothing and the unreviewed 500 never counted:
+        // the approved 600 is all the payer holds
+        Assert.Null(await invoice_repo.GetReceiptImage(completed_code));
+        Assert.Equal(600, await wallet_repo.GetBalance(PayerId));
     }
 
     [Fact]

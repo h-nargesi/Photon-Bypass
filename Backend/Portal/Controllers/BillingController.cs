@@ -49,38 +49,32 @@ public class BillingController(
 
         return SafeApiResult(result);
     }
-
     [Authorize]
     [HttpPost("register-receipt")]
     [Consumes("multipart/form-data")]
     [RequestSizeLimit(3_145_728)]
-    public async Task<ApiResult> RegisterReceipt([FromForm] int code, [FromForm] string? target, IFormFile? file, [FromForm] string? text)
+    public async Task<ApiResult> RegisterReceipt([FromForm] int code, [FromForm] int amount, [FromForm] string? target, IFormFile? file, [FromForm] string? text)
     {
         await LoadJobContextAsync(target);
 
-        byte[]? image = null;
-        string? file_name = null;
-        string? content_type = null;
+        var payload = await ReadReceiptFile(file);
 
-        if (file is { Length: > 0 })
-        {
-            if (file.Length > 2_097_152)
-            {
-                throw new UserException("حجم تصویر رسید بیش از حد مجاز است!",
-                    $"Receipt file too large: {file.Length}");
-            }
+        var result = await application.RegisterReceipt(code, amount, payload.Image, payload.FileName, payload.ContentType, text);
 
-            using var stream = file.OpenReadStream();
+        return SafeApiResult(result);
+    }
 
-            using var reader = new MemoryStream();
-            await stream.CopyToAsync(reader);
+    [Authorize]
+    [HttpPost("edit-receipt")]
+    [Consumes("multipart/form-data")]
+    [RequestSizeLimit(3_145_728)]
+    public async Task<ApiResult> EditReceipt([FromForm] int code, [FromForm] string? target, IFormFile? file, [FromForm] string? text)
+    {
+        await LoadJobContextAsync(target);
 
-            image = reader.ToArray();
-            file_name = file.FileName;
-            content_type = file.ContentType;
-        }
+        var payload = await ReadReceiptFile(file);
 
-        var result = await application.RegisterReceipt(code, image, file_name, content_type, text);
+        var result = await application.EditReceipt(code, payload.Image, payload.FileName, payload.ContentType, text);
 
         return SafeApiResult(result);
     }
@@ -137,13 +131,51 @@ public class BillingController(
 
     [Authorize(Policy = ServiceFactory.AdminPolicy)]
     [HttpPost("reject-receipt")]
-    public async Task<ApiResult> RejectReceipt([FromBody] InvoiceCodeRequest request)
+    public async Task<ApiResult> RejectReceipt([FromBody] RejectReceiptRequest request)
     {
         await LoadJobContextAsync();
 
-        var result = await receipt_review.Reject(request.Code);
+        var result = await receipt_review.Reject(request.Code, request.Reason ?? string.Empty);
 
         return SafeApiResult(result);
+    }
+
+    /// <summary>
+    /// Rejects a previously approved credit (Docs/51 §1.5): the credit leaves
+    /// the counted balance and the debt cascade follows.
+    /// </summary>
+    [Authorize(Policy = ServiceFactory.AdminPolicy)]
+    [HttpPost("reject-approved")]
+    public async Task<ApiResult> RejectApproved([FromBody] RejectReceiptRequest request)
+    {
+        await LoadJobContextAsync();
+
+        var result = await receipt_review.RejectApproved(request.Code, request.Reason ?? string.Empty);
+
+        return SafeApiResult(result);
+    }
+
+    /// <summary>Reads the optional receipt image with its client hints (the shared shape of the register/edit endpoints).</summary>
+    private static async Task<(byte[]? Image, string? FileName, string? ContentType)> ReadReceiptFile(IFormFile? file)
+    {
+        if (file is not { Length: > 0 })
+        {
+            return (null, null, null);
+        }
+
+        if (file.Length > 2_097_152)
+        {
+            throw new UserException("حجم تصویر رسید بیش از حد مجاز است!",
+                $"Receipt file too large: {file.Length}");
+        }
+
+        using var stream = file.OpenReadStream();
+
+        using var reader = new MemoryStream();
+
+        await stream.CopyToAsync(reader);
+
+        return (reader.ToArray(), file.FileName, file.ContentType);
     }
 
     private static ReceiptSearchFilter ParseReceiptFilter(string? status)
