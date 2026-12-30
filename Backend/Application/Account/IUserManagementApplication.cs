@@ -39,6 +39,13 @@ public interface IUserManagementApplication
     /// </summary>
     Task<ApiResult> SetPrefix(string target, string? prefix);
 
+    /// <summary>
+    /// Sets (or clears with null) the target's personal threshold override
+    /// (Docs/51 §4): a set value wins over the group floor. Admin-only, the
+    /// value ≤ 0; the hourly blocking sweep applies the change.
+    /// </summary>
+    Task<ApiResult> SetPersonalThreshold(string target, int? threshold);
+
     /// <summary>Moves one non-admin user to a group. Admin only (Docs/28).</summary>
     Task<ApiResult> SetGroup(string target, int group_id);
 

@@ -111,6 +111,9 @@ class UserManagementApplication(
             Owner = row.Owner,
             GroupId = actor.Type == PanelUserType.Admin ? row.GroupId : null,
             GroupTitle = actor.Type == PanelUserType.Admin ? row.GroupTitle : null,
+            /// Docs/51 §4: the personal threshold override rides the row for
+            /// the admin's edit modal; the effective floor stays server-side
+            PersonalThreshold = actor.Type == PanelUserType.Admin ? row.PersonalThreshold : null,
             Balance = balances?.GetValueOrDefault(row.Id),
             Created = row.Created,
             CreatedTitle = row.Created.ToPersianString(),
@@ -454,6 +457,46 @@ class UserManagementApplication(
             ? "پیشوند اکانت حذف شد؛ ساخت اکانت جدید برای این کاربر مسدود شد."
             : "پیشوند اکانت تغییر کرد.");
     }
+    /// <summary>
+    /// Sets the payer's personal threshold override (Docs/51 §4, Docs/56 D5):
+    /// a set value wins over the group floor, a cleared one falls back to it.
+    /// Admin-only; the value is ≤ 0 like every floor (a negative allowance).
+    /// The change never triggers an immediate sweep — the hourly blocking
+    /// sweep applies it (Docs/52 §6).
+    /// </summary>
+    public async Task<ApiResult> SetPersonalThreshold(string target, int? threshold)
+    {
+        var actor = await RequireAdmin();
+
+        var account = await GetTarget(target);
+
+        EnsureNotAdmin(account, "حساب ادمین آستانه شخصی ندارد!");
+
+        if (threshold is > 0)
+        {
+            throw new UserException("آستانه شخصی باید صفر یا عددی منفی باشد!",
+                $"A personal threshold is a debt allowance, never positive (Docs/51 4): target={target}, value={threshold}");
+        }
+
+        var was_threshold = account.PersonalThreshold;
+
+        account.PersonalThreshold = threshold;
+
+        await PanelUserRepo.Save(account);
+
+        await SaveHistory(account.Id, threshold switch
+        {
+            null => "آستانه شخصی حذف شد؛ آستانه گروه اعمال می‌شود.",
+            _ => was_threshold == threshold
+                ? $"آستانه شخصی «{threshold.Value:N0}» تومان تمدید شد."
+                : $"آستانه شخصی به «{threshold.Value:N0}» تومان تغییر کرد.",
+        });
+
+        Log.Information("Personal threshold changed by {0}: target={1}, {2} -> {3}",
+            actor.Username, account.Username, was_threshold?.ToString() ?? "<group>", threshold?.ToString() ?? "<cleared>");
+
+        return ApiResult.Success("آستانه شخصی کاربر تغییر کرد؛ در جاروی بعدی اعمال می‌شود.");
+    }
 
     public async Task<ApiResult> SetGroup(string target, int group_id)
     {
@@ -467,6 +510,7 @@ class UserManagementApplication(
         account.GroupId = group.Id;
 
         await PanelUserRepo.Save(account);
+
         await SaveHistory(account.Id, $"گروه کاربری به «{group.Title}» تغییر کرد.");
 
         Log.Information("User group changed by {0}: target={1}, group={2}", actor.Username, account.Username, group.Code);

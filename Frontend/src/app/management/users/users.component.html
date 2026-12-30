@@ -356,6 +356,33 @@
   </c-modal-footer>
 </c-modal>
 
+<!-- set personal threshold (admin, Docs/51 4) -->
+<c-modal [(visible)]="threshold_visible">
+  <c-modal-header>
+    <h5 cModalTitle>{{ "management.users.modals.threshold-title" | translate }}</h5>
+    <button cButtonClose (click)="threshold_visible = false"></button>
+  </c-modal-header>
+  <c-modal-body>
+    <p>{{ "management.users.modals.threshold-caption" | translate : [selected?.username ?? ''] }}</p>
+    @if (new_threshold == null) {
+      <c-callout color="info">
+        {{ "management.users.modals.threshold-group-note" | translate }}
+      </c-callout>
+    }
+    <input cFormControl type="number" class="digits" [(ngModel)]="new_threshold"
+      [placeholder]="'management.users.fields.threshold-holder' | translate" (keyup.enter)="submitThreshold()" />
+    <div class="form-text">{{ "management.users.modals.threshold-sweep-note" | translate }}</div>
+  </c-modal-body>
+  <c-modal-footer>
+    <button cButton color="secondary" (click)="threshold_visible = false">
+      {{ "management.modals.cancel" | translate }}
+    </button>
+    <button cButton color="primary" [disabled]="busy" (click)="submitThreshold()">
+      {{ "management.modals.submit" | translate }}
+    </button>
+  </c-modal-footer>
+</c-modal>
+
 <!-- set owner (admin) -->
 <c-modal [(visible)]="owner_visible">
   <c-modal-header>

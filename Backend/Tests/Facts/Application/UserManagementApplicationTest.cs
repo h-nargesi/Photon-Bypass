@@ -332,6 +332,59 @@ public class UserManagementApplicationTest : UnitLevelServiceInitializer
     }
 
     /// <summary>
+    /// Docs/51 §4: the personal threshold override — set, change, clear with
+    /// the group-floor fallback, the ≤ 0 rule, and the admin-only matrix.
+    /// </summary>
+    [Fact]
+    public async Task SetPersonalThreshold_AdminMatrixAndGuards()
+    {
+        using var scope = App.Services.CreateScope();
+        var job_context = scope.ServiceProvider.GetRequiredService<IJobContext>();
+        var account_moq = scope.ServiceProvider.GetRequiredService<PanelUserRepositoryMoq>();
+        var history_moq = scope.ServiceProvider.GetRequiredService<HistoryRepositoryMoq>();
+        var application = scope.ServiceProvider.GetRequiredService<IUserManagementApplication>();
+
+        account_moq.Data["User99"].Type = PanelUserType.Admin;
+        job_context.InjectJobContext(99, "User99", "User99");
+
+        var history_target = account_moq.Data["User2"].Id;
+        var history_before = history_moq.Data.Count(history => history.Target == history_target);
+
+        // set, then change
+        var set = await application.SetPersonalThreshold("User2", -100_000);
+        Assert.Equal(2, set.Code / 100);
+        Assert.Equal(-100_000, account_moq.Data["User2"].PersonalThreshold);
+
+        await application.SetPersonalThreshold("User2", -50_000);
+        Assert.Equal(-50_000, account_moq.Data["User2"].PersonalThreshold);
+
+        // clear: the group floor applies again
+        var cleared = await application.SetPersonalThreshold("User2", null);
+        Assert.Equal(2, cleared.Code / 100);
+        Assert.Null(account_moq.Data["User2"].PersonalThreshold);
+
+        // History: one row per transition (set / change / clear)
+        var threshold_rows = history_moq.Data.Where(history => history.Target == history_target).Skip(history_before).ToList();
+        Assert.Equal(3, threshold_rows.Count);
+        Assert.Contains(threshold_rows, row => row.Description!.Contains("-100,000"));
+        Assert.Contains(threshold_rows, row => row.Description!.Contains("-50,000"));
+        Assert.Contains(threshold_rows, row => row.Description!.Contains("آستانه گروه"));
+
+        // the ≤ 0 rule: a personal threshold is a debt allowance, never positive
+        (await Assert.ThrowsAsync<UserException>(() => application.SetPersonalThreshold("User2", 1)))
+            .UserMessage.Should().Contain("آستانه شخصی");
+
+        // the admin account is out of scope
+        (await Assert.ThrowsAsync<UserException>(() => application.SetPersonalThreshold("User99", -1)))
+            .UserMessage.Should().Contain("ادمین");
+
+        // only the admin: a manager and a plain user are refused
+        job_context.InjectJobContext(5, "User5", "User5");
+        (await Assert.ThrowsAsync<UserException>(() => application.SetPersonalThreshold("User6", -1)))
+            .HttpCode.Should().Be(403);
+    }
+
+    /// <summary>
     /// Docs/42: the user list carries the prefix, and the derived
     /// canCreateAccount follows the ladder <c>and</c> the namespace root —
     /// a cleared prefix closes the capability without touching the type.

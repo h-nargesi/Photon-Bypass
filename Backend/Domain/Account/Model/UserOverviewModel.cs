@@ -40,6 +40,9 @@ public class UserOverviewModel
 
     public string? GroupTitle { get; set; }
 
+    /// <summary>The personal threshold override in Toman (Docs/51 §4); null = the group floor applies.</summary>
+    public int? PersonalThreshold { get; set; }
+
     public DateTime Created { get; set; }
 }
 

@@ -117,6 +117,22 @@ public class UserController(
     }
 
     /// <summary>
+    /// Sets (or clears) the target's personal threshold override (Docs/51
+    /// §4): a set value wins over the group floor, a cleared one falls back
+    /// to it. The hourly blocking sweep applies the change.
+    /// </summary>
+    [Authorize(Policy = ServiceFactory.AdminPolicy)]
+    [HttpPost("set-personal-threshold")]
+    public async Task<ApiResult> SetPersonalThreshold([FromBody] SetPersonalThresholdRequest request)
+    {
+        await LoadJobContextAsync();
+
+        var result = await application.SetPersonalThreshold(request.Target!, request.Threshold);
+
+        return SafeApiResult(result);
+    }
+
+    /// <summary>
     /// Panel-level status change (Docs/22 D12): Manager may deactivate its own
     /// subordinates; the immediate radius sync of every VPN account is best-effort.
     /// </summary>

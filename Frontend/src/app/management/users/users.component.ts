@@ -75,7 +75,7 @@ import { GroupsService, UserGroupRow } from '../groups/groups.service';
 import { UsersService } from './users.service';
 
 /// Menu keys whose dialog must not stack on the open user card.
-const dialog_actions = new Set(['password', 'type', 'owner', 'group', 'prefix']);
+const dialog_actions = new Set(['password', 'type', 'owner', 'group', 'prefix', 'threshold']);
 
 @Component({
   selector: 'app-users',
@@ -164,6 +164,7 @@ export class UsersComponent implements OnInit {
   type_visible = false;
   owner_visible = false;
   prefix_visible = false;
+  threshold_visible = false;
   busy = false;
 
   selected?: UserRow;
@@ -171,6 +172,7 @@ export class UsersComponent implements OnInit {
   new_type: PanelUserType = PanelUserType.Customer;
   new_owner?: string;
   new_prefix?: string;
+  new_threshold: number | null = null;
 
   /// The open user card (IDEAS 5 D7); `detail_row` is re-pointed to the
   /// refreshed row after every list load so the card stays current.
@@ -342,6 +344,13 @@ export class UsersComponent implements OnInit {
           icon: this.icons.cilApplicationsSettings,
           label: 'management.users.actions.set-group',
           run: (target) => this.openGroup(target),
+        },
+        {
+          // Docs/51 §4: the personal threshold override wins over the group floor
+          key: 'threshold',
+          icon: this.icons.cilCalculator,
+          label: 'management.users.actions.set-threshold',
+          run: (target) => this.openThreshold(target),
         },
       );
     }
@@ -610,10 +619,46 @@ export class UsersComponent implements OnInit {
     });
   }
 
+  // --- personal threshold (Docs/51 §4: admin only, override of the group floor) ---
+
+  openThreshold(row: UserRow): void {
+    this.selected = row;
+    this.new_threshold = row.personalThreshold ?? null;
+    this.threshold_visible = true;
+  }
+
+  submitThreshold(): void {
+    if (!this.selected || this.busy) return;
+
+    // the friendly pre-check of the ≤ 0 rule (Docs/51 §4); the server
+    // re-validates
+    if (this.new_threshold != null && this.new_threshold > 0) {
+      this.messages.messageHandler(
+        ResultStatus.error,
+        this.translation.translate('management.users.modals.threshold-title'),
+        this.translation.translate('management.users.modals.threshold-requirement'),
+      );
+      return;
+    }
+
+    this.busy = true;
+    this.service
+      .setPersonalThreshold(this.selected.username, this.new_threshold)
+      .subscribe({
+        next: (result) => {
+          this.busy = false;
+          if (result.status() !== ResultStatus.success) return;
+
+          this.threshold_visible = false;
+          this.load();
+        },
+        error: (error: unknown) => this.onActionFailed(error),
+      });
+  }
+
   // --- group (admin only; does not follow a later owner change) ---
 
-  openGroup(row: UserRow): void {
-    this.selected = row;
+  openGroup(row: UserRow): void {    this.selected = row;
     this.new_group_id = row.groupId ?? this.groups[0]?.id ?? null;
     this.loadGroups();
     this.group_visible = true;

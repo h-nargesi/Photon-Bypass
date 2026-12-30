@@ -186,6 +186,7 @@ class PanelUserRepository(LocalDbContext context) : EditableRepository<PanelUser
                           , owner.{nameof(PanelUserEntity.Username)} as {nameof(UserOverviewModel.Owner)}
                            , ac.{nameof(PanelUserEntity.GroupId)}
                            , grp.{nameof(UserGroupEntity.Title)} as {nameof(UserOverviewModel.GroupTitle)}
+                           , ac.{nameof(PanelUserEntity.PersonalThreshold)}
                            , ac.{nameof(PanelUserEntity.Created)}
                     from {TableName} ac
                     left join {TableName} owner on ac.{nameof(PanelUserEntity.Owner)} = owner.{nameof(PanelUserEntity.Id)}

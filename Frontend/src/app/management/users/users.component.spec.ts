@@ -660,6 +660,46 @@ describe('UsersComponent (Docs/20 phase 6)', () => {
     expect(component.prefix_visible).toBeTrue();
   });
 
+  it('set-threshold posts the override and null falls back to the group floor (Docs/51 4)', async () => {
+    await primeUser(true);
+    fixture.detectChanges();
+    flushList();
+
+    // the modal opens on the row's current override (absent = group floor)
+    component.openThreshold(component.rows[0]);
+    expect(component.new_threshold).toBeNull();
+
+    component.new_threshold = -100_000;
+    component.submitThreshold();
+
+    const request = http.expectOne(
+      req => req.method === 'POST' && req.url === '/api/user/set-personal-threshold',
+    );
+    expect(request.request.body).toEqual({ target: 'sub1', threshold: -100000 });
+    request.flush(
+      { code: 200, message: 'تغییر کرد' },
+      { status: 200, statusText: 'OK' },
+    );
+
+    expect(component.threshold_visible).toBeFalse();
+    flushList();
+  });
+
+  it('a positive personal threshold is refused before any request (Docs/51 4)', async () => {
+    await primeUser(true);
+    fixture.detectChanges();
+    flushList();
+
+    component.openThreshold(component.rows[0]);
+    component.new_threshold = 5;
+    component.submitThreshold();
+
+    http.expectNone(
+      req => req.method === 'POST' && req.url === '/api/user/set-personal-threshold',
+    );
+    expect(component.threshold_visible).toBeTrue();
+  });
+
   it('a dialog-opening prefix action from the card closes the card first (Docs/42)', async () => {
     await primeUser(true);
     fixture.detectChanges();
@@ -807,13 +847,13 @@ describe('UsersComponent (Docs/20 phase 6)', () => {
     expect(inactive.find(item => item.key === 'status')!.label).toBe('management.users.actions.activate');
   });
 
-  it('the admin menu adds owner/prefix/group on non-admin rows and hides password/type/status on its own row', async () => {
+  it('the admin menu adds owner/prefix/group/threshold on non-admin rows and hides password/type/status on its own row', async () => {
     await primeUser(true);
     fixture.detectChanges();
     flushList();
 
     expect(keys(component.menuItems(component.rows[0]))).toEqual([
-      'details', 'password', 'type', 'status', 'owner', 'prefix', 'group',
+      'details', 'password', 'type', 'status', 'owner', 'prefix', 'group', 'threshold',
     ]);
 
     // D9/D13: the server refuses self password/type/status changes

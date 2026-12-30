@@ -52,6 +52,12 @@ export class UsersService extends ApiBaseService {
     return this.job(`${USER_API_URL}/set-group`, { target, groupId });
   }
 
+  /// Docs/51 §4: sets (or clears with null) the target's personal threshold
+  /// override — a set value wins over the group floor. Admin-only.
+  setPersonalThreshold(target: string, threshold: number | null): Observable<ApiResult> {
+    return this.job(`${USER_API_URL}/set-personal-threshold`, { target, threshold });
+  }
+
   /// Panel-level status (Docs/22 D12): portal axis only.
   setStatus(target: string, status: PanelUserStatus): Observable<ApiResult> {
     return this.job(`${USER_API_URL}/set-status`, { target, status });

@@ -23,6 +23,9 @@ export interface UserRow {
   owner?: string;
   groupId?: number;
   groupTitle?: string;
+  /// Docs/51 §4: the personal threshold override in Toman — admin only; null
+  /// (absent from the payload) = the group floor applies.
+  personalThreshold?: number | null;
   /// Counted balance in the wire unit (thousand tomans) — admin only (IDEAS 5
   /// D2): the key is absent from the payload for a manager and for a user
   /// without wallet rows.

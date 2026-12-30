@@ -45,6 +45,14 @@ public class UserRowModel
     public string? GroupTitle { get; set; }
 
     /// <summary>
+    /// The personal threshold override in Toman (Docs/51 §4, Docs/56 D5),
+    /// admin only: a set value wins over the group floor. Omitted for
+    /// managers and for users without an override.
+    /// </summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public int? PersonalThreshold { get; set; }
+
+    /// <summary>
     /// Counted wallet balance in Toman (Docs/15 note 4, Docs/35), admin only
     /// (IDEAS 5 D2, Docs/20 §3 — a manager never sees a wallet): the key is
     /// omitted from the payload for managers and for a user without wallet rows.
