@@ -65,6 +65,11 @@ class BillingApplication(
 
         var user_id = (await SelfServiceGuard.Value.ResolvePayingActor()).Id;
 
+        return await SettlementGate.RunExclusively(user_id, () => IssueTopUpCore(user_id, value));
+    }
+
+    private async Task<ApiResult<int?>> IssueTopUpCore(int user_id, int value)
+    {
         // Docs/51 D1 / Docs/52 D5: one open invoice per payer — a Verifying
         // receipt refuses the issue, otherwise every open invoice cancels
         if (await InvoiceRepo.HasVerifyingInvoice(user_id))
@@ -93,6 +98,7 @@ class BillingApplication(
                 Status = InvoiceStatus.Pending,
             });
 
+            await SaveIssueHistory(user_id, value);
             await InvoiceRepo.DbContext.CommitAsync();
         }
         catch
@@ -103,14 +109,19 @@ class BillingApplication(
 
         Log.Information("Top-Up invoice issued: user-id={0}, code={1}, value={2}", user_id, code, value);
 
-        await SaveIssueHistory(user_id, value);
-
         return ApiResult<int?>.Success(code);
     }
 
-    public async Task<ApiResult<int?>> IssuePlanInvoice(int estimate, string action, string title, int? vpn_account_id = null, PlanQuote? quote = null, int? actor_id = null)
+    public Task<ApiResult<int?>> IssuePlanInvoice(int estimate, string action, string title, int? vpn_account_id = null, PlanQuote? quote = null, int? actor_id = null)
     {
         var user_id = RequireUserId();
+        return SettlementGate.RunExclusively(user_id,
+            () => IssuePlanInvoiceCore(user_id, estimate, action, title, vpn_account_id, quote, actor_id));
+    }
+
+    private async Task<ApiResult<int?>> IssuePlanInvoiceCore(int user_id, int estimate, string action, string title,
+        int? vpn_account_id, PlanQuote? quote, int? actor_id)
+    {
         var balance = await WalletRepo.GetBalance(user_id);
 
         // Docs/51 D1 / Docs/52 D5: the same single-open-invoice lock — a
@@ -281,6 +292,16 @@ class BillingApplication(
 
             blocking = await FinancialBlocking.Evaluate([payer_id]);
 
+            await HistoryRepo.Value.Save(JobContext.Value.Username, new HistoryEntity
+            {
+                Target = payer_id,
+                Category = EventCategory.Transaction,
+                Type = EventType.Information,
+                Title = "مالی",
+                Description = kind == InvoiceKind.Gift ? "هدیه ثبت شد." : "واریز بانکی ثبت شد.",
+                Price = amount,
+            });
+
             await InvoiceRepo.DbContext.CommitAsync();
         }
         catch
@@ -290,16 +311,6 @@ class BillingApplication(
         }
 
         await FinancialBlocking.ApplyAfterCommit(blocking, JobContext.Value.Username);
-
-        await HistoryRepo.Value.Save(JobContext.Value.Username, new HistoryEntity
-        {
-            Target = payer_id,
-            Category = EventCategory.Transaction,
-            Type = EventType.Information,
-            Title = "مالی",
-            Description = kind == InvoiceKind.Gift ? "هدیه ثبت شد." : "واریز بانکی ثبت شد.",
-            Price = amount,
-        });
 
         Log.Information("Admin credit issued: kind={0}, user-id={1}, actor-id={2}, code={3}, amount={4}",
             kind, payer_id, actor_id, code, amount);
@@ -423,6 +434,12 @@ class BillingApplication(
                 $"Receipt amount differs from the invoice: code={code}, amount={amount}, payable={invoice.Payable}");
         }
 
+        return await SettlementGate.RunExclusively(invoice.UserId,
+            () => RegisterReceiptCore(invoice, amount, has_image ? image : null, has_text ? text : null));
+    }
+
+    private async Task<ApiResult> RegisterReceiptCore(InvoiceEntity invoice, int amount, byte[]? image, string? text)
+    {
         var credit = new WalletEntity
         {
             UserId = invoice.UserId,
@@ -437,15 +454,25 @@ class BillingApplication(
 
         try
         {
-            var updated = await InvoiceRepo.RegisterReceipt(invoice.Code, amount, has_image ? image : null, has_text ? text : null);
+            var updated = await InvoiceRepo.RegisterReceipt(invoice.Code, amount, image, text);
 
             if (updated < 1)
             {
                 throw new UserException("رسید این فاکتور قبلاً ثبت شده است!",
-                    $"Receipt was already registered: code={code}");
+                    $"Receipt was already registered: code={invoice.Code}");
             }
 
             await WalletRepo.Save(credit);
+
+            await HistoryRepo.Value.Save(JobContext.Value.Username, new HistoryEntity
+            {
+                Target = invoice.UserId,
+                Category = EventCategory.Transaction,
+                Type = EventType.Information,
+                Title = "مالی",
+                Description = "رسید ثبت شد.",
+                Price = invoice.Payable,
+            });
 
             await InvoiceRepo.DbContext.CommitAsync();
         }
@@ -456,23 +483,13 @@ class BillingApplication(
         }
 
         Log.Information("Receipt registered: user-id={0}, code={1}, has-image={2}, amount={3}",
-            invoice.UserId, invoice.Code, has_image, amount);
+            invoice.UserId, invoice.Code, image != null, amount);
 
         // Docs/52 §3 rule 1: a submitted receipt is evidence awaiting review —
         // zero money effect (the Verifying credit never counts) and the
         // purchase is never run at submission; approval settles it. A
         // delivered bill keeps its purchase: the credit is what arrives late.
         // No money changed, so there is no threshold evaluation here either.
-
-        await HistoryRepo.Value.Save(JobContext.Value.Username, new HistoryEntity
-        {
-            Target = invoice.UserId,
-            Category = EventCategory.Transaction,
-            Type = EventType.Information,
-            Title = "مالی",
-            Description = "رسید ثبت شد.",
-            Price = invoice.Payable,
-        });
 
         return ApiResult.Success("رسید ثبت شد و در انتظار تایید است.");
     }

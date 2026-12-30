@@ -90,11 +90,14 @@ internal class WalletRepositoryMoq : Mock<IWalletRepository>, IUnitLevelService
                 // resolved lazily: the renewal moq depends on this moq, so a
                 // constructor dependency would be a cycle
                 var renewal_moq = services.GetRequiredService<RenewalRepositoryMoq>();
+                var historical_accounts = payer_ids is { Count: > 0 }
+                    ? renewal_moq.Data
+                        .Where(r => payer_ids.Any(id => Data.TryGetValue(id, out var wallet) && wallet.Any(w => w.Id == r.WalletDebit)))
+                        .Select(r => r.VpnAccountId)
+                        .ToHashSet()
+                    : [];
                 var users = panel_user_moq.Data.Values
-                    .Where(user => payer_ids is not { Count: > 0 }
-                        ? true
-                        : user.Owner is int scoped_owner && payer_ids.Contains(scoped_owner)
-                          || (user.Owner is null && payer_ids.Contains(user.Id)))
+                    .Where(user => user.Status != PanelUserStatus.Deactivated)
                     .Select(user => (User: user, PayerId: user.Owner is int owner ? owner : user.Id));
 
                 var rejected_purchases = renewal_moq.Data
@@ -113,7 +116,9 @@ internal class WalletRepositoryMoq : Mock<IWalletRepository>, IUnitLevelService
 
                         return vpn_account_moq.Data
                             .Where(account => account.UserId == entry.User.Id
-                                && account.Status is VpnAccountStatus.Active or VpnAccountStatus.Blocked)
+                                && account.Status is VpnAccountStatus.Active or VpnAccountStatus.Blocked
+                                && (payer_ids is not { Count: > 0 } || payer_ids.Contains(entry.PayerId)
+                                    || historical_accounts.Contains(account.Id)))
                             .Select(account => new FinancialBlockingRow
                             {
                                 VpnAccountId = account.Id,

@@ -171,19 +171,6 @@ class ReceiptReviewApplication(
                 $"Only a completed invoice's credit can be rejected: code={code}, status={invoice.Status}");
         }
 
-        // the rejection removes an approved credit: an invoice settled purely
-        // from the wallet (a debit row only) carries none and is refused
-        var has_credit = (await WalletRepo.GetTransactions(invoice.UserId))
-            .Any(row => row.InvoiceCode == code
-                && row.Direction == BalanceDirection.Credit
-                && row.Status == BalanceStatus.Completed);
-
-        if (!has_credit)
-        {
-            throw new UserException("این فاکتور اعتبار قابل ردی ندارد!",
-                $"The invoice carries no approved credit to reject: code={code}");
-        }
-
         return await SettlementGate.RunExclusively(invoice.UserId, () => RejectApprovedCore(invoice, trimmed));
     }
 
@@ -205,6 +192,17 @@ class ReceiptReviewApplication(
 
             blocking = await FinancialBlocking.Evaluate([invoice.UserId]);
 
+            // D13: the approval is a History row only — no email, no social message
+            await HistoryRepo.Value.Save(JobContext.Value.Username, new HistoryEntity
+            {
+                Target = invoice.UserId,
+                Category = EventCategory.Transaction,
+                Type = EventType.Information,
+                Title = FinanceHistoryTitle,
+                Description = ApproveHistoryDescription,
+                Price = invoice.Payable,
+            });
+
             await InvoiceRepo.DbContext.CommitAsync();
         }
         catch
@@ -214,17 +212,6 @@ class ReceiptReviewApplication(
         }
 
         await FinancialBlocking.ApplyAfterCommit(blocking, JobContext.Value.Username);
-
-        // D13: the approval is a History row only — no email, no social message
-        await HistoryRepo.Value.Save(JobContext.Value.Username, new HistoryEntity
-        {
-            Target = invoice.UserId,
-            Category = EventCategory.Transaction,
-            Type = EventType.Information,
-            Title = FinanceHistoryTitle,
-            Description = ApproveHistoryDescription,
-            Price = invoice.Payable,
-        });
 
         return ApiResult.Success("رسید تایید شد.");
     }
@@ -243,6 +230,17 @@ class ReceiptReviewApplication(
             // §3): no credit was recorded, so there is no cascade to run and
             // no financial cause changes
 
+            // the mandatory reason stays in the History row (Docs/51 §6)
+            await HistoryRepo.Value.Save(JobContext.Value.Username, new HistoryEntity
+            {
+                Target = invoice.UserId,
+                Category = EventCategory.Transaction,
+                Type = EventType.Warning,
+                Title = FinanceHistoryTitle,
+                Description = $"{RejectHistoryDescription} {ReasonPrefix}{reason}",
+                Price = -invoice.Payable,
+            });
+
             await InvoiceRepo.DbContext.CommitAsync();
         }
         catch
@@ -250,17 +248,6 @@ class ReceiptReviewApplication(
             await InvoiceRepo.DbContext.RollbackAsync();
             throw;
         }
-
-        // the mandatory reason stays in the History row (Docs/51 §6)
-        await HistoryRepo.Value.Save(JobContext.Value.Username, new HistoryEntity
-        {
-            Target = invoice.UserId,
-            Category = EventCategory.Transaction,
-            Type = EventType.Warning,
-            Title = FinanceHistoryTitle,
-            Description = $"{RejectHistoryDescription} {ReasonPrefix}{reason}",
-            Price = -invoice.Payable,
-        });
 
         await NotifyRejection(invoice, []);
 
@@ -291,13 +278,42 @@ class ReceiptReviewApplication(
                     $"Approved-credit rejection race lost: code={invoice.Code}");
             }
 
-            // the approved credit leaves the counted set: the status flips
-            // only the completed credit rows of this invoice
-            await WalletRepo.SetInvoiceRowsStatus(invoice.Code, BalanceDirection.Credit, BalanceStatus.Completed, BalanceStatus.Failed);
+            var removed = await WalletRepo.SetInvoiceRowsStatus(
+                invoice.Code, BalanceDirection.Credit, BalanceStatus.Completed, BalanceStatus.Failed);
+            if (removed == 0)
+            {
+                throw new UserException("این فاکتور اعتبار قابل ردی ندارد!",
+                    $"The invoice carries no approved credit to reject: code={invoice.Code}");
+            }
 
             cascade = await DebtCascade.BlockForDebt(invoice.UserId);
 
             blocking = await FinancialBlocking.Evaluate([invoice.UserId]);
+
+            var revoked = cascade.RevokedPurchases;
+
+            if (revoked.Count > 0)
+            {
+                await HistoryRepo.Value.Save(JobContext.Value.Username, new HistoryEntity
+                {
+                    Target = invoice.UserId,
+                    Category = EventCategory.Transaction,
+                    Type = EventType.Warning,
+                    Title = FinanceHistoryTitle,
+                    Description = $"{revoked.Count} خرید به علت بدهی باطل شد.",
+                    Price = -revoked.Sum(purchase => purchase.Amount),
+                });
+            }
+
+            await HistoryRepo.Value.Save(JobContext.Value.Username, new HistoryEntity
+            {
+                Target = invoice.UserId,
+                Category = EventCategory.Transaction,
+                Type = EventType.Warning,
+                Title = FinanceHistoryTitle,
+                Description = $"{ApprovedRejectionDescription} {ReasonPrefix}{reason}",
+                Price = -invoice.Payable,
+            });
 
             await InvoiceRepo.DbContext.CommitAsync();
         }
@@ -309,36 +325,9 @@ class ReceiptReviewApplication(
 
         await FinancialBlocking.ApplyAfterCommit(blocking, JobContext.Value.Username);
 
-        // the revocation summary row, exactly like the pre-approval rejection
-        // path of the old cascade (Docs/15 D4)
-        var revoked = cascade.RevokedPurchases;
-
-        if (revoked.Count > 0)
-        {
-            await HistoryRepo.Value.Save(JobContext.Value.Username, new HistoryEntity
-            {
-                Target = invoice.UserId,
-                Category = EventCategory.Transaction,
-                Type = EventType.Warning,
-                Title = FinanceHistoryTitle,
-                Description = $"{revoked.Count} خرید به علت بدهی باطل شد.",
-                Price = -revoked.Sum(purchase => purchase.Amount),
-            });
-        }
-
-        await HistoryRepo.Value.Save(JobContext.Value.Username, new HistoryEntity
-        {
-            Target = invoice.UserId,
-            Category = EventCategory.Transaction,
-            Type = EventType.Warning,
-            Title = FinanceHistoryTitle,
-            Description = $"{ApprovedRejectionDescription} {ReasonPrefix}{reason}",
-            Price = -invoice.Payable,
-        });
-
         await NotifyRejection(invoice, [.. blocking.BlockedAccounts]);
 
-        return ApiResult.Success(ApprovedRejectionMessage(revoked.Count, blocking.BlockedAccounts.Count));
+        return ApiResult.Success(ApprovedRejectionMessage(cascade.RevokedPurchases.Count, blocking.BlockedAccounts.Count));
     }
 
     private async Task EnsureAdmin()

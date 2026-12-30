@@ -4,11 +4,14 @@ using PhotonBypass.Domain;
 using PhotonBypass.Domain.Account;
 using PhotonBypass.Domain.Account.Entity;
 using PhotonBypass.Domain.Account.Model;
+using PhotonBypass.Domain.Plan;
+using PhotonBypass.Domain.Plan.Entity;
 using PhotonBypass.Domain.Servers;
 using PhotonBypass.Domain.Servers.Entity;
 using PhotonBypass.ErrorHandler;
 using PhotonBypass.Test.Initializer;
 using PhotonBypass.Test.Initializer.OutSourceManager;
+using PhotonBypass.Tools;
 
 namespace PhotonBypass.Test.Facts.LocalDatabase;
 
@@ -112,17 +115,185 @@ public class BillingP2Test : OutSourceLevelServiceInitializer
 
         Assert.Equal(1000, alpha_balance);
         Assert.Equal(-300, beta_balance);
+    }
 
-        // approving the credit is what moves the counted balance
-        Assert.Equal(1, await wallet_repo.SetInvoiceRowsStatus(6102, BalanceDirection.Credit, BalanceStatus.Verifying, BalanceStatus.Completed));
+    [Fact]
+    public async Task TopUpReceipt_EditApproveAndReverse_AffectsBalanceExactlyOnce()
+    {
+        using var scope = App.Services.CreateScope();
+        await scope.Register<LocalDatabaseInitializer>(TestPackage, this);
 
-        Assert.Equal(1500, await wallet_repo.GetBalance(account_ids["Alpha"]));
+        var provider = scope.ServiceProvider;
+        var user = await CreatePayer(provider);
+        var job = provider.GetRequiredService<IJobContext>();
+        var billing = provider.GetRequiredService<IBillingApplication>();
+        var review = provider.GetRequiredService<IReceiptReviewApplication>();
+        var invoices = provider.GetRequiredService<IInvoiceRepository>();
+        var wallet = provider.GetRequiredService<IWalletRepository>();
+        var history = provider.GetRequiredService<IHistoryRepository>();
 
-        // the class catalog is shared: the review of the seed receipt lands
-        // with the wallet flip, so this payer's later issues are not held by
-        // the leftover Verifying invoice (Docs/52 D5)
-        var invoice_repo = scope.ServiceProvider.GetRequiredService<IInvoiceRepository>();
-        await invoice_repo.TransitionStatus(6102, InvoiceStatus.Verifying, InvoiceStatus.Completed);
+        job.InjectJobContext(user.Id, user.Username, user.Username);
+        var code = (await billing.IssueTopUp(500)).Data!.Value;
+
+        await Assert.ThrowsAsync<UserException>(() => billing.RegisterReceipt(code, 499, null, null, null, "wrong amount"));
+        await billing.RegisterReceipt(code, 500, null, null, null, "first evidence");
+        await billing.EditReceipt(code, null, null, null, "replacement evidence");
+        await Assert.ThrowsAsync<UserException>(() => billing.IssueTopUp(700));
+
+        var verifying = await invoices.GetByCode(code);
+        Assert.Equal(InvoiceStatus.Verifying, verifying!.Status);
+        Assert.Equal(500, verifying.ReceiptAmount);
+        Assert.Equal(0, await wallet.GetBalance(user.Id));
+        Assert.Single(await wallet.GetTransactions(user.Id));
+        var (rows, _) = await invoices.Search(new ReceiptSearchFilter { Status = InvoiceStatus.Verifying }, 1, 100);
+        Assert.Equal("replacement evidence", Assert.Single(rows, row => row.Code == code).ReceiptText);
+
+        var admin = await CreatePayer(provider, PanelUserType.Admin);
+        job.InjectJobContext(admin.Id, admin.Username, admin.Username);
+        await review.Approve(code);
+        await Assert.ThrowsAsync<UserException>(() => review.Approve(code));
+        Assert.Equal(InvoiceStatus.Completed, (await invoices.GetByCode(code))!.Status);
+        Assert.Equal(500, await wallet.GetBalance(user.Id));
+
+        await review.RejectApproved(code, "Duplicate bank transfer");
+        await Assert.ThrowsAsync<UserException>(() => review.RejectApproved(code, "Duplicate bank transfer"));
+
+        Assert.Equal(InvoiceStatus.Failed, (await invoices.GetByCode(code))!.Status);
+        Assert.Equal(0, await wallet.GetBalance(user.Id));
+        Assert.Equal(BalanceStatus.Failed, Assert.Single(await wallet.GetTransactions(user.Id)).Status);
+        Assert.Single(await history.GetHistory(user.Id, null, null), row => row.Description!.Contains("Duplicate bank transfer"));
+    }
+
+    private static async Task<PanelUserEntity> CreatePayer(IServiceProvider provider, PanelUserType type = PanelUserType.Customer)
+    {
+        var user = new PanelUserEntity
+        {
+            Username = "p2" + Guid.NewGuid().ToString("N")[..10],
+            Password = PasswordHasher.Hash("password"),
+            Type = type,
+        };
+        await provider.GetRequiredService<IPanelUserRepository>().Save(user);
+        return user;
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task Evaluate_RequiresBothBlockingCausesToClear(bool threshold_clears_first)
+    {
+        using var scope = App.Services.CreateScope();
+        await scope.Register<LocalDatabaseInitializer>(TestPackage, this);
+
+        var provider = scope.ServiceProvider;
+        var payer = await CreatePayer(provider);
+        var users = provider.GetRequiredService<IPanelUserRepository>();
+        payer.PersonalThreshold = 0;
+        await users.Save(payer);
+        var dependent = new PanelUserEntity
+        {
+            Username = payer.Username + "d",
+            Password = payer.Password,
+            Owner = payer.Id,
+            Type = PanelUserType.Dependent,
+        };
+        await users.Save(dependent);
+
+        var realm = new RealmEntity { Name = payer.Username, Title = "Finance blocking" };
+        await provider.GetRequiredService<IRealmRepository>().Save(realm);
+        var accounts = provider.GetRequiredService<IVpnAccountRepository>();
+        var own = new VpnAccountEntity { UserId = payer.Id, RealmId = realm.Id, Username = payer.Username, VpnPassword = "vpn" };
+        var inherited = new VpnAccountEntity { UserId = dependent.Id, RealmId = realm.Id, Username = dependent.Username, VpnPassword = "vpn" };
+        await accounts.Save([own, inherited]);
+
+        var wallet = provider.GetRequiredService<IWalletRepository>();
+        var debit = new WalletEntity
+        {
+            UserId = payer.Id, Amount = 500, Direction = BalanceDirection.Debit,
+            Status = BalanceStatus.Rejected, Description = "Plan purchase",
+        };
+        await wallet.Save(debit);
+        await provider.GetRequiredService<IRenewalRepository>().Save(new RenewalEntity
+        {
+            VpnAccountId = own.Id, WalletDebit = debit.Id, SimultaneousUser = 1, TimeLimitInDays = 30,
+        });
+
+        var blocking = provider.GetRequiredService<IFinancialBlockingService>();
+        var blocked = await blocking.Evaluate([payer.Id]);
+        Assert.Equal(2, blocked.BlockedAccounts.Count);
+
+        if (threshold_clears_first)
+        {
+            payer.PersonalThreshold = -500;
+            await users.Save(payer);
+        }
+        else
+        {
+            await wallet.SetRowsStatus([debit.Id], BalanceStatus.Rejected, BalanceStatus.Completed);
+        }
+
+        Assert.Empty((await blocking.Evaluate([payer.Id])).UnblockedAccounts);
+        Assert.Equal(VpnAccountStatus.Blocked, (await accounts.GetAccount(own.Id))!.Status);
+        Assert.Equal(VpnAccountStatus.Blocked, (await accounts.GetAccount(inherited.Id))!.Status);
+
+        if (threshold_clears_first)
+        {
+            await wallet.SetRowsStatus([debit.Id], BalanceStatus.Rejected, BalanceStatus.Completed);
+        }
+        else
+        {
+            payer.PersonalThreshold = -500;
+            await users.Save(payer);
+        }
+
+        Assert.Equal(2, (await blocking.Evaluate([payer.Id])).UnblockedAccounts.Count);
+        Assert.Equal(VpnAccountStatus.Active, (await accounts.GetAccount(own.Id))!.Status);
+        Assert.Equal(VpnAccountStatus.Active, (await accounts.GetAccount(inherited.Id))!.Status);
+    }
+
+    [Fact]
+    public async Task Evaluate_TracksAnOlderPurchasePayer_WithoutReactivatingADeactivatedOwner()
+    {
+        using var scope = App.Services.CreateScope();
+        await scope.Register<LocalDatabaseInitializer>(TestPackage, this);
+
+        var provider = scope.ServiceProvider;
+        var former_payer = await CreatePayer(provider);
+        var owner = await CreatePayer(provider);
+        var realm = new RealmEntity { Name = owner.Username, Title = "Finance historical payer" };
+        await provider.GetRequiredService<IRealmRepository>().Save(realm);
+        var accounts = provider.GetRequiredService<IVpnAccountRepository>();
+        var account = new VpnAccountEntity
+        {
+            UserId = owner.Id, RealmId = realm.Id, Username = owner.Username, VpnPassword = "vpn",
+        };
+        await accounts.Save(account);
+
+        var wallet = provider.GetRequiredService<IWalletRepository>();
+        var debit = new WalletEntity
+        {
+            UserId = former_payer.Id, Amount = 500, Direction = BalanceDirection.Debit,
+            Status = BalanceStatus.Rejected, Description = "Plan purchase",
+        };
+        await wallet.Save(debit);
+        await provider.GetRequiredService<IRenewalRepository>().Save(new RenewalEntity
+        {
+            VpnAccountId = account.Id, WalletDebit = debit.Id, SimultaneousUser = 1, TimeLimitInDays = 30,
+        });
+
+        var blocking = provider.GetRequiredService<IFinancialBlockingService>();
+        Assert.Equal(account.Id, Assert.Single((await blocking.Evaluate([former_payer.Id])).BlockedAccounts).VpnAccountId);
+
+        var users = provider.GetRequiredService<IPanelUserRepository>();
+        owner.Status = PanelUserStatus.Deactivated;
+        await users.Save(owner);
+        await wallet.SetRowsStatus([debit.Id], BalanceStatus.Rejected, BalanceStatus.Completed);
+
+        Assert.Empty((await blocking.Evaluate([former_payer.Id])).UnblockedAccounts);
+        Assert.Equal(VpnAccountStatus.Blocked, (await accounts.GetAccount(account.Id))!.Status);
+
+        owner.Status = PanelUserStatus.Active;
+        await users.Save(owner);
+        Assert.Equal(account.Id, Assert.Single((await blocking.Evaluate([former_payer.Id])).UnblockedAccounts).VpnAccountId);
     }
 
     [Fact]
@@ -217,7 +388,8 @@ public class BillingP2Test : OutSourceLevelServiceInitializer
         var sweep_deep = await wallet_repo.GetFinancialBlockingScope(null);
 
         Assert.DoesNotContain(sweep_deep, row => row.BelowFloor);
-        Assert.Equal(2, sweep_deep.Select(row => row.OwnerUserId).Distinct().Count());
+        Assert.Contains(sweep_deep, row => row.OwnerUserId == account_ids["Alpha"]);
+        Assert.Contains(sweep_deep, row => row.OwnerUserId == account_ids["Beta"]);
 
         // the scoped read rules one payer and its dependents in (Docs/52 §6)
         var alpha_scope = await wallet_repo.GetFinancialBlockingScope([account_ids["Alpha"]]);
@@ -475,9 +647,8 @@ public class BillingP2Test : OutSourceLevelServiceInitializer
 
         // the money-document queue lists the deposit through its evidence and
         // the gift through its kind (Docs/51 §1.4)
-        var (rows, total) = await invoice_repo.Search(new ReceiptSearchFilter { Status = InvoiceStatus.Completed }, 1, 20);
+        var (rows, _) = await invoice_repo.Search(new ReceiptSearchFilter { Status = InvoiceStatus.Completed }, 1, 20);
 
-        Assert.Equal(2, total);
         Assert.Contains(rows, r => r.Code == deposit.Code);
         Assert.Contains(rows, r => r.Code == gift.Code);
 
@@ -555,15 +726,13 @@ public class BillingP2Test : OutSourceLevelServiceInitializer
         var job_context = scope.ServiceProvider.GetRequiredService<IJobContext>();
         var billing_app = scope.ServiceProvider.GetRequiredService<IBillingApplication>();
         var invoice_repo = scope.ServiceProvider.GetRequiredService<IInvoiceRepository>();
-        var account_ids = await GetTestAccountIds(scope.ServiceProvider);
-
-        var alpha_id = account_ids["Alpha"];
+        var user = await CreatePayer(scope.ServiceProvider);
 
         // an open plan invoice and an open top-up: the new issue cancels both
-        await InsertInvoice(invoice_repo, alpha_id);
-        await InsertInvoice(invoice_repo, alpha_id, kind: InvoiceKind.Plan);
+        await InsertInvoice(invoice_repo, user.Id);
+        await InsertInvoice(invoice_repo, user.Id, kind: InvoiceKind.Plan);
 
-        job_context.InjectJobContext(alpha_id, "Alpha", "Alpha");
+        job_context.InjectJobContext(user.Id, user.Username, user.Username);
 
         var code = await billing_app.IssueTopUp(500);
 
@@ -572,7 +741,7 @@ public class BillingP2Test : OutSourceLevelServiceInitializer
 
         // the single-open-invoice rule (Docs/52 D5): one open invoice per
         // payer, any kind — the latest intent wins
-        var pending = await invoice_repo.GetPendingByUser(alpha_id);
+        var pending = await invoice_repo.GetPendingByUser(user.Id);
 
         var top_up = Assert.Single(pending);
 

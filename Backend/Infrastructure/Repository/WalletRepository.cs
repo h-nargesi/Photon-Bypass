@@ -114,21 +114,38 @@ class WalletRepository(LocalDbContext context) : EditableRepository<WalletEntity
         parameters.Add("active", (byte)VpnAccountStatus.Active);
         parameters.Add("blocked", (byte)VpnAccountStatus.Blocked);
 
-        var payer_filter = string.Empty;
+        var account_filter = string.Empty;
 
         if (payer_ids is { Count: > 0 })
         {
-            var id_list = payer_ids.ToArray();
-
-            payer_filter = $"where p.{nameof(PanelUserEntity.Id)} in @payer_ids";
-            parameters.Add("payer_ids", id_list);
-
-            // the scoped variant rules the same payers' dependents in
-            parameters.Add("dependent_payer_ids", id_list);
+            parameters.Add("payer_ids", payer_ids.ToArray());
+            // A linked purchase can predate a change in the account's payer.
+            // Evaluate that account on both rejection and restoration.
+            account_filter = $"""
+                and (isnull(u.{nameof(PanelUserEntity.Owner)}, u.{nameof(PanelUserEntity.Id)}) in @payer_ids
+                     or exists (
+                         select 1
+                         from {RenewalRepository.TableName} r
+                         join {TableName} w on w.{nameof(WalletEntity.Id)} = r.{nameof(RenewalEntity.WalletDebit)}
+                         where r.{nameof(RenewalEntity.VpnAccountId)} = a.{nameof(VpnAccountEntity.Id)}
+                           and w.{nameof(WalletEntity.UserId)} in @payer_ids))
+                """;
         }
 
+        parameters.Add("deactivated_user", (byte)PanelUserStatus.Deactivated);
         var sql = $"""
-                    with Payer as (
+                    with Scope as (
+                        select a.{nameof(VpnAccountEntity.Id)} as VpnAccountId
+                             , a.{nameof(VpnAccountEntity.Username)}
+                             , a.{nameof(VpnAccountEntity.UserId)} as OwnerUserId
+                             , a.{nameof(VpnAccountEntity.Status)} as AccountStatus
+                             , isnull(u.{nameof(PanelUserEntity.Owner)}, u.{nameof(PanelUserEntity.Id)}) as PayerId
+                        from {VpnAccountRepository.TableName} a
+                        join {PanelUserRepository.TableName} u on u.{nameof(PanelUserEntity.Id)} = a.{nameof(VpnAccountEntity.UserId)}
+                        where a.{nameof(VpnAccountEntity.Status)} in (@active, @blocked)
+                          and u.{nameof(PanelUserEntity.Status)} <> @deactivated_user
+                          {account_filter}
+                    ), Payer as (
                         select p.{nameof(PanelUserEntity.Id)} as PayerId
                              , isnull(p.{nameof(PanelUserEntity.PersonalThreshold)}, g.{nameof(UserGroupEntity.Threshold)}) as Threshold
                              , isnull(b.Balance, 0) as Balance
@@ -149,38 +166,19 @@ class WalletRepository(LocalDbContext context) : EditableRepository<WalletEntity
                               and {RowAlias2}.{nameof(WalletEntity.Direction)} = @debit
                             group by {RowAlias2}.{nameof(WalletEntity.UserId)}
                         ) hr on hr.{nameof(WalletEntity.UserId)} = p.{nameof(PanelUserEntity.Id)}
-                        {payer_filter}
-                    ),
-                    Scope as (
-                        select u.{nameof(PanelUserEntity.Id)} as UserId, u.{nameof(PanelUserEntity.Id)} as PayerId
-                        from {PanelUserRepository.TableName} u
-                        where u.{nameof(PanelUserEntity.Owner)} is null
-                          {(payer_ids is { Count: > 0 } ? "and u.Id in @payer_ids" : string.Empty)}
-                        union
-                        select u.{nameof(PanelUserEntity.Id)} as UserId, u.{nameof(PanelUserEntity.Owner)} as PayerId
-                        from {PanelUserRepository.TableName} u
-                        where u.{nameof(PanelUserEntity.Owner)} is not null
-                          {(payer_ids is { Count: > 0 } ? "and u.Owner in @dependent_payer_ids" : string.Empty)}
                     )
-                    select a.{nameof(VpnAccountEntity.Id)} as {nameof(FinancialBlockingRow.VpnAccountId)}
-                         , a.{nameof(VpnAccountEntity.Username)}
-                         , a.{nameof(VpnAccountEntity.UserId)} as {nameof(FinancialBlockingRow.OwnerUserId)}
-                         , s.PayerId
-                         , a.{nameof(VpnAccountEntity.Status)} as {nameof(FinancialBlockingRow.AccountStatus)}
+                    select s.*
                          , cast(case when pr.Threshold is not null and pr.Balance < pr.Threshold then 1 else 0 end as bit) as {nameof(FinancialBlockingRow.BelowFloor)}
                          , cast(case when dr.VpnAccountId is not null then 1 else 0 end as bit) as {nameof(FinancialBlockingRow.DirectCascade)}
-                         , cast(case when s.UserId <> s.PayerId and pr.HasRejected = 1 then 1 else 0 end as bit) as {nameof(FinancialBlockingRow.InheritedCascade)}
+                         , cast(case when s.OwnerUserId <> s.PayerId and pr.HasRejected = 1 then 1 else 0 end as bit) as {nameof(FinancialBlockingRow.InheritedCascade)}
                     from Scope s
-                    join {PanelUserRepository.TableName} u on u.{nameof(PanelUserEntity.Id)} = s.UserId
-                    join {VpnAccountRepository.TableName} a on a.{nameof(VpnAccountEntity.UserId)} = s.UserId
                     join Payer pr on pr.PayerId = s.PayerId
                     left join (
                         select distinct r.{nameof(RenewalEntity.VpnAccountId)}
                         from {RenewalRepository.TableName} r
                         join {TableName} w on w.{nameof(WalletEntity.Id)} = r.{nameof(RenewalEntity.WalletDebit)}
                         where w.{nameof(WalletEntity.Status)} = @rejected
-                    ) dr on dr.{nameof(RenewalEntity.VpnAccountId)} = a.{nameof(VpnAccountEntity.Id)}
-                    where a.{nameof(VpnAccountEntity.Status)} in (@active, @blocked)
+                    ) dr on dr.{nameof(RenewalEntity.VpnAccountId)} = s.VpnAccountId
                     """;
 
         var rows = await QueryAsync<FinancialBlockingRow>(sql, parameters);
