@@ -866,11 +866,12 @@ public class ReceiptReviewTest : UnitLevelServiceInitializer
     }
 
     [Fact]
-    public async Task Adjust_CreditRestores_ADebitDoesNot()
+    public async Task CreditArrival_RestoresOldestFirst()
     {
         using var scope = App.Services.CreateScope();
         var provider = scope.ServiceProvider;
         var wallet_repo = provider.GetRequiredService<IWalletRepository>();
+        var billing_app = provider.GetRequiredService<IBillingApplication>();
         var wallet_app = provider.GetRequiredService<IWalletApplication>();
 
         // two cascade-rejected purchases (the account starts Blocked), the
@@ -880,26 +881,22 @@ public class ReceiptReviewTest : UnitLevelServiceInitializer
             new Purchase(9002, 200, PayerId, BalanceStatus.Rejected));
 
         provider.GetRequiredService<IJobContext>().InjectJobContext(AdminId, "User99", "User10");
+        provider.GetRequiredService<PanelUserRepositoryMoq>().Data["User99"].Type = PanelUserType.Admin;
 
         Assert.Equal(-500, await wallet_repo.GetBalance(PayerId));
 
-        // a partial credit brings back the oldest purchase only
-        (await wallet_app.Adjust(BalanceDirection.Credit, 300, "پرداخت حضوری")).Code.Should().Be(200);
+        // a partial credit — a bank deposit — brings back the oldest purchase only
+        (await billing_app.IssueBankDeposit(300, null, null, null, "پرداخت حضوری")).Code.Should().Be(200);
         Assert.Equal(BalanceStatus.Completed, WalletRow(provider, 9001).Status);
         Assert.Equal(BalanceStatus.Rejected, WalletRow(provider, 9002).Status);
         Assert.Equal(VpnAccountStatus.Blocked, AccountStatus(provider, PayerId));
 
-        // a debit is never a restore trigger, even when it leaves enough money
-        (await wallet_app.Adjust(BalanceDirection.Debit, 100, "تصحیح")).Code.Should().Be(200);
-        Assert.Equal(BalanceStatus.Rejected, WalletRow(provider, 9002).Status);
-        Assert.Equal(VpnAccountStatus.Blocked, AccountStatus(provider, PayerId));
-
         // back to the floor: the last purchase comes back and the account opens
-        (await wallet_app.Adjust(BalanceDirection.Credit, 300, "پرداخت حضوری")).Code.Should().Be(200);
+        (await billing_app.IssueBankDeposit(300, null, null, null, "پرداخت حضوری")).Code.Should().Be(200);
         Assert.Equal(BalanceStatus.Completed, WalletRow(provider, 9002).Status);
         Assert.Equal(VpnAccountStatus.Active, AccountStatus(provider, PayerId));
         Assert.Contains(provider.GetRequiredService<HistoryRepositoryMoq>().Data, h => h.Description == UnblockDescription);
-        Assert.Equal(0, await wallet_repo.GetBalance(PayerId));
+        Assert.Equal(100, await wallet_repo.GetBalance(PayerId));
     }
 
     [Fact]

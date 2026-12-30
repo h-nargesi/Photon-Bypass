@@ -1,39 +1,24 @@
 using PhotonBypass.Application.Account;
 using PhotonBypass.Application.Billing.Model;
-using PhotonBypass.Application.Management;
 using PhotonBypass.Application.Model;
 using PhotonBypass.Domain;
 using PhotonBypass.Domain.Account;
-using PhotonBypass.Domain.Account.Entity;
 using PhotonBypass.Domain.Account.Model;
 using PhotonBypass.ErrorHandler;
 using PhotonBypass.Result;
 using PhotonBypass.Tools;
-using Serilog;
 
 namespace PhotonBypass.Application.Billing;
 
 /// <summary>
-/// Admin wallet operations (Docs/20 phase 3, D5): transparent manual
-/// adjustments (append-only ledger row with the acting admin) and the
-/// per-account wallet history with server-side paging.
+/// The admin wallet-history view (Docs/20 phase 3): the target's transactions
+/// paged, newest first. The money itself moves only through invoice-backed
+/// postings — the bank deposit, the gift and the receipt review (Docs/51
+/// §1.2–§1.5); the free debit/credit adjustment was removed with them
+/// (Docs/51 §1.9, Docs/52 §8.3).
 /// </summary>
 public interface IWalletApplication
 {
-    /// <summary>
-    /// Records a manual Completed credit/debit on the target's wallet with the
-    /// acting admin as <c>ActorId</c>. Negative balances are allowed (D5);
-    /// a credit restores the target's rejected purchases oldest-first
-    /// (Docs/15 review phase, D6) and the deactivation threshold rule runs
-    /// afterwards.
-    /// </summary>
-    Task<ApiResult> Adjust(BalanceDirection direction, int amount, string? description);
-
-    /// <summary>
-    /// Wallet history of the request target: the account owner itself (with
-    /// AllowSelfService) or the admin — a manager never sees a subordinate's
-    /// wallet (Docs/20 §3).
-    /// </summary>
     Task<ApiResult<PagedResult<WalletTransactionModel>>> GetHistory(int page);
 }
 
@@ -41,20 +26,10 @@ class WalletApplication(
     IWalletRepository wallet_repo,
     Lazy<IPanelUserRepository> panel_user_repo,
     Lazy<IAccountApplication> account_app,
-    Lazy<IHistoryRepository> history_repo,
-    IFinancialBlockingService financial_blocking,
-    Lazy<IDebtCascadeService> debt_cascade,
-    IAccountSettlementGate settlement_gate,
     Lazy<ISelfServiceGuard> self_service_guard,
     Lazy<IJobContext> job_context) : IWalletApplication
 {
     private const int HistoryPageSize = 20;
-
-    private const int DescriptionMaxLength = 127;
-
-    private const string FinanceHistoryTitle = "مالی";
-
-    private const string AdjustHistoryDescription = "تراکنش دستی کیف پول توسط ادمین ثبت شد.";
 
     private IWalletRepository WalletRepo { get; } = wallet_repo;
 
@@ -62,117 +37,9 @@ class WalletApplication(
 
     private Lazy<IAccountApplication> AccountApp { get; } = account_app;
 
-    private Lazy<IHistoryRepository> HistoryRepo { get; } = history_repo;
-
-    private IFinancialBlockingService FinancialBlocking { get; } = financial_blocking;
-
-    private Lazy<IDebtCascadeService> DebtCascade { get; } = debt_cascade;
-
-    private IAccountSettlementGate SettlementGate { get; } = settlement_gate;
-
     private Lazy<ISelfServiceGuard> SelfServiceGuard { get; } = self_service_guard;
 
     private Lazy<IJobContext> JobContext { get; } = job_context;
-
-    public async Task<ApiResult> Adjust(BalanceDirection direction, int amount, string? description)
-    {
-        if (!Enum.IsDefined(direction))
-        {
-            throw new UserException("نوع تراکنش نامعتبر است!", $"Invalid adjust direction: {direction}");
-        }
-
-        if (amount < 1)
-        {
-            throw new UserException("مبلغ وارد شده معتبر نیست!", $"Invalid adjust amount: {amount}");
-        }
-
-        if (string.IsNullOrWhiteSpace(description))
-        {
-            throw new UserException("توضیح تراکنش الزامی است!", "Manual wallet adjustments require a description (Docs/20 D5).");
-        }
-
-        description = description.Trim();
-
-        if (description.Length > DescriptionMaxLength)
-        {
-            throw new UserException("توضیح تراکنش بیش از حد طولانی است!",
-                $"Adjust description too long: {description.Length} > {DescriptionMaxLength}");
-        }
-
-        // ResolvePayingActor keeps the D6 rule symmetric: adjusting one's own
-        // wallet is a self financial operation, acting on another account is not.
-        var actor = await SelfServiceGuard.Value.ResolvePayingActor();
-        var target = await AccountApp.Value.GetActiveUser(JobContext.Value.Target);
-
-        // serialized with the receipt review of the same payer: both pick the
-        // purchases to restore from the counted balance
-        FinancialBlockingResult? blocking = null;
-
-        await SettlementGate.RunExclusively(target.Id, async () =>
-        {
-            blocking = await SaveAdjustment(target.Id, actor.Id, direction, amount, description);
-
-            if (blocking != null)
-            {
-                await FinancialBlocking.ApplyAfterCommit(blocking, JobContext.Value.Username);
-            }
-        });
-
-        await HistoryRepo.Value.Save(JobContext.Value.Username, new HistoryEntity
-        {
-            Target = target.Id,
-            Category = EventCategory.Transaction,
-            Type = EventType.Information,
-            Title = FinanceHistoryTitle,
-            Description = AdjustHistoryDescription,
-            Price = amount * (int)direction,
-        });
-
-        Log.Information("Manual wallet adjustment: actor-id={0}, target-id={1}, direction={2}, amount={3}",
-            actor.Id, target.Id, direction, amount);
-
-        return ApiResult.Success("تراکنش کیف پول ثبت شد.");
-    }
-
-    /// <summary>The credit/debit row and — for a credit — the restore and cause re-evaluation, in one transaction.</summary>
-    private async Task<FinancialBlockingResult?> SaveAdjustment(int target_id, int actor_id, BalanceDirection direction, int amount, string description)
-    {
-        FinancialBlockingResult? blocking = null;
-
-        await WalletRepo.DbContext.BeginTransactionAsync();
-
-        try
-        {
-            await WalletRepo.Save(new WalletEntity
-            {
-                UserId = target_id,
-                Amount = amount,
-                Direction = direction,
-                Status = BalanceStatus.Completed,
-                Description = description,
-                ActorId = actor_id,
-            });
-
-            // an admin credit is real money: rejected purchases come back
-            // oldest-first and the causes are recomputed in the same
-            // transaction as the credit row
-            if (direction == BalanceDirection.Credit)
-            {
-                await DebtCascade.Value.RestoreForCredit(target_id);
-            }
-
-            blocking = await FinancialBlocking.Evaluate([target_id]);
-
-            await WalletRepo.DbContext.CommitAsync();
-        }
-        catch
-        {
-            await WalletRepo.DbContext.RollbackAsync();
-            throw;
-        }
-
-        return blocking;
-    }
 
     public async Task<ApiResult<PagedResult<WalletTransactionModel>>> GetHistory(int page)
     {

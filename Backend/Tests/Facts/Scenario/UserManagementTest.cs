@@ -84,9 +84,9 @@ public class UserManagementTest(ProgramLevelInitializer.Factory factory) : HttpH
 
         Assert.Contains(ParseItems(admin_list), row => row["username"] == "admin");
 
-        // …and the balance column: a +5 credit on the subordinate lands on its
+        // …and the balance column: a +5 gift on the subordinate lands on its
         // row through the counted-balance read
-        await WalletAdjust(fixture.Subordinate, 1, 5, "test");
+        await Gift(fixture.Subordinate, 5);
 
         var funded = ParseItems(await UserList(fixture.Subordinate))
             .Single(row => row["username"] == fixture.Subordinate);

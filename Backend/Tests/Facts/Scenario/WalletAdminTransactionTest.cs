@@ -6,26 +6,29 @@ using PhotonBypass.Test.Initializer;
 namespace PhotonBypass.Test.Facts.Scenario;
 
 /// <summary>
-/// Admin wallet transaction and wallet history over real HTTP (Docs/20 phase
-/// 3, D5): the admin-only adjust endpoint records an append-only Completed
-/// row with the acting admin, negative balances are allowed, and history is
-/// visible only to the owner (independent) or the admin — never a manager.
+/// The invoice-backed admin credits and the wallet history over real HTTP
+/// (Docs/51 §1.2–§1.4, Docs/53 §2.4/§2.5): the bank deposit records an
+/// append-only Completed row with its evidence attached and the acting admin,
+/// the gift is the same credit without a receipt, both are admin-only, and
+/// history is visible only to the owner (independent) or the admin — never a
+/// manager. The free debit/credit adjustment is gone (Docs/51 §1.9).
 /// </summary>
 public class WalletAdminTransactionTest(ProgramLevelInitializer.Factory factory) : HttpHandler(factory)
 {
     [Fact]
-    public async Task Adjust_ByAdmin_RecordsCompletedRowWithActor()
+    public async Task AdminDeposit_RecordsCompletedRowWithActorAndEvidence()
     {
         var target = "wal_target01";
 
         await InsertAccount(target, PanelUserType.Customer);
         await Login("admin", "admin");
 
-        await WalletAdjust(target, (short)BalanceDirection.Credit, 5_000, "پرداخت حضوری");
+        await AdminDeposit(target, 5_000, "پرداخت حضوری");
 
         using var scope = ServiceProvider.CreateScope();
         var panel_user_repo = scope.ServiceProvider.GetRequiredService<IPanelUserRepository>();
         var wallet_repo = scope.ServiceProvider.GetRequiredService<IWalletRepository>();
+        var invoice_repo = scope.ServiceProvider.GetRequiredService<IInvoiceRepository>();
 
         var admin_id = (await panel_user_repo.GetActiveUserId("admin"))!.Value;
         var target_id = (await panel_user_repo.GetActiveUserId(target))!.Value;
@@ -37,30 +40,36 @@ public class WalletAdminTransactionTest(ProgramLevelInitializer.Factory factory)
         Assert.Equal(admin_id, row.ActorId);
         Assert.Equal(5_000, await wallet_repo.GetBalance(target_id));
 
-        // a debit beyond the balance is allowed — the wallet may go negative (D5)
-        await WalletAdjust(target, (short)BalanceDirection.Debit, 6_000, "تصحیح حساب");
-
-        Assert.Equal(-1_000, await wallet_repo.GetBalance(target_id));
+        // the deposit's invoice starts Completed with its evidence attached
+        // (Docs/53 §2.4): the queue shows it under the completed filter
+        var invoice = await invoice_repo.GetByCode(row.InvoiceCode!.Value);
+        Assert.Equal(InvoiceStatus.Completed, invoice!.Status);
+        Assert.Equal(InvoiceKind.BankDeposit, invoice.Kind);
+        Assert.Equal(5_000, invoice.ReceiptAmount);
+        Assert.NotNull(invoice.ReceiptAt);
     }
 
     [Fact]
-    public async Task Adjust_ValidationAndPolicy()
+    public async Task Credits_ValidationAndPolicy()
     {
         await Login("admin", "admin");
 
-        await WalletAdjust(null, (short)BalanceDirection.Credit, 0, "d", status: 4);
-        await WalletAdjust(null, (short)BalanceDirection.Credit, -5, "d", status: 4);
-        await WalletAdjust(null, (short)BalanceDirection.Credit, 100, " ", status: 4);
-        await WalletAdjust(null, 0, 100, "d", status: 4);
-        await WalletAdjust(null, (short)BalanceDirection.Credit, 100, new string('d', 200), status: 4);
-        await WalletAdjust("wal_ghost02", (short)BalanceDirection.Credit, 100, "d", status: 4);
+        // a deposit without evidence is refused (Docs/51 §1.3)
+        await AdminDeposit(null, 100, status: 4);
+        await AdminDeposit(null, 0, "d", status: 4);
+        await AdminDeposit(null, -5, "d", status: 4);
+        await AdminDeposit("wal_ghost02", 100, "d", status: 4);
+        await Gift(null, 0, status: 4);
+        await Gift("wal_ghost02", 100, status: 4);
 
-        // adjust is admin-only (Docs/20 §3): a plain user is refused by policy
+        // the credits are admin-only: a plain user is refused by policy
         await Register("wal_user03", "62", "Passw0rd1");
         await Login("wal_user03", "Passw0rd1");
 
-        await WalletAdjust(null, (short)BalanceDirection.Credit, 100, "d", status: 403);
-        await WalletAdjust("wal_user03", (short)BalanceDirection.Credit, 100, "d", status: 403);
+        await AdminDeposit(null, 100, "d", status: 403);
+        await AdminDeposit("wal_user03", 100, "d", status: 403);
+        await Gift(null, 100, status: 403);
+        await Gift("wal_user03", 100, status: 403);
     }
 
     [Fact]
@@ -73,9 +82,9 @@ public class WalletAdminTransactionTest(ProgramLevelInitializer.Factory factory)
         await InsertAccount(target, PanelUserType.Dependent);
         await Login("admin", "admin");
 
-        await WalletAdjust(target, (short)BalanceDirection.Credit, 2_000, "کیف پول اولیه");
+        await Gift(target, 2_000);
 
-        // admin on-behalf view carries the manual row with the actor username
+        // admin on-behalf view carries the credit row with the actor username
         var admin_view = await WalletHistory(target);
 
         Assert.Equal("1", admin_view["totalCount"]);

@@ -5,7 +5,6 @@ using PhotonBypass.Domain;
 using PhotonBypass.Domain.Account;
 using PhotonBypass.Portal;
 using PhotonBypass.Portal.Basical;
-using PhotonBypass.Portal.Requests;
 using PhotonBypass.Result;
 
 namespace PhotonBypass.Portal.Controllers;
@@ -18,21 +17,10 @@ public class WalletController(
 {
     private readonly IWalletApplication application = application;
 
-    /// <summary>Manual transparent wallet transaction — admin only (Docs/20 D5).</summary>
-    [Authorize(Policy = ServiceFactory.AdminPolicy)]
-    [HttpPost("adjust")]
-    public async Task<ApiResult> Adjust([FromBody] WalletAdjustRequest request)
-    {
-        await LoadJobContextAsync(request.Target);
-
-        var result = await application.Adjust(request.Direction, request.Amount, request.Description);
-
-        return SafeApiResult(result);
-    }
-
     /// <summary>
     /// Wallet history of the target: the owner itself (independent accounts) or
     /// the admin — managers have no access to subordinate wallets (Docs/20 §3).
+    /// The money moves through the invoice-backed postings (Docs/51 §1.2–§1.5).
     /// </summary>
     [Authorize]
     [HttpGet("history")]

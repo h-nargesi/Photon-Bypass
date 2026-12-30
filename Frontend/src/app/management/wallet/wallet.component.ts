@@ -11,13 +11,14 @@ import { MatTableModule } from '@angular/material/table';
 import {
     BadgeComponent,
     ButtonDirective,
+    ButtonGroupComponent,
     CardBodyComponent,
   CardComponent,
   CardHeaderComponent,
   ColComponent,
   FormControlDirective,
   FormLabelDirective,
-  FormSelectDirective,
+  FormCheckLabelDirective,
   RowComponent,
   SpinnerComponent,
 } from '@coreui/angular';
@@ -41,6 +42,11 @@ import {
 import { PaginatorInt } from '../../history/paginator-int';
 import { WalletService } from './wallet.service';
 
+enum EvidenceMode {
+  File = 'file',
+  Text = 'text',
+}
+
 @Component({
   selector: 'app-wallet',
   imports: [
@@ -54,8 +60,9 @@ import { WalletService } from './wallet.service';
     IconDirective,
     FormControlDirective,
     FormLabelDirective,
-    FormSelectDirective,
+    FormCheckLabelDirective,
     ButtonDirective,
+    ButtonGroupComponent,
     BadgeComponent,
     UserPickerComponent,
     TranslationPipe,
@@ -70,7 +77,7 @@ import { WalletService } from './wallet.service';
 export class WalletComponent implements OnInit {
   readonly icons = ICON_SUBSET;
   readonly page_size = 20;
-  readonly directions = [BalanceDirection.Credit, BalanceDirection.Debit];
+  readonly evidence_modes = EvidenceMode;
 
   displayedColumns: string[] = [
     'time',
@@ -92,10 +99,15 @@ export class WalletComponent implements OnInit {
   page = 1;
   loading = false;
 
-  // adjust form (Docs/20 D5)
-  direction: BalanceDirection = BalanceDirection.Credit;
-  amount?: number;
-  description = '';
+  // the bank-deposit form (Docs/51 §1.3): evidence attaches to the invoice
+  deposit_amount?: number;
+  evidence_mode: EvidenceMode = EvidenceMode.Text;
+  evidence_file?: File;
+  evidence_text = '';
+
+  // the gift form (Docs/51 §1.4)
+  gift_amount?: number;
+
   busy = false;
 
   @ViewChild(MatPaginator) paginator?: MatPaginator;
@@ -142,37 +154,90 @@ export class WalletComponent implements OnInit {
     this.loadHistory(1, this.target);
   }
 
-  submitAdjust(): void {
+  onFileChange(event: Event): void {
+    const input = event.target as HTMLInputElement;
+    this.evidence_file = input.files?.[0];
+  }
+
+  submitDeposit(): void {
     if (this.busy) return;
 
     const target = this.target.trim();
-    const amount = this.amount ?? 0;
-    const description = this.description.trim();
+    const amount = this.deposit_amount ?? 0;
+    const file = this.evidence_mode === EvidenceMode.File ? this.evidence_file : undefined;
+    const text =
+      this.evidence_mode === EvidenceMode.Text
+        ? this.evidence_text?.trim() || undefined
+        : undefined;
 
-    if (!target || amount < 1 || description.length < 1) {
+    if (!target || amount < 1) {
       this.messages.messageHandler(
         ResultStatus.error,
-        this.translation.translate('management.wallet.adjust.title'),
-        this.translation.translate('management.wallet.adjust.invalid'),
+        this.translation.translate('management.wallet.credit.title'),
+        this.translation.translate('management.wallet.credit.invalid'),
+      );
+      return;
+    }
+
+    if (!file && !text) {
+      this.messages.messageHandler(
+        ResultStatus.error,
+        this.translation.translate('management.wallet.deposit.title'),
+        this.translation.translate('management.wallet.credit.invalid-evidence'),
       );
       return;
     }
 
     this.busy = true;
-    this.service.adjust(target, this.direction, amount, description).subscribe((result) => {
-      this.busy = false;
-      if (result.status() !== ResultStatus.success) return;
 
-      this.description = '';
-      this.amount = undefined;
-      this.paginator?.firstPage();
-      this.loadHistory(1, target);
+    this.service.adminDeposit(target, amount, file, text).subscribe({
+      next: () => {
+        this.deposit_amount = undefined;
+        this.evidence_file = undefined;
+        this.evidence_text = '';
+        this.paginator?.firstPage();
+        this.loadHistory(1, target);
+      },
+      error: () => (this.busy = false),
+      complete: () => (this.busy = false),
+    });
+  }
+
+  submitGift(): void {
+    if (this.busy) return;
+
+    const target = this.target.trim();
+    const amount = this.gift_amount ?? 0;
+
+    if (!target || amount < 1) {
+      this.messages.messageHandler(
+        ResultStatus.error,
+        this.translation.translate('management.wallet.gift.title'),
+        this.translation.translate('management.wallet.credit.invalid'),
+      );
+      return;
+    }
+
+    this.busy = true;
+
+    this.service.gift(target, amount).subscribe({
+      next: () => {
+        this.gift_amount = undefined;
+        this.paginator?.firstPage();
+        this.loadHistory(1, target);
+      },
+      error: () => (this.busy = false),
+      complete: () => (this.busy = false),
     });
   }
 
   amountTitle(row: WalletTransaction): string {
     const sign = row.direction === BalanceDirection.Credit ? '+' : '−';
     return `${sign} ${printMoney(row.amount)}`;
+  }
+
+  showMoney(value?: number): string {
+    return printMoney(value);
   }
 
   directionTitle(row: WalletTransaction): string {

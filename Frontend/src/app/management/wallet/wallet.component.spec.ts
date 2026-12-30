@@ -12,7 +12,7 @@ import {
 import { API_BASE_URL } from '../../@services';
 import { WalletComponent } from './wallet.component';
 
-describe('WalletComponent (Docs/20 phase 6)', () => {
+describe('WalletComponent (Docs/51 finance phase 2)', () => {
   let http: HttpTestingController;
   let fixture: ComponentFixture<WalletComponent>;
   let component: WalletComponent;
@@ -31,7 +31,7 @@ describe('WalletComponent (Docs/20 phase 6)', () => {
         amount: 5,
         direction: BalanceDirection.Credit,
         status: BalanceStatus.Completed,
-        description: 'اصلاح دستی',
+        description: 'واریز بانکی',
         actor: 'boss',
         eventTime: 1700000000000,
         eventTimeTitle: '۱۴۰۲/۰۸/۰۱',
@@ -78,7 +78,7 @@ describe('WalletComponent (Docs/20 phase 6)', () => {
     fixture.detectChanges();
 
     // Docs/38 phase 8: the history title is a card header with the in-flight spinner;
-    // the adjust form stays a body grid and still has no input-group
+    // the credit forms stay a body grid and carry no input-group
     const el = fixture.nativeElement as HTMLElement;
     expect(el.querySelector('c-card-header c-spinner')).not.toBeNull();
     expect(el.querySelector('.mat-elevation-z8')).toBeNull();
@@ -91,10 +91,9 @@ describe('WalletComponent (Docs/20 phase 6)', () => {
     expect(component.statusTitle(history.items[0])).toBe('انجام‌شده');
     expect(component.directionTitle(history.items[0])).toBe('واریز');
 
-    // Docs/38 phase 3: the adjust form is pattern C — a form-label above
-    // each field, a real form-select, no label-prepend input-groups
+    // Docs/38 phase 3: pattern C — a form-label above each field, no
+    // label-prepend input-groups
     expect(el.querySelector('label[for="walletTarget"]')?.classList.contains('form-label')).toBeTrue();
-    expect(el.querySelector('#walletDirection')?.classList.contains('form-select')).toBeTrue();
     expect(el.querySelectorAll('c-input-group').length).toBe(0);
   });
 
@@ -131,45 +130,79 @@ describe('WalletComponent (Docs/20 phase 6)', () => {
     flushHistory('someone');
   });
 
-  it('adjust refuses incomplete input before any request', () => {
+  it('deposit refuses incomplete input before any request', () => {
     fixture.detectChanges();
     flushHistory();
 
     component.target = 'someone';
-    component.amount = 0;
-    component.description = '';
-    component.submitAdjust();
+    component.deposit_amount = 0;
+    component.evidence_text = '';
+    component.submitDeposit();
 
     http.expectNone(
-      req => req.method === 'POST' && req.url === '/api/wallet/adjust',
+      req => req.method === 'POST' && req.url === '/api/billing/admin-deposit',
     );
   });
 
-  it('adjust posts the transparent transaction (D5) and refreshes the history', () => {
+  it('deposit refuses a missing evidence before any request (Docs/51 1.3)', () => {
     fixture.detectChanges();
     flushHistory();
 
     component.target = 'someone';
-    component.direction = BalanceDirection.Debit;
-    component.amount = 3;
-    component.description = '  تصحیح اشتباه  ';
-    component.submitAdjust();
+    component.deposit_amount = 5_000;
+    component.evidence_file = undefined;
+    component.evidence_text = '';
+    component.submitDeposit();
+
+    http.expectNone(
+      req => req.method === 'POST' && req.url === '/api/billing/admin-deposit',
+    );
+  });
+
+  it('deposit posts the amount with the evidence and refreshes the history', () => {
+    fixture.detectChanges();
+    flushHistory();
+
+    component.target = 'someone';
+    component.deposit_amount = 5_000;
+    component.evidence_text = '  رسید ۱۲۳۴  ';
+    component.submitDeposit();
 
     const request = http.expectOne(
-      req => req.method === 'POST' && req.url === '/api/wallet/adjust',
+      req => req.method === 'POST' && req.url === '/api/billing/admin-deposit',
     );
-    expect(request.request.body).toEqual({
-      target: 'someone',
-      direction: BalanceDirection.Debit,
-      amount: 3,
-      description: 'تصحیح اشتباه',
-    });
+    expect(request.request.body instanceof FormData).toBeTrue();
+    expect(request.request.body.get('target')).toBe('someone');
+    expect(request.request.body.get('amount')).toBe('5000');
+    expect(request.request.body.get('text')).toBe('رسید ۱۲۳۴');
     request.flush(
       { code: 200, message: 'ثبت شد' },
       { status: 200, statusText: 'OK' },
     );
 
     flushHistory('someone');
-    expect(component.description).toBe('');
+    expect(component.evidence_text).toBe('');
+    expect(component.deposit_amount).toBeUndefined();
+  });
+
+  it('gift posts the credit without evidence and refreshes the history', () => {
+    fixture.detectChanges();
+    flushHistory();
+
+    component.target = 'someone';
+    component.gift_amount = 3_000;
+    component.submitGift();
+
+    const request = http.expectOne(
+      req => req.method === 'POST' && req.url === '/api/billing/gift',
+    );
+    expect(request.request.body).toEqual({ target: 'someone', amount: 3000 });
+    request.flush(
+      { code: 200, message: 'ثبت شد' },
+      { status: 200, statusText: 'OK' },
+    );
+
+    flushHistory('someone');
+    expect(component.gift_amount).toBeUndefined();
   });
 });

@@ -1,9 +1,9 @@
 <c-row class="g-4">
   <c-col>
-    <!-- adjust (D5) -->
+    <!-- credit forms: bank deposit + gift (Docs/51 1.2–1.4) -->
     <c-card class="mb-3">
       <c-card-body>
-        <h3 class="mb-3">{{ "management.wallet.adjust.title" | translate }}</h3>
+        <h3 class="mb-3">{{ "management.wallet.credit.title" | translate }}</h3>
         <div class="row g-3">
           <div class="col-12 col-sm-6 col-xl-3">
             <label cLabel for="walletTarget">{{ "management.wallet.target" | translate }}</label>
@@ -12,33 +12,60 @@
           </div>
 
           <div class="col-12 col-sm-6 col-xl-3">
-            <label cLabel for="walletDirection">{{ "management.wallet.adjust.direction" | translate }}</label>
-            <select cSelect id="walletDirection" [(ngModel)]="direction">
-              @for (item of directions; track item) {
-                <option [ngValue]="item">
-                  {{ "management.wallet.direction." + (item === 1 ? "credit" : "debit") | translate }}
-                </option>
-              }
-            </select>
+            <label cLabel for="depositAmount">{{ "management.wallet.credit.amount" | translate }}</label>
+            <input cFormControl id="depositAmount" class="digits" type="number" min="1"
+              [(ngModel)]="deposit_amount" [disabled]="busy" />
           </div>
 
-          <div class="col-12 col-sm-6 col-xl-3">
-            <label cLabel for="walletAmount">{{ "management.wallet.adjust.amount" | translate }}</label>
-            <input cFormControl id="walletAmount" class="digits" type="number" min="1" [(ngModel)]="amount" />
-          </div>
-
-          <div class="col-12 col-sm-6 col-xl-3">
-            <label cLabel for="walletDescription">{{ "management.wallet.adjust.description" | translate }}</label>
-            <input cFormControl id="walletDescription" type="text" [(ngModel)]="description"
-              [placeholder]="'management.wallet.adjust.description-holder' | translate" />
+          <div class="col-12 col-xl-6">
+            <label cLabel>{{ "management.wallet.deposit.title" | translate }}</label>
+            <c-button-group>
+              <input type="radio" class="btn-check" name="evidenceMode" [value]="evidence_modes.File"
+                id="evidence-mode-file" autocomplete="off" [(ngModel)]="evidence_mode" />
+              <label cButton cFormCheckLabel for="evidence-mode-file"
+                [color]="evidence_mode === evidence_modes.File ? 'primary' : 'secondary'">
+                {{ "management.wallet.credit.file" | translate }}
+              </label>
+              <input type="radio" class="btn-check" name="evidenceMode" [value]="evidence_modes.Text"
+                id="evidence-mode-text" autocomplete="off" [(ngModel)]="evidence_mode" />
+              <label cButton cFormCheckLabel for="evidence-mode-text"
+                [color]="evidence_mode === evidence_modes.Text ? 'primary' : 'secondary'">
+                {{ "management.wallet.credit.text" | translate }}
+              </label>
+            </c-button-group>
+            @if (evidence_mode === evidence_modes.File) {
+              <input cFormControl type="file" accept=".jpg,.jpeg,.png,.webp" (change)="onFileChange($event)"
+                [disabled]="busy" />
+            } @else {
+              <input cFormControl type="text" [(ngModel)]="evidence_text" [disabled]="busy"
+                [placeholder]="'management.wallet.credit.text-holder' | translate" />
+            }
+            <div class="form-text">{{ "management.wallet.deposit.hint" | translate }}</div>
           </div>
         </div>
 
-        <div class="mt-3">
-          <button cButton color="primary" [disabled]="busy" (click)="submitAdjust()">
+        <div class="mt-3 d-flex gap-2 flex-wrap">
+          <button cButton color="primary" [disabled]="busy" (click)="submitDeposit()">
             <svg [cIcon]="icons.cilDollar" class="me-1"></svg>
-            {{ "management.modals.submit" | translate }}
+            {{ "management.wallet.deposit.title" | translate }}
           </button>
+
+          <button cButton color="success" [disabled]="busy || !gift_amount || !target.trim()" (click)="submitGift()">
+            <svg [cIcon]="icons.cilGift" class="me-1"></svg>
+            {{ "management.wallet.gift.title" | translate }}
+            @if (gift_amount) {
+              ({{ showMoney(gift_amount) }})
+            }
+          </button>
+        </div>
+
+        <div class="row g-3 mt-0">
+          <div class="col-12 col-sm-6 col-xl-3">
+            <label cLabel for="giftAmount">{{ "management.wallet.gift.title" | translate }}</label>
+            <input cFormControl id="giftAmount" class="digits" type="number" min="1"
+              [(ngModel)]="gift_amount" [disabled]="busy" />
+            <div class="form-text">{{ "management.wallet.gift.hint" | translate }}</div>
+          </div>
         </div>
       </c-card-body>
     </c-card>

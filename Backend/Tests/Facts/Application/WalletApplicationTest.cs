@@ -1,9 +1,7 @@
 using FluentAssertions;
 using Microsoft.Extensions.Hosting;
-using Moq;
 using PhotonBypass.Application.Account;
 using PhotonBypass.Application.Billing;
-using PhotonBypass.Application.Management;
 using PhotonBypass.Domain;
 using PhotonBypass.Domain.Account;
 using PhotonBypass.Domain.Account.Entity;
@@ -15,119 +13,15 @@ using PhotonBypass.Test.Mock.MockLocalRepository;
 namespace PhotonBypass.Test.Facts.Application;
 
 /// <summary>
-/// Admin wallet adjustments and wallet history access (Docs/20 phase 3, D5):
-/// append-only Completed rows carrying the acting admin, negative balance
-/// allowed, and the history access matrix (owner with AllowSelfService or
-/// admin — a manager never reads a subordinate's wallet).
+/// Wallet history access (Docs/20 phase 3): the access matrix (owner with
+/// AllowSelfService or admin — a manager never reads a subordinate's wallet)
+/// and the paging shape. The money itself moved to the invoice-backed
+/// postings (Docs/51 §1.2–§1.5); the free adjustment is gone (§1.9).
 /// </summary>
 public class WalletApplicationTest : UnitLevelServiceInitializer
 {
     protected override void AddClassTestServices(IHostApplicationBuilder builder)
     {
-    }
-
-    [Fact]
-    public async Task Adjust_RecordsCompletedRowWithActor()
-    {
-        using var scope = App.Services.CreateScope();
-        var job_context = scope.ServiceProvider.GetRequiredService<IJobContext>();
-        var account_moq = scope.ServiceProvider.GetRequiredService<PanelUserRepositoryMoq>();
-        var wallet_moq = scope.ServiceProvider.GetRequiredService<WalletRepositoryMoq>();
-        var application = scope.ServiceProvider.GetRequiredService<IWalletApplication>();
-
-        account_moq.Data["User99"].Type = PanelUserType.Admin;
-        job_context.InjectJobContext(99, "User99", "User2");
-
-        var result = await application.Adjust(BalanceDirection.Credit, 500, "  پرداخت حضوری  ");
-
-        Assert.Equal(2, result.Code / 100);
-
-        var row = wallet_moq.Data[2].Single(w => w.Description == "پرداخت حضوری");
-        Assert.Equal(BalanceStatus.Completed, row.Status);
-        Assert.Equal(BalanceDirection.Credit, row.Direction);
-        Assert.Equal(500, row.Amount);
-        Assert.Equal(99, row.ActorId);
-    }
-
-    [Fact]
-    public async Task Adjust_DebitBelowBalance_IsAllowed()
-    {
-        using var scope = App.Services.CreateScope();
-        var job_context = scope.ServiceProvider.GetRequiredService<IJobContext>();
-        var account_moq = scope.ServiceProvider.GetRequiredService<PanelUserRepositoryMoq>();
-        var wallet_repo = scope.ServiceProvider.GetRequiredService<IWalletRepository>();
-        var application = scope.ServiceProvider.GetRequiredService<IWalletApplication>();
-
-        account_moq.Data["User99"].Type = PanelUserType.Admin;
-        job_context.InjectJobContext(99, "User99", "User4");
-
-        var before = await wallet_repo.GetBalance(4);
-
-        // D5: a manual debit may drive the balance negative
-        var result = await application.Adjust(BalanceDirection.Debit, before + 1_000, "تصحیح حساب");
-
-        Assert.Equal(2, result.Code / 100);
-        Assert.True(await wallet_repo.GetBalance(4) < 0);
-    }
-
-    [Fact]
-    public async Task Adjust_EvaluatesTheTargetPayer_AfterTheRowIsSaved()
-    {
-        using var scope = App.Services.CreateScope();
-        var job_context = scope.ServiceProvider.GetRequiredService<IJobContext>();
-        var account_moq = scope.ServiceProvider.GetRequiredService<PanelUserRepositoryMoq>();
-        var wallet_repo = scope.ServiceProvider.GetRequiredService<IWalletRepository>();
-        var wallet_moq = scope.ServiceProvider.GetRequiredService<WalletRepositoryMoq>();
-        var application = scope.ServiceProvider.GetRequiredService<IWalletApplication>();
-
-        account_moq.Data["User99"].Type = PanelUserType.Admin;
-        job_context.InjectJobContext(99, "User99", "User2");
-
-        var before = await wallet_repo.GetBalance(2);
-
-        var result = await application.Adjust(BalanceDirection.Debit, 100, "تصحیح حساب");
-
-        Assert.Equal(2, result.Code / 100);
-        Assert.Equal(before - 100, await wallet_repo.GetBalance(2));
-
-        // the financial causes were re-evaluated for exactly this payer,
-        // inside the adjustment's transaction — the real service reads the
-        // saved row through the scoped moq data
-        wallet_moq.Verify(repo => repo.GetFinancialBlockingScope(
-            It.Is<IReadOnlyCollection<int>?>(ids => ids!.Count == 1 && ids.Contains(2))), Times.Once);
-    }
-
-    [Fact]
-    public async Task Adjust_Validation()
-    {
-        using var scope = App.Services.CreateScope();
-        var job_context = scope.ServiceProvider.GetRequiredService<IJobContext>();
-        var application = scope.ServiceProvider.GetRequiredService<IWalletApplication>();
-
-        job_context.InjectJobContext(99, "User99", "User2");
-
-        await Assert.ThrowsAsync<UserException>(() => application.Adjust(0, 100, "d"));
-        await Assert.ThrowsAsync<UserException>(() => application.Adjust(BalanceDirection.Credit, 0, "d"));
-        await Assert.ThrowsAsync<UserException>(() => application.Adjust(BalanceDirection.Credit, -5, "d"));
-        await Assert.ThrowsAsync<UserException>(() => application.Adjust(BalanceDirection.Credit, 100, " "));
-        await Assert.ThrowsAsync<UserException>(() => application.Adjust(BalanceDirection.Credit, 100, new string('d', 128)));
-    }
-
-    [Fact]
-    public async Task Adjust_DependentSelfView_Forbidden()
-    {
-        using var scope = App.Services.CreateScope();
-        var job_context = scope.ServiceProvider.GetRequiredService<IJobContext>();
-        var application = scope.ServiceProvider.GetRequiredService<IWalletApplication>();
-
-        // a dependent never runs its own wallet (Docs/40 D5): the self-view
-        // gate of ResolvePayingActor refuses it
-        job_context.InjectJobContext(11, "DependentUser11", "DependentUser11");
-
-        var ex = await Assert.ThrowsAsync<UserException>(
-            () => application.Adjust(BalanceDirection.Credit, 100, "d"));
-
-        ex.HttpCode.Should().Be(403);
     }
 
     [Fact]

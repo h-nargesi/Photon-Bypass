@@ -267,10 +267,23 @@ public partial class HttpHandler(ProgramLevelInitializer.Factory factory) : Prog
         await CheckResponse(response, status);
     }
 
-    protected async Task WalletAdjust(string? target, short direction, int amount, string? description, int status = 2)
+    /// <summary>Records a bank receipt on the target payer (Docs/51 §1.3): evidence attached, credit counted at once.</summary>
+    protected async Task AdminDeposit(string? target, int amount, string? text = null, int status = 2)
     {
-        var response = await Client.PostAsJsonAsync("/api/wallet/adjust",
-            new { target, direction, amount, description });
+        using var form = new MultipartFormDataContent();
+
+        form.Add(new StringContent(amount.ToString()), "amount");
+        if (target != null) form.Add(new StringContent(target), "target");
+        if (text != null) form.Add(new StringContent(text), "text");
+
+        var response = await Client.PostAsync("/api/billing/admin-deposit", form);
+        await CheckResponse(response, status);
+    }
+
+    /// <summary>Records a gift on the target payer (Docs/51 §1.4).</summary>
+    protected async Task Gift(string? target, int amount, int status = 2)
+    {
+        var response = await Client.PostAsJsonAsync("/api/billing/gift", new { target, amount });
         await CheckResponse(response, status);
     }
 
